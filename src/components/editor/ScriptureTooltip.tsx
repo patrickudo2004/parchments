@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import * as Tooltip from '@radix-ui/react-tooltip';
-import { db } from '@/lib/db';
 import { useBibleStore } from '@/stores/bibleStore';
 import type { BibleVerse } from '@/types/database';
+import { fetchChapterVerses } from '@/lib/bible/bibleProvider';
+import { isYouVersionId } from '@/lib/bible/youversionService';
+import { resolveBibleCopyright } from '@/lib/bible/bibleCopyrights';
 
 interface ScriptureTooltipProps {
     children: React.ReactNode;
@@ -29,10 +31,16 @@ interface VerseSegmentGroup {
 }
 
 const GlobalScriptureListener: React.FC<{ disableOnTouch?: boolean }> = ({ disableOnTouch = false }) => {
-    const { mainVersion } = useBibleStore();
+    const { mainVersion, enabledOnlineVersions } = useBibleStore();
     const [open, setOpen] = useState(false);
     const [position, setPosition] = useState({ x: 0, y: 0 });
-    const [content, setContent] = useState<{ ref: string; segmentGroups: VerseSegmentGroup[]; version: string } | null>(null);
+    const [content, setContent] = useState<{
+        ref: string;
+        segmentGroups: VerseSegmentGroup[];
+        version: string;
+        shortAttribution: string;
+        isOfflineFallback?: boolean;
+    } | null>(null);
 
     const closeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const currentTargetRef = useRef<HTMLElement | null>(null);
@@ -108,13 +116,28 @@ const GlobalScriptureListener: React.FC<{ disableOnTouch?: boolean }> = ({ disab
 
                 try {
                     const { parseVerseSegments } = await import('@/lib/scriptureParser');
-                    const { decryptVerses } = await import('@/lib/bible/bibleCryptoService');
 
                     const segments = rawSegments
                         ? parseVerseSegments(rawSegments)
                         : [{ verse, verseEnd: verseEnd && verseEnd > verse ? verseEnd : null }];
 
-                    let activeVersionDisplay = mainVersion.toUpperCase();
+                    // Single unified fetch: supports both Online Licensed YouVersion (2.5s timeout + auto offline fallback)
+                    // and AES-GCM encrypted Offline IndexedDB Bibles.
+                    const chapterRes = await fetchChapterVerses(versionId, book, chapter, {
+                        fallbackToKjv: true,
+                        timeoutMs: 2500,
+                    });
+
+                    // Guard against race conditions: abort if another hover started
+                    if (fetchId !== activeFetchRef.current) return;
+
+                    const copyrightInfo = resolveBibleCopyright(chapterRes.resolvedVersionId, {
+                        onlineVersions: enabledOnlineVersions,
+                        runtimeCopyright: chapterRes.copyright,
+                        runtimePublisherName: chapterRes.publisherName,
+                        runtimePublisherUrl: chapterRes.publisherUrl,
+                    });
+
                     const segmentGroups: Array<{ verses: BibleVerse[]; omittedBeforeNotice?: string | null }> = [];
 
                     for (let idx = 0; idx < segments.length; idx++) {
@@ -133,52 +156,17 @@ const GlobalScriptureListener: React.FC<{ disableOnTouch?: boolean }> = ({ disab
                             }
                         }
 
-                        let segVerses: BibleVerse[] = [];
-                        if (seg.verseEnd && seg.verseEnd > seg.verse) {
-                            segVerses = await db.bibleVerses
-                                .where('[versionId+book+chapter]')
-                                .equals([versionId, book, chapter])
-                                .and(v => v.verse >= seg.verse && v.verse <= seg.verseEnd!)
-                                .sortBy('verse');
-                        } else {
-                            const v = await db.bibleVerses
-                                .where('[versionId+book+chapter+verse]')
-                                .equals([versionId, book, chapter, seg.verse])
-                                .first();
-                            if (v) segVerses = [v];
-                        }
-
-                        // Fallback to KJV if not found in active translation
-                        if (segVerses.length === 0 && versionId !== 'kjv') {
-                            if (seg.verseEnd && seg.verseEnd > seg.verse) {
-                                segVerses = await db.bibleVerses
-                                    .where('[versionId+book+chapter]')
-                                    .equals(['kjv', book, chapter])
-                                    .and(v => v.verse >= seg.verse && v.verse <= seg.verseEnd!)
-                                    .sortBy('verse');
-                            } else {
-                                const v = await db.bibleVerses
-                                    .where('[versionId+book+chapter+verse]')
-                                    .equals(['kjv', book, chapter, seg.verse])
-                                    .first();
-                                if (v) segVerses = [v];
-                            }
-                            if (segVerses.length > 0) {
-                                activeVersionDisplay = 'KJV';
-                            }
-                        }
+                        const segVerses = seg.verseEnd && seg.verseEnd > seg.verse
+                            ? chapterRes.verses.filter(v => v.verse >= seg.verse && v.verse <= seg.verseEnd!)
+                            : chapterRes.verses.filter(v => v.verse === seg.verse);
 
                         if (segVerses.length > 0) {
-                            const decrypted = await decryptVerses(segVerses);
                             segmentGroups.push({
-                                verses: decrypted,
+                                verses: segVerses,
                                 omittedBeforeNotice,
                             });
                         }
                     }
-
-                    // Guard against race conditions: abort if another hover started
-                    if (fetchId !== activeFetchRef.current) return;
 
                     if (segmentGroups.length > 0) {
                         const formattedSegments = segments
@@ -189,7 +177,9 @@ const GlobalScriptureListener: React.FC<{ disableOnTouch?: boolean }> = ({ disab
                         setContent({
                             ref: refString,
                             segmentGroups,
-                            version: activeVersionDisplay,
+                            version: copyrightInfo.abbreviation,
+                            shortAttribution: copyrightInfo.shortAttribution,
+                            isOfflineFallback: Boolean(chapterRes.isFallback && isYouVersionId(versionId)),
                         });
 
                         const rect = target.getBoundingClientRect();
@@ -248,7 +238,7 @@ const GlobalScriptureListener: React.FC<{ disableOnTouch?: boolean }> = ({ disab
             window.removeEventListener('parchments:dismiss-scripture-tooltip', dismissTooltip);
             if (closeTimeoutRef.current) clearTimeout(closeTimeoutRef.current);
         };
-    }, [mainVersion, open, disableOnTouch]);
+    }, [mainVersion, enabledOnlineVersions, open, disableOnTouch]);
 
     if (!open || !content) return null;
 
@@ -288,9 +278,11 @@ const GlobalScriptureListener: React.FC<{ disableOnTouch?: boolean }> = ({ disab
                         }, 200);
                     }}
                 >
-                    <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center justify-between gap-2 mb-2">
                         <span className="font-black text-primary text-[10px] uppercase tracking-[0.2em]">{content.ref}</span>
-                        <span className="bg-white/10 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-tight">{content.version}</span>
+                        <span className="bg-white/10 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-tight shrink-0">
+                            {content.version}{content.isOfflineFallback ? ' • Offline' : ''}
+                        </span>
                     </div>
                     <div className="font-serif italic text-gray-200 leading-snug max-h-60 overflow-y-auto pr-1">
                         {content.segmentGroups.map((group, groupIdx) => (
@@ -315,6 +307,14 @@ const GlobalScriptureListener: React.FC<{ disableOnTouch?: boolean }> = ({ disab
                             </React.Fragment>
                         ))}
                     </div>
+                    {content.shortAttribution && (
+                        <div
+                            data-testid="tooltip-copyright-line"
+                            className="mt-2.5 pt-2 border-t border-white/10 text-[9.5px] font-sans not-italic text-white/55 truncate"
+                        >
+                            {content.shortAttribution}
+                        </div>
+                    )}
                     <Tooltip.Arrow className="fill-gray-900/95" />
                 </Tooltip.Content>
             </Tooltip.Portal>

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useUIStore } from '@/stores/uiStore';
 import { useBibleStore } from '@/stores/bibleStore';
-import { db, dbHelpers } from '@/lib/db';
+import { db } from '@/lib/db';
 import type { BibleCrossRef, Note, TSKReferenceItem } from '@/types/database';
 import { Link2, BookOpen, FileText, ExternalLink, Plus, Search, Trash2, X, Maximize2, Minimize2, Loader2, ChevronDown, ChevronUp, ClipboardCopy, ArrowLeft } from 'lucide-react';
 import { popoutService } from '@/lib/utils/popoutService';
@@ -11,6 +11,9 @@ import { AlertModal } from '@/components/ui/AlertModal';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { referenceDataService } from '@/lib/bible/ReferenceDataService';
 import { parseScriptureReference } from '@/lib/scriptureParser';
+import { fetchSelectedVerses } from '@/lib/bible/bibleProvider';
+import { resolveBibleCopyright } from '@/lib/bible/bibleCopyrights';
+import { joinSelectedVersesPlain } from '@/lib/bible/verseSelection';
 
 export const CrossRefSidebar: React.FC<{ isIndependent?: boolean }> = ({ isIndependent = false }) => {
     const { selectedVerseId, isRightSidebarFloating, toggleRightSidebarFloating, closeRightSidebar, activeEditor, openCrossRefs } = useUIStore();
@@ -141,20 +144,16 @@ export const CrossRefSidebar: React.FC<{ isIndependent?: boolean }> = ({ isIndep
 
         try {
             const versionId = mainVersion || 'kjv';
-            const raw = await dbHelpers.getVerseText(versionId, parsed.book, parsed.chapter, parsed.verse);
-            if (raw) {
-                const { decryptVerseText } = await import('@/lib/bible/bibleCryptoService');
-                const decrypted = await decryptVerseText(raw);
-                setPreviewText(decrypted);
+            const { verses: fetched } = await fetchSelectedVerses(
+                versionId,
+                parsed.book,
+                parsed.chapter,
+                [parsed.verse]
+            );
+            if (fetched.length > 0) {
+                setPreviewText(joinSelectedVersesPlain(fetched));
             } else {
-                // Fallback to KJV if verse not found in active version
-                const kjvRaw = await dbHelpers.getVerseText('kjv', parsed.book, parsed.chapter, parsed.verse);
-                if (kjvRaw) {
-                    const { decryptVerseText } = await import('@/lib/bible/bibleCryptoService');
-                    setPreviewText(await decryptVerseText(kjvRaw));
-                } else {
-                    setPreviewText('Verse not found.');
-                }
+                setPreviewText('Verse not found.');
             }
         } catch (err) {
             console.error('[CrossRefSidebar] preview fetch error:', err);
@@ -172,18 +171,20 @@ export const CrossRefSidebar: React.FC<{ isIndependent?: boolean }> = ({ isIndep
         setInsertingIdx(idx);
         try {
             const versionId = mainVersion || 'kjv';
-            let raw = await dbHelpers.getVerseText(versionId, parsed.book, parsed.chapter, parsed.verse);
-            let usedVersion = versionId;
-            if (!raw) {
-                raw = await dbHelpers.getVerseText('kjv', parsed.book, parsed.chapter, parsed.verse);
-                usedVersion = 'kjv';
-            }
+            const { verses: fetched, resolvedVersionId } = await fetchSelectedVerses(
+                versionId,
+                parsed.book,
+                parsed.chapter,
+                [parsed.verse]
+            );
 
-            if (!raw) return;
+            if (fetched.length === 0) return;
 
-            const { decryptVerseText } = await import('@/lib/bible/bibleCryptoService');
-            const text = await decryptVerseText(raw);
-            const citation = `${parsed.book} ${parsed.chapter}:${parsed.verse} (${usedVersion.toUpperCase()})`;
+            const text = joinSelectedVersesPlain(fetched);
+            const abbr = resolveBibleCopyright(resolvedVersionId, {
+                onlineVersions: useBibleStore.getState().enabledOnlineVersions,
+            }).abbreviation;
+            const citation = `${parsed.book} ${parsed.chapter}:${parsed.verse} (${abbr})`;
             const quoteHtml = `<blockquote><p>${text}</p><cite>${citation}</cite></blockquote><p></p>`;
 
             if (activeEditor && !activeEditor.isDestroyed) {

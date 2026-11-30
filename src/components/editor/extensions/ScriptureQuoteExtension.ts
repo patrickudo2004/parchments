@@ -1,7 +1,8 @@
 import { Extension, InputRule } from '@tiptap/core';
 import { parseScriptureReference } from '@/lib/scriptureParser';
-import { dbHelpers } from '@/lib/db';
 import { useBibleStore } from '@/stores/bibleStore';
+import { fetchChapterVerses } from '@/lib/bible/bibleProvider';
+import { resolveBibleCopyright } from '@/lib/bible/bibleCopyrights';
 
 /**
  * ScriptureQuoteExtension
@@ -38,43 +39,37 @@ export const ScriptureQuoteExtension = Extension.create({
                     // Asynchronously fetch verse content and insert blockquote
                     setTimeout(async () => {
                         try {
-                            const version = useBibleStore.getState().mainVersion || 'kjv';
+                            const storeState = useBibleStore.getState();
+                            const version = storeState.mainVersion || 'kjv';
                             const segments = parsed.segments && parsed.segments.length > 0
                                 ? parsed.segments
                                 : [{ verse: verseNum, verseEnd: parsed.verseEnd }];
 
+                            const chapterRes = await fetchChapterVerses(version, parsed.book, parsed.chapter, {
+                                fallbackToKjv: true,
+                                timeoutMs: 3000,
+                            });
+
                             const segmentTexts: string[] = [];
 
                             for (const seg of segments) {
-                                let text = await dbHelpers.getVerseText(
-                                    version,
-                                    parsed.book,
-                                    parsed.chapter,
-                                    seg.verse,
-                                    seg.verseEnd
-                                );
+                                const segVerses = seg.verseEnd && seg.verseEnd > seg.verse
+                                    ? chapterRes.verses.filter(v => v.verse >= seg.verse && v.verse <= seg.verseEnd!)
+                                    : chapterRes.verses.filter(v => v.verse === seg.verse);
 
-                                // Fallback to KJV if not found in current translation
-                                if (!text && version !== 'kjv') {
-                                    text = await dbHelpers.getVerseText(
-                                        'kjv',
-                                        parsed.book,
-                                        parsed.chapter,
-                                        seg.verse,
-                                        seg.verseEnd
-                                    );
-                                }
-
-                                if (text) {
-                                    segmentTexts.push(text);
+                                if (segVerses.length > 0) {
+                                    segmentTexts.push(segVerses.map(v => v.text).join(' '));
                                 }
                             }
 
+                            const abbr = resolveBibleCopyright(chapterRes.resolvedVersionId, {
+                                onlineVersions: storeState.enabledOnlineVersions,
+                            }).abbreviation;
                             const formattedSegments = segments
                                 .map(s => s.verseEnd ? `${s.verse}–${s.verseEnd}` : `${s.verse}`)
                                 .join(', ');
                             const refLabel = `${parsed.book} ${parsed.chapter}:${formattedSegments}`;
-                            const citation = `${refLabel} (${version.toUpperCase()})`;
+                            const citation = `${refLabel} (${abbr})`;
 
                             if (segmentTexts.length > 0) {
                                 const fullQuote = segmentTexts.join(' <em>[...]</em> ');

@@ -1,12 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Copy, Check, BookOpen, Loader2, Plus } from 'lucide-react';
+import { X, Copy, Check, BookOpen, Loader2, Plus, Cloud } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/lib/db';
 import { useBibleStore } from '@/stores/bibleStore';
 import { useUIStore } from '@/stores/uiStore';
 import type { BibleVerse, BibleVersion } from '@/types/database';
 import { parseVerseSegments } from '@/lib/scriptureParser';
+import { fetchChapterVerses } from '@/lib/bible/bibleProvider';
+import { isYouVersionId } from '@/lib/bible/youversionService';
+import { resolveBibleCopyright } from '@/lib/bible/bibleCopyrights';
 
 export interface PulpitScriptureTarget {
     book: string;
@@ -27,16 +30,24 @@ export const PulpitScriptureModal: React.FC<PulpitScriptureModalProps> = ({
     onClose,
     themeMode = 'dark',
 }) => {
-    const { mainVersion } = useBibleStore();
+    const { mainVersion, enabledOnlineVersions } = useBibleStore();
     const bibleVersions = useLiveQuery(() => db.bibleVersions.toArray()) || [];
     const installedVersions = bibleVersions.filter((v: BibleVersion) => v.isDownloaded);
     const { isMobile, showToast } = useUIStore();
-    const [selectedVersion, setSelectedVersion] = useState<string>(mainVersion || 'KJV');
+    const [selectedVersion, setSelectedVersion] = useState<string>(mainVersion || 'kjv');
     const [verses, setVerses] = useState<{ verse: number; text: string; omittedBeforeNotice?: string | null }[]>([]);
     const [loading, setLoading] = useState(false);
     const [copied, setCopied] = useState(false);
-    const [activeVersionBadge, setActiveVersionBadge] = useState<string>(mainVersion || 'KJV');
+    const [resolvedVersionId, setResolvedVersionId] = useState<string>(mainVersion || 'kjv');
+    const [isOfflineFallback, setIsOfflineFallback] = useState(false);
+    const [runtimeCopyrightMeta, setRuntimeCopyrightMeta] = useState<{ copyright?: string; publisherName?: string; publisherUrl?: string } | null>(null);
     const [extraVersesCount, setExtraVersesCount] = useState(0);
+
+    useEffect(() => {
+        if (target && mainVersion) {
+            setSelectedVersion(mainVersion);
+        }
+    }, [target, mainVersion]);
 
     useEffect(() => {
         setExtraVersesCount(0);
@@ -47,6 +58,7 @@ export const PulpitScriptureModal: React.FC<PulpitScriptureModalProps> = ({
 
         let isCancelled = false;
         setLoading(true);
+        setIsOfflineFallback(false);
 
         const fetchPassage = async () => {
             try {
@@ -61,20 +73,35 @@ export const PulpitScriptureModal: React.FC<PulpitScriptureModalProps> = ({
                     lastSeg.verseEnd = (lastSeg.verseEnd || lastSeg.verse) + extraVersesCount;
                 }
 
-                let activeVer = (selectedVersion || 'kjv').toLowerCase();
-                const resultVerses: { verse: number; text: string; omittedBeforeNotice?: string | null }[] = [];
+                const requestedVer = (selectedVersion || 'kjv').toLowerCase();
 
-                // Check if selectedVersion has verses for this book/chapter
-                let checkCount = await db.bibleVerses
-                    .where('[versionId+book+chapter]')
-                    .equals([activeVer, book, chapter])
-                    .count();
+                // Unified fetch: supports Online Licensed YouVersion (2.5s timeout -> auto offline fallback for pulpit safety!)
+                // AND encrypted local offline IndexedDB Bibles.
+                let chapterRes = await fetchChapterVerses(requestedVer, book, chapter, {
+                    fallbackToKjv: true,
+                    timeoutMs: 2500,
+                });
 
-                if (checkCount === 0 && activeVer !== 'kjv') {
-                    activeVer = 'kjv';
+                // Case-insensitive local book match fallback if chapter came back empty
+                if (chapterRes.verses.length === 0) {
+                    const allInChapter = await db.bibleVerses
+                        .filter((v: BibleVerse) => (v.versionId === requestedVer || v.versionId === 'kjv') && v.book.toLowerCase() === book.toLowerCase() && v.chapter === chapter)
+                        .sortBy('verse');
+                    if (allInChapter.length > 0) {
+                        const { decryptVerses } = await import('@/lib/bible/bibleCryptoService');
+                        const decrypted = await decryptVerses(allInChapter);
+                        chapterRes = {
+                            verses: decrypted,
+                            resolvedVersionId: allInChapter[0].versionId,
+                            isFallback: allInChapter[0].versionId !== requestedVer,
+                            provider: 'local',
+                        };
+                    }
                 }
 
-                const { decryptVerses } = await import('@/lib/bible/bibleCryptoService');
+                if (isCancelled) return;
+
+                const resultVerses: { verse: number; text: string; omittedBeforeNotice?: string | null }[] = [];
 
                 for (let idx = 0; idx < parsedSegments.length; idx++) {
                     const seg = parsedSegments[idx];
@@ -93,58 +120,11 @@ export const PulpitScriptureModal: React.FC<PulpitScriptureModalProps> = ({
                         }
                     }
 
-                    let segVerses: BibleVerse[] = [];
-                    if (seg.verseEnd && seg.verseEnd > seg.verse) {
-                        segVerses = await db.bibleVerses
-                            .where('[versionId+book+chapter]')
-                            .equals([activeVer, book, chapter])
-                            .and(v => v.verse >= seg.verse && v.verse <= seg.verseEnd!)
-                            .sortBy('verse');
-                    } else {
-                        const v = await db.bibleVerses
-                            .where('[versionId+book+chapter+verse]')
-                            .equals([activeVer, book, chapter, seg.verse])
-                            .first();
-                        if (v) segVerses = [v];
-                    }
+                    const segVerses = seg.verseEnd && seg.verseEnd > seg.verse
+                        ? chapterRes.verses.filter(v => v.verse >= seg.verse && v.verse <= seg.verseEnd!)
+                        : chapterRes.verses.filter(v => v.verse === seg.verse);
 
-                    // Fallback to kjv if specific segment not found in active translation (Rule 1)
-                    if (segVerses.length === 0 && activeVer !== 'kjv') {
-                        if (seg.verseEnd && seg.verseEnd > seg.verse) {
-                            segVerses = await db.bibleVerses
-                                .where('[versionId+book+chapter]')
-                                .equals(['kjv', book, chapter])
-                                .and(v => v.verse >= seg.verse && v.verse <= seg.verseEnd!)
-                                .sortBy('verse');
-                        } else {
-                            const v = await db.bibleVerses
-                                .where('[versionId+book+chapter+verse]')
-                                .equals(['kjv', book, chapter, seg.verse])
-                                .first();
-                            if (v) segVerses = [v];
-                        }
-                        if (segVerses.length > 0) activeVer = 'kjv';
-                    }
-
-                    // Fallback to case-insensitive book match if needed
-                    if (segVerses.length === 0) {
-                        const allInChapter = await db.bibleVerses
-                            .filter((v: BibleVerse) => (v.versionId === activeVer || v.versionId === 'kjv') && v.book.toLowerCase() === book.toLowerCase() && v.chapter === chapter)
-                            .sortBy('verse');
-                        if (allInChapter.length > 0) {
-                            segVerses = allInChapter.filter((v: BibleVerse) =>
-                                seg.verseEnd ? (v.verse >= seg.verse && v.verse <= seg.verseEnd) : v.verse === seg.verse
-                            );
-                            if (segVerses.length > 0) activeVer = segVerses[0].versionId;
-                        }
-                    }
-
-                    if (isCancelled) return;
-
-                    // Decrypt verses (Rule 1)
-                    const plainVerses = await decryptVerses(segVerses);
-
-                    plainVerses.forEach((pv, pIdx) => {
+                    segVerses.forEach((pv, pIdx) => {
                         resultVerses.push({
                             verse: pv.verse,
                             text: pv.text,
@@ -155,7 +135,17 @@ export const PulpitScriptureModal: React.FC<PulpitScriptureModalProps> = ({
 
                 if (!isCancelled) {
                     setVerses(resultVerses);
-                    setActiveVersionBadge(activeVer);
+                    setResolvedVersionId(chapterRes.resolvedVersionId);
+                    setIsOfflineFallback(Boolean(chapterRes.isFallback && isYouVersionId(requestedVer)));
+                    setRuntimeCopyrightMeta(
+                        chapterRes.copyright || chapterRes.publisherName || chapterRes.publisherUrl
+                            ? {
+                                copyright: chapterRes.copyright,
+                                publisherName: chapterRes.publisherName,
+                                publisherUrl: chapterRes.publisherUrl,
+                            }
+                            : null
+                    );
                     setLoading(false);
                 }
             } catch (err) {
@@ -174,6 +164,15 @@ export const PulpitScriptureModal: React.FC<PulpitScriptureModalProps> = ({
     }, [target, selectedVersion, extraVersesCount]);
 
     if (!target) return null;
+
+    const resolvedCopyright = resolveBibleCopyright(resolvedVersionId, {
+        offlineVersions: installedVersions,
+        onlineVersions: enabledOnlineVersions,
+        runtimeCopyright: runtimeCopyrightMeta?.copyright,
+        runtimePublisherName: runtimeCopyrightMeta?.publisherName,
+        runtimePublisherUrl: runtimeCopyrightMeta?.publisherUrl,
+    });
+    const activeVersionBadge = resolvedCopyright.abbreviation;
 
     const endV = (target.verseEnd || target.verse) + extraVersesCount;
     const refString = target.segments
@@ -228,11 +227,23 @@ export const PulpitScriptureModal: React.FC<PulpitScriptureModalProps> = ({
                                 <BookOpen size={20} />
                             </div>
                             <div>
-                                <h3 className="text-lg sm:text-xl font-black tracking-tight flex items-center gap-2">
+                                <h3 className="text-lg sm:text-xl font-black tracking-tight flex flex-wrap items-center gap-2">
                                     <span>{refString}</span>
-                                    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${isContrast ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' : 'bg-primary/10 text-primary border border-primary/20'}`}>
-                                        {activeVersionBadge}
+                                    <span
+                                        data-testid="pulpit-modal-version-badge"
+                                        className={`text-[11px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider inline-flex items-center gap-1 ${isContrast ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' : 'bg-primary/10 text-primary border border-primary/20'}`}
+                                    >
+                                        {resolvedCopyright.isOnlineOnly && <Cloud size={10} />}
+                                        <span>{activeVersionBadge}</span>
                                     </span>
+                                    {isOfflineFallback && (
+                                        <span
+                                            data-testid="pulpit-offline-fallback-badge"
+                                            className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500 border border-amber-500/30"
+                                        >
+                                            Offline Fallback
+                                        </span>
+                                    )}
                                 </h3>
                                 <p className="text-xs opacity-60">Lectern Scripture Quick-Lookup</p>
                             </div>
@@ -249,18 +260,30 @@ export const PulpitScriptureModal: React.FC<PulpitScriptureModalProps> = ({
                                 <span>+1 v</span>
                             </button>
 
-                            {/* Version Selector */}
-                            {installedVersions && installedVersions.length > 1 && (
+                            {/* Version Selector (Offline Library + Online Licensed) */}
+                            {(installedVersions.length + enabledOnlineVersions.length) > 1 && (
                                 <select
+                                    data-testid="pulpit-modal-version-select"
                                     value={selectedVersion}
                                     onChange={(e) => setSelectedVersion(e.target.value)}
                                     className={`text-xs font-bold rounded-xl px-2 py-1.5 border outline-none cursor-pointer ${isContrast ? 'bg-black text-amber-400 border-amber-500/40' : isDark ? 'bg-neutral-800 text-white border-neutral-700' : 'bg-neutral-100 text-neutral-800 border-neutral-300'}`}
                                 >
-                                    {installedVersions.map((v: BibleVersion) => (
-                                        <option key={v.id} value={v.id}>
-                                            {v.id.toUpperCase()}
-                                        </option>
-                                    ))}
+                                    <optgroup label="Offline Library">
+                                        {installedVersions.map((v: BibleVersion) => (
+                                            <option key={v.id} value={v.id}>
+                                                {v.abbreviation}
+                                            </option>
+                                        ))}
+                                    </optgroup>
+                                    {enabledOnlineVersions.length > 0 && (
+                                        <optgroup label="Online Licensed (YouVersion)">
+                                            {enabledOnlineVersions.map((v) => (
+                                                <option key={v.id} value={v.id}>
+                                                    {v.abbreviation} ☁
+                                                </option>
+                                            ))}
+                                        </optgroup>
+                                    )}
                                 </select>
                             )}
 
@@ -321,10 +344,12 @@ export const PulpitScriptureModal: React.FC<PulpitScriptureModalProps> = ({
                         )}
                     </div>
 
-                    {/* Footer Tip */}
-                    <div className={`px-5 py-2.5 border-t text-[11px] font-sans flex items-center justify-between opacity-60 select-none ${headerBg}`}>
-                        <span>Parchments Lectern Reference</span>
-                        <span>Tap outside or press ESC to dismiss</span>
+                    {/* Footer Tip & Compact Copyright Attribution */}
+                    <div className={`px-5 py-2.5 border-t text-[11px] font-sans flex flex-wrap items-center justify-between gap-2 opacity-70 select-none ${headerBg}`}>
+                        <span data-testid="pulpit-copyright-footer" className="truncate">
+                            {verses.length > 0 ? resolvedCopyright.shortAttribution : 'Parchments Lectern Reference'}
+                        </span>
+                        <span className="shrink-0 opacity-80">Tap outside or press ESC to dismiss</span>
                     </div>
                 </motion.div>
             </div>

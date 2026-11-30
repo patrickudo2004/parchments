@@ -19,7 +19,10 @@ import { PlanHistoryModal } from '@/components/bible/PlanHistoryModal';
 import { DeleteLectioPlanModal } from '@/components/bible/DeleteLectioPlanModal';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { InterlinearWord } from '@/components/bible/InterlinearWord';
+import { BibleCopyrightFooter } from '@/components/bible/BibleCopyrightFooter';
 import { fetchChapterVerses, fetchChapterInterlinearMap } from '@/lib/bible/bibleProvider';
+import { isYouVersionId } from '@/lib/bible/youversionService';
+import { resolveBibleCopyright } from '@/lib/bible/bibleCopyrights';
 import {
     buildVerseSegmentsFromNumbers,
     formatVerseSelectionRef,
@@ -66,7 +69,10 @@ import {
     Languages,
     SlidersHorizontal,
     BookmarkPlus,
-    MessageSquare
+    MessageSquare,
+    Cloud,
+    WifiOff,
+    RefreshCw
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -102,7 +108,7 @@ export const LectioMode: React.FC = () => {
         isBibleModalOpen,
         toggleBibleModal,
     } = useUIStore();
-    const { mainVersion } = useBibleStore();
+    const { mainVersion, enabledOnlineVersions } = useBibleStore();
     const { pinItem } = useResearchStore();
 
     const handleToggleTheme = () => {
@@ -164,6 +170,9 @@ export const LectioMode: React.FC = () => {
     const [versionId, setVersionId] = useState(() => useBibleStore.getState().mainVersion || 'kjv');
     const [verses, setVerses] = useState<BibleVerse[]>([]);
     const [isLoadingVerses, setIsLoadingVerses] = useState(false);
+    const [lectioOnlineError, setLectioOnlineError] = useState<string | null>(null);
+    const [lectioRetryNonce, setLectioRetryNonce] = useState(0);
+    const [lectioRuntimeMeta, setLectioRuntimeMeta] = useState<Record<string, { copyright?: string; publisherName?: string; publisherUrl?: string }>>({});
     const [lectioInterlinearEnabled, setLectioInterlinearEnabled] = useState(false);
     const [interlinearMap, setInterlinearMap] = useState<Record<string, NonNullable<BibleVerse['interlinear']>>>({});
 
@@ -287,10 +296,12 @@ export const LectioMode: React.FC = () => {
     }) || [];
 
     useEffect(() => {
-        if (installedVersions.length > 0 && !installedVersions.some(v => v.id === versionId)) {
+        const isInstalledOffline = installedVersions.some(v => v.id === versionId);
+        const isEnabledOnline = isYouVersionId(versionId) && enabledOnlineVersions.some(v => v.id === versionId);
+        if (installedVersions.length > 0 && !isInstalledOffline && !isEnabledOnline) {
             setVersionId(installedVersions[0].id);
         }
-    }, [installedVersions, versionId]);
+    }, [installedVersions, enabledOnlineVersions, versionId]);
 
     // 4. Fetch Assigned Chapters for the Active Track (for sequential plans)
     const activeTrack = activePlan?.tracks[selectedTrackIndex];
@@ -356,40 +367,64 @@ export const LectioMode: React.FC = () => {
         setIsLectioMultiSelect(false);
     }, [selectedTrackIndex, activeCuratedDayIndex, activePlanId]);
 
-    // 5. Fetch scriptures based on Reading Flow (Seamless Scroll vs Paginated Page-by-Page) with KJV fallback
+    // 5. Fetch scriptures based on Reading Flow (Seamless Scroll vs Paginated Page-by-Page)
+    // Online licensed YouVersion translations show a calm offline card on network failure;
+    // local translations gracefully fall back to KJV when a testament is missing.
     useEffect(() => {
         if (!isLectioModeActive || !activePlanId || !activePlan) {
             setVerses([]);
+            setLectioOnlineError(null);
             return;
         }
 
         let cancelled = false;
         const fetchScriptures = async () => {
             setIsLoadingVerses(true);
+            setLectioOnlineError(null);
             try {
                 const targetSections = readerStyle === 'page'
                     ? (readingSections[activePageIndex] ? [readingSections[activePageIndex]] : [])
                     : readingSections;
 
+                const isOnlineSelected = isYouVersionId(versionId);
                 const allVerses: BibleVerse[] = [];
+                let firstOnlineErr: string | null = null;
+                let latestMeta: { copyright?: string; publisherName?: string; publisherUrl?: string } | null = null;
+
                 for (const section of targetSections) {
-                    const { verses: chapterVerses } = await fetchChapterVerses(
+                    const res = await fetchChapterVerses(
                         versionId,
                         section.book,
                         section.chapter,
-                        { fallbackToKjv: true }
+                        { fallbackToKjv: !isOnlineSelected }
                     );
+                    if (res.copyright || res.publisherName || res.publisherUrl) {
+                        latestMeta = {
+                            copyright: res.copyright,
+                            publisherName: res.publisherName,
+                            publisherUrl: res.publisherUrl,
+                        };
+                    }
+                    if (res.verses.length === 0 && isOnlineSelected && res.errorMessage && !firstOnlineErr) {
+                        firstOnlineErr = res.errorMessage;
+                    }
                     const filtered = section.verseStart != null
-                        ? chapterVerses.filter(v =>
+                        ? res.verses.filter(v =>
                             v.verse >= section.verseStart! &&
                             (section.verseEnd == null || v.verse <= section.verseEnd!)
                         )
-                        : chapterVerses;
+                        : res.verses;
                     allVerses.push(...filtered);
                 }
 
                 if (!cancelled) {
                     setVerses(allVerses);
+                    if (latestMeta) {
+                        setLectioRuntimeMeta(prev => ({ ...prev, [versionId.toLowerCase()]: latestMeta! }));
+                    }
+                    if (allVerses.length === 0 && firstOnlineErr) {
+                        setLectioOnlineError(firstOnlineErr);
+                    }
                 }
             } catch (err) {
                 console.error('Failed to load Lectio scriptures:', err);
@@ -411,6 +446,7 @@ export const LectioMode: React.FC = () => {
         versionId,
         readerStyle,
         activePageIndex,
+        lectioRetryNonce,
     ]);
 
     // 5b. Load Interlinear Strong's word tokens for visible chapters when Interlinear is enabled
@@ -509,6 +545,13 @@ export const LectioMode: React.FC = () => {
         }
     };
 
+    const lectioVersionDisplayAbbr = useMemo(() => {
+        return resolveBibleCopyright(versionId, {
+            offlineVersions: installedVersions,
+            onlineVersions: enabledOnlineVersions,
+        }).abbreviation;
+    }, [versionId, installedVersions, enabledOnlineVersions]);
+
     const formattedLectioSelection = useMemo(() => {
         if (selectedLectioVerses.length === 0) return null;
         // Group selected verses by book + chapter preserving reading order
@@ -524,7 +567,7 @@ export const LectioMode: React.FC = () => {
         const refBase = groups
             .map(g => formatVerseSelectionRef(g.book, g.chapter, g.verses.map(v => v.verse)))
             .join('; ');
-        const refWithVersion = `${refBase} (${versionId.toUpperCase()})`;
+        const refWithVersion = `${refBase} (${lectioVersionDisplayAbbr})`;
         const plainText = groups.length === 1
             ? joinSelectedVersesPlain(groups[0].verses)
             : selectedLectioVerses.map(v => `${v.book} ${v.chapter}:${v.verse} ${v.text}`).join(' ');
@@ -540,7 +583,7 @@ export const LectioMode: React.FC = () => {
             firstVerse: selectedLectioVerses[0],
             groups,
         };
-    }, [selectedLectioVerses, versionId]);
+    }, [selectedLectioVerses, lectioVersionDisplayAbbr]);
 
     const handlePinLectioToResearchBoard = () => {
         if (!formattedLectioSelection || selectedLectioVerses.length === 0) return;
@@ -1073,22 +1116,50 @@ export const LectioMode: React.FC = () => {
                                     {zenFocus ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
                                 </button>
 
-                                <select
-                                    value={versionId}
-                                    onChange={(e) => setVersionId(e.target.value)}
-                                    aria-label="Lectio Bible translation"
-                                    className="bg-transparent border-none text-[10px] font-black uppercase tracking-wider focus:ring-0 cursor-pointer text-primary bg-light-surface dark:bg-dark-surface text-light-text-primary dark:text-dark-text-primary"
-                                >
-                                    {installedVersions.map((v: BibleVersion) => (
-                                        <option 
-                                            key={v.id} 
-                                            value={v.id}
-                                            className="bg-light-surface dark:bg-dark-surface text-light-text-primary dark:text-dark-text-primary"
+                                <div className="flex items-center gap-1.5">
+                                    <select
+                                        data-testid="lectio-version-select"
+                                        value={versionId}
+                                        onChange={(e) => setVersionId(e.target.value)}
+                                        aria-label="Lectio Bible translation"
+                                        className="bg-transparent border-none text-[10px] font-black uppercase tracking-wider focus:ring-0 cursor-pointer text-primary bg-light-surface dark:bg-dark-surface text-light-text-primary dark:text-dark-text-primary"
+                                    >
+                                        <optgroup label="Offline Library">
+                                            {installedVersions.map((v: BibleVersion) => (
+                                                <option
+                                                    key={v.id}
+                                                    value={v.id}
+                                                    className="bg-light-surface dark:bg-dark-surface text-light-text-primary dark:text-dark-text-primary"
+                                                >
+                                                    {v.abbreviation}
+                                                </option>
+                                            ))}
+                                        </optgroup>
+                                        {enabledOnlineVersions.length > 0 && (
+                                            <optgroup label="Online Licensed (YouVersion)">
+                                                {enabledOnlineVersions.map((v) => (
+                                                    <option
+                                                        key={v.id}
+                                                        value={v.id}
+                                                        className="bg-light-surface dark:bg-dark-surface text-light-text-primary dark:text-dark-text-primary"
+                                                    >
+                                                        {v.abbreviation} ☁
+                                                    </option>
+                                                ))}
+                                            </optgroup>
+                                        )}
+                                    </select>
+                                    {isYouVersionId(versionId) && (
+                                        <span
+                                            data-testid="lectio-online-badge"
+                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/25 text-sky-600 dark:text-sky-400 text-[9px] font-black uppercase tracking-wider shrink-0"
+                                            title="Licensed online streaming translation via YouVersion"
                                         >
-                                            {v.abbreviation}
-                                        </option>
-                                    ))}
-                                </select>
+                                            <Cloud size={9} />
+                                            <span>Online</span>
+                                        </span>
+                                    )}
+                                </div>
 
                                 {/* Theme Toggle Button */}
                                 <button
@@ -1259,14 +1330,24 @@ export const LectioMode: React.FC = () => {
                             </button>
 
                             <select
+                                data-testid="lectio-mobile-version-select"
                                 value={versionId}
                                 onChange={(e) => setVersionId(e.target.value)}
                                 aria-label="Lectio Bible translation mobile"
                                 className="px-2.5 min-h-[36px] rounded-xl text-xs font-black uppercase bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border text-primary"
                             >
-                                {installedVersions.map((v: BibleVersion) => (
-                                    <option key={v.id} value={v.id}>{v.abbreviation}</option>
-                                ))}
+                                <optgroup label="Offline Library">
+                                    {installedVersions.map((v: BibleVersion) => (
+                                        <option key={v.id} value={v.id}>{v.abbreviation}</option>
+                                    ))}
+                                </optgroup>
+                                {enabledOnlineVersions.length > 0 && (
+                                    <optgroup label="Online Licensed">
+                                        {enabledOnlineVersions.map((v) => (
+                                            <option key={v.id} value={v.id}>{v.abbreviation} ☁</option>
+                                        ))}
+                                    </optgroup>
+                                )}
                             </select>
 
                             <div className="flex items-center rounded-xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface overflow-hidden">
@@ -1432,11 +1513,54 @@ export const LectioMode: React.FC = () => {
                                         </div>
                                     </div>
                                 ) : verses.length === 0 ? (
-                                    <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-3">
-                                        <HelpCircle className="text-light-text-disabled" size={40} />
-                                        <p className="text-sm font-bold text-light-text-secondary dark:text-dark-text-secondary uppercase">No scripture loaded</p>
-                                        <p className="text-xs text-light-text-disabled leading-relaxed max-w-sm">Please make sure the selected Bible version ({versionId.toUpperCase()}) is fully downloaded for offline study.</p>
-                                    </div>
+                                    isYouVersionId(versionId) ? (
+                                        <div
+                                            data-testid="lectio-online-offline-card"
+                                            className="h-full flex flex-col items-center justify-center p-8 text-center space-y-4 max-w-md mx-auto"
+                                        >
+                                            <div className="w-12 h-12 rounded-2xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-600 dark:text-sky-400">
+                                                <WifiOff size={22} />
+                                            </div>
+                                            <div className="space-y-1.5">
+                                                <p className="text-sm font-black text-light-text-primary dark:text-dark-text-primary">
+                                                    {lectioVersionDisplayAbbr} requires an internet connection
+                                                </p>
+                                                <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary leading-relaxed">
+                                                    {lectioOnlineError || 'Publisher licensing requires online streaming for this translation. Switch to an offline Bible to keep studying without Wi-Fi.'}
+                                                </p>
+                                            </div>
+                                            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                                                <button
+                                                    type="button"
+                                                    data-testid="lectio-switch-offline-btn"
+                                                    onClick={() => {
+                                                        const fallbackOffline = installedVersions.find(v => v.id === 'bsb')?.id
+                                                            || installedVersions.find(v => v.id === 'kjv')?.id
+                                                            || installedVersions[0]?.id
+                                                            || 'kjv';
+                                                        setVersionId(fallbackOffline);
+                                                    }}
+                                                    className="px-4 py-2 min-h-[38px] rounded-xl bg-primary text-white text-xs font-black uppercase tracking-wider hover:bg-primary-hover shadow-sm transition-all"
+                                                >
+                                                    Switch to {installedVersions.find(v => v.id === 'bsb')?.abbreviation || installedVersions.find(v => v.id === 'kjv')?.abbreviation || 'KJV'} (Offline)
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setLectioRetryNonce(n => n + 1)}
+                                                    className="px-3.5 py-2 min-h-[38px] rounded-xl border border-light-border dark:border-dark-border text-xs font-bold text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background inline-flex items-center gap-1.5"
+                                                >
+                                                    <RefreshCw size={13} />
+                                                    <span>Retry</span>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-3">
+                                            <HelpCircle className="text-light-text-disabled" size={40} />
+                                            <p className="text-sm font-bold text-light-text-secondary dark:text-dark-text-secondary uppercase">No scripture loaded</p>
+                                            <p className="text-xs text-light-text-disabled leading-relaxed max-w-sm">Please make sure the selected Bible version ({lectioVersionDisplayAbbr}) is fully downloaded for offline study.</p>
+                                        </div>
+                                    )
                                 ) : (
                                     <div className="max-w-2xl mx-auto space-y-8" data-testid="lectio-scripture-content">
                                         {readerStyle === 'page' ? (
@@ -1478,6 +1602,14 @@ export const LectioMode: React.FC = () => {
                                                 );
                                             })
                                         )}
+
+                                        <BibleCopyrightFooter
+                                            compact
+                                            versionIds={[versionId]}
+                                            offlineVersions={installedVersions}
+                                            onlineVersions={enabledOnlineVersions}
+                                            runtimeMetaByVersion={lectioRuntimeMeta}
+                                        />
                                     </div>
                                 )}
                             </div>
@@ -2345,23 +2477,26 @@ interface PipContextDrawerProps {
 }
 
 const PipContextDrawer: React.FC<PipContextDrawerProps> = ({ scripture, versionId, onClose }) => {
+    const { enabledOnlineVersions } = useBibleStore();
     const [verses, setVerses] = useState<BibleVerse[]>([]);
+    const [resolvedVer, setResolvedVer] = useState<string>(versionId);
     const [isLoading, setIsLoading] = useState(false);
 
     useEffect(() => {
         if (!scripture) return;
+        let cancelled = false;
 
         const loadChapter = async () => {
             setIsLoading(true);
             try {
-                // Query entire chapter to provide true context
-                const res = await db.bibleVerses
-                    .where('[versionId+book+chapter]')
-                    .equals([versionId, scripture.book, scripture.chapter])
-                    .sortBy('verse');
-                const { decryptVerses } = await import('@/lib/bible/bibleCryptoService');
-                const decryptedRes = await decryptVerses(res);
-                setVerses(decryptedRes);
+                const res = await fetchChapterVerses(versionId, scripture.book, scripture.chapter, {
+                    fallbackToKjv: true,
+                    timeoutMs: 2500,
+                });
+                if (!cancelled) {
+                    setVerses(res.verses);
+                    setResolvedVer(res.resolvedVersionId);
+                }
 
                 // Auto Scroll to selected verse inside PiP drawer
                 setTimeout(() => {
@@ -2373,19 +2508,26 @@ const PipContextDrawer: React.FC<PipContextDrawerProps> = ({ scripture, versionI
             } catch (err) {
                 console.error('Failed to load PiP context:', err);
             } finally {
-                setIsLoading(false);
+                if (!cancelled) setIsLoading(false);
             }
         };
 
         loadChapter();
+        return () => {
+            cancelled = true;
+        };
     }, [scripture, versionId]);
+
+    const displayAbbr = resolveBibleCopyright(resolvedVer, {
+        onlineVersions: enabledOnlineVersions,
+    }).abbreviation;
 
     return (
         <div className="absolute inset-x-0 bottom-0 bg-light-background/95 dark:bg-dark-surface/95 border-t border-light-border dark:border-dark-border backdrop-blur-md shadow-2xl p-4 z-40 max-h-[40vh] flex flex-col rounded-t-2xl animate-in slide-in-from-bottom duration-300">
             <div className="flex items-center justify-between border-b border-light-border dark:border-dark-border pb-2 mb-3 shrink-0">
                 <span className="text-xs font-black text-primary uppercase tracking-widest flex items-center gap-1.5">
                     <BookOpen size={14} />
-                    <span>PiP Reader: {scripture.book} {scripture.chapter} ({versionId.toUpperCase()})</span>
+                    <span>PiP Reader: {scripture.book} {scripture.chapter} ({displayAbbr})</span>
                 </span>
                 <button
                     onClick={onClose}

@@ -11,6 +11,8 @@ import {
     searchBibleVerses,
     buildHighlightSegments
 } from '@/lib/search/bibleSearchEngine';
+import { isYouVersionId } from '@/lib/bible/youversionService';
+import { resolveBibleCopyright } from '@/lib/bible/bibleCopyrights';
 
 export interface SearchResult {
     id: string;
@@ -119,9 +121,13 @@ export const CommandPalette: React.FC<{ isOpen: boolean; onClose: () => void; in
             // ── 1. Canonical Bible Search (References, Strong's IDs, Keywords, Phrases) ──
             if (!isSemanticQuery && (cleanQuery.length >= 2 || forcedBibleScope)) {
                 try {
+                    const effectiveSearchVersion = isYouVersionId(mainVersion) ? 'kjv' : mainVersion;
+                    const displayMainAbbr = resolveBibleCopyright(mainVersion, {
+                        onlineVersions: useBibleStore.getState().enabledOnlineVersions,
+                    }).abbreviation;
                     const bibleResp = await searchBibleVerses({
                         query: cleanQuery,
-                        versionId: mainVersion
+                        versionId: effectiveSearchVersion
                     });
 
                     if (seq !== searchSeqRef.current) return;
@@ -140,7 +146,7 @@ export const CommandPalette: React.FC<{ isOpen: boolean; onClose: () => void; in
                             id: `scripture-${ref.book}-${ref.chapter}-${ref.verse || 1}`,
                             type: 'scripture',
                             category: 'scripture',
-                            title: `${refTitle} (${mainVersion.toUpperCase()})`,
+                            title: `${refTitle} (${displayMainAbbr})`,
                             subtitle: previewText,
                             icon: <BookOpen className="text-amber-500" size={16} />,
                             handler: () => {

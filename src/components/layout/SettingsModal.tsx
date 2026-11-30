@@ -26,7 +26,9 @@ import {
     ChevronDown,
     ChevronUp,
     FileArchive,
-    Type
+    Type,
+    Cloud,
+    ShieldCheck
 } from 'lucide-react';
 import CircularProgress from '@mui/material/CircularProgress';
 import { db, dbHelpers } from '@/lib/db';
@@ -41,6 +43,12 @@ import {
     downloadHelloAOTranslation,
     type HelloAOTranslation
 } from '@/lib/bible/helloaoService';
+import {
+    FEATURED_YOUVERSION_ENGLISH,
+    fetchYouVersionCatalog,
+    type OnlineBibleMeta,
+} from '@/lib/bible/youversionService';
+import { resolveBibleCopyright } from '@/lib/bible/bibleCopyrights';
 
 import { useSyncStore } from '@/stores/syncStore';
 import { useNoteStore } from '@/stores/noteStore';
@@ -100,7 +108,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             setUpdateChecking(false);
         }
     };
-    const { mainVersion, setMainVersion, verseHoverPreviews, toggleVerseHoverPreviews } = useBibleStore();
+    const {
+        mainVersion,
+        setMainVersion,
+        verseHoverPreviews,
+        toggleVerseHoverPreviews,
+        enabledOnlineVersions,
+        enableOnlineVersion,
+        disableOnlineVersion,
+    } = useBibleStore();
 
     const { deviceName, updateDeviceName } = useSyncStore();
     const { updateSettings, setTheme, settingsTab } = settings;
@@ -131,6 +147,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     const [helloaoLanguage, setHelloaoLanguage] = useState('all');
     const [helloaoVisibleCount, setHelloaoVisibleCount] = useState(25);
     const [downloadingHelloAOId, setDownloadingHelloAOId] = useState<string | null>(null);
+
+    // YouVersion Online Licensed Translations Directory state
+    const [yvCatalogLang, setYvCatalogLang] = useState('en');
+    const [yvCatalogItems, setYvCatalogItems] = useState<OnlineBibleMeta[]>([]);
+    const [yvCatalogSearch, setYvCatalogSearch] = useState('');
+    const [yvCatalogExpanded, setYvCatalogExpanded] = useState(false);
+    const [isFetchingYvCatalog, setIsFetchingYvCatalog] = useState(false);
+    const [yvCatalogError, setYvCatalogError] = useState<string | null>(null);
+    const [yvCatalogTotal, setYvCatalogTotal] = useState<number>(0);
+
+    const loadYouVersionDirectory = async (lang: string) => {
+        setIsFetchingYvCatalog(true);
+        setYvCatalogError(null);
+        try {
+            const res = await fetchYouVersionCatalog(lang);
+            setYvCatalogItems(res.items);
+            setYvCatalogTotal(res.totalSize);
+            if (res.error) setYvCatalogError(res.error);
+        } finally {
+            setIsFetchingYvCatalog(false);
+        }
+    };
 
     // Manual Custom Bible Import options
     const [customImportName, setCustomImportName] = useState('');
@@ -913,21 +951,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                                                 <div className="space-y-3 min-w-0">
                                                     <h4 className="text-sm font-bold uppercase tracking-wider text-light-text-secondary dark:text-dark-text-secondary">Preferred Version</h4>
                                                     <select
+                                                        data-testid="settings-preferred-version-select"
                                                         value={mainVersion.toLowerCase()}
                                                         onChange={(e) => setMainVersion(e.target.value)}
                                                         className="w-full p-2.5 bg-light-background dark:bg-dark-background/40 border border-light-border dark:border-dark-border rounded-xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer text-light-text-primary dark:text-dark-text-primary"
                                                     >
-                                                        {installedVersions.length > 0 ? (
-                                                            installedVersions.map((v, idx) => (
-                                                                <option key={v.id || `inst-${idx}`} value={v.id.toLowerCase()}>
-                                                                    {v.name} ({v.abbreviation})
-                                                                </option>
-                                                            ))
-                                                        ) : (
-                                                            <option disabled>No versions installed yet</option>
+                                                        {installedVersions.length > 0 && (
+                                                            <optgroup label="Offline Library (Local & Encrypted)">
+                                                                {installedVersions.map((v, idx) => (
+                                                                    <option key={v.id || `inst-${idx}`} value={v.id.toLowerCase()}>
+                                                                        {v.name} ({v.abbreviation})
+                                                                    </option>
+                                                                ))}
+                                                            </optgroup>
+                                                        )}
+                                                        {enabledOnlineVersions.length > 0 && (
+                                                            <optgroup label="Online Licensed (YouVersion)">
+                                                                {enabledOnlineVersions.map((v) => (
+                                                                    <option key={v.id} value={v.id.toLowerCase()}>
+                                                                        {v.name} ({v.abbreviation} ☁)
+                                                                    </option>
+                                                                ))}
+                                                            </optgroup>
+                                                        )}
+                                                        {installedVersions.length === 0 && enabledOnlineVersions.length === 0 && (
+                                                            <option disabled>No versions available yet</option>
                                                         )}
                                                     </select>
-                                                    <p className="text-[10px] text-light-text-disabled uppercase font-black px-1">Used for auto-linking, scripture quotes, and tooltips.</p>
+                                                    <p className="text-[10px] text-light-text-disabled uppercase font-black px-1">Used for auto-linking, scripture quotes, Pulpit mode, and tooltips.</p>
                                                 </div>
 
                                                 <div className="space-y-3 min-w-0">
@@ -991,20 +1042,273 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                                                 </div>
                                             )}
 
-                                            {/* Installed Offline Versions */}
-                                            <section className="space-y-3">
-                                                <div className="flex items-center justify-between">
-                                                    <h4 className="text-sm font-bold uppercase tracking-wider text-light-text-secondary dark:text-dark-text-secondary">
-                                                        Installed Offline Library ({installedVersions.length})
-                                                    </h4>
+                                            {/* Tier 1: Online Licensed Translations (YouVersion Platform) */}
+                                            <section className="space-y-3" data-testid="youversion-online-section">
+                                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                    <div className="flex items-center gap-2 min-w-0">
+                                                        <Cloud size={16} className="text-sky-500 shrink-0" />
+                                                        <h4 className="text-sm font-bold uppercase tracking-wider text-light-text-secondary dark:text-dark-text-secondary">
+                                                            Online Licensed Translations (YouVersion)
+                                                        </h4>
+                                                        <span className="px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400 text-[10px] font-black shrink-0">
+                                                            {enabledOnlineVersions.length} active
+                                                        </span>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        data-testid="yv-browse-all-btn"
+                                                        onClick={() => {
+                                                            const next = !yvCatalogExpanded;
+                                                            setYvCatalogExpanded(next);
+                                                            if (next && yvCatalogItems.length === 0) {
+                                                                loadYouVersionDirectory(yvCatalogLang);
+                                                            }
+                                                        }}
+                                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 text-[11px] font-black transition-colors cursor-pointer"
+                                                    >
+                                                        <Globe size={12} />
+                                                        <span>{yvCatalogExpanded ? 'Hide Directory' : 'Browse All Languages'}</span>
+                                                        {yvCatalogExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                                                    </button>
                                                 </div>
-                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto custom-scrollbar pr-1">
+
+                                                <p className="text-xs text-light-text-secondary leading-relaxed">
+                                                    Stream modern publisher-licensed translations like <strong>NIV</strong>, <strong>NASB</strong>, and <strong>AMP</strong> directly via YouVersion. Uses <strong>0 MB</strong> storage, requires an internet connection, and automatically falls back to your offline Bible in Tooltips &amp; Pulpit Mode if Wi-Fi drops.
+                                                </p>
+
+                                                {/* Featured English + Any Custom Enabled Online Translations */}
+                                                {(() => {
+                                                    const featuredIds = new Set(FEATURED_YOUVERSION_ENGLISH.map((b) => b.id));
+                                                    const extraEnabled = enabledOnlineVersions.filter((b) => !featuredIds.has(b.id));
+                                                    const cards = [...FEATURED_YOUVERSION_ENGLISH, ...extraEnabled];
+                                                    return (
+                                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                                            {cards.map((meta) => {
+                                                                const isEnabled = enabledOnlineVersions.some((e) => e.id === meta.id);
+                                                                const isActive = mainVersion.toLowerCase() === meta.id.toLowerCase();
+                                                                return (
+                                                                    <div
+                                                                        key={meta.id}
+                                                                        data-testid={`yv-card-${meta.id}`}
+                                                                        className={`flex items-center justify-between gap-2.5 p-3 rounded-xl border transition-all ${
+                                                                            isActive
+                                                                                ? 'bg-sky-500/10 border-sky-500/40'
+                                                                                : isEnabled
+                                                                                    ? 'bg-light-background/70 dark:bg-dark-background/50 border-light-border dark:border-dark-border'
+                                                                                    : 'bg-light-background/30 dark:bg-dark-background/20 border-light-border/60 dark:border-dark-border/60 opacity-80'
+                                                                        }`}
+                                                                    >
+                                                                        <div className="min-w-0 flex-1">
+                                                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                                                <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-600 dark:text-sky-400 text-[10px] font-black uppercase shrink-0">
+                                                                                    {meta.abbreviation}
+                                                                                </span>
+                                                                                <span className="text-xs font-bold text-light-text-primary dark:text-dark-text-primary truncate">
+                                                                                    {meta.name}
+                                                                                </span>
+                                                                            </div>
+                                                                            <div className="flex items-center gap-1.5 mt-1 text-[10px] text-light-text-disabled">
+                                                                                <span className="inline-flex items-center gap-0.5 text-sky-600 dark:text-sky-400 font-bold shrink-0">
+                                                                                    <Cloud size={9} /> Online • 0 MB
+                                                                                </span>
+                                                                                <span>•</span>
+                                                                                <span className="truncate">{meta.publisherName || 'YouVersion'}</span>
+                                                                            </div>
+                                                                        </div>
+                                                                        <div className="flex items-center gap-1.5 shrink-0">
+                                                                            {isEnabled && !isActive && (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    data-testid={`yv-use-${meta.id}`}
+                                                                                    onClick={() => {
+                                                                                        setMainVersion(meta.id);
+                                                                                        settings.showToast(`Switched Bible to ${meta.abbreviation} (Online)`, 'success');
+                                                                                    }}
+                                                                                    className="px-2 py-1.5 rounded-lg bg-primary/15 text-primary hover:bg-primary/25 text-[10px] font-black uppercase tracking-wider cursor-pointer"
+                                                                                >
+                                                                                    Use
+                                                                                </button>
+                                                                            )}
+                                                                            {isActive && (
+                                                                                <span className="px-2 py-1 rounded-lg bg-primary/15 text-primary text-[10px] font-black uppercase tracking-wider">
+                                                                                    Active
+                                                                                </span>
+                                                                            )}
+                                                                            <button
+                                                                                type="button"
+                                                                                data-testid={`yv-toggle-${meta.id}`}
+                                                                                onClick={() => {
+                                                                                    if (isEnabled) {
+                                                                                        disableOnlineVersion(meta.id);
+                                                                                        settings.showToast(`Removed ${meta.abbreviation} from Bible switcher`, 'info');
+                                                                                    } else {
+                                                                                        enableOnlineVersion(meta);
+                                                                                        settings.showToast(`Enabled ${meta.abbreviation} (Online Licensed)`, 'success');
+                                                                                    }
+                                                                                }}
+                                                                                className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer ${
+                                                                                    isEnabled
+                                                                                        ? 'bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border text-light-text-secondary hover:text-red-500 hover:border-red-500/40'
+                                                                                        : 'bg-sky-500 text-white hover:bg-sky-600'
+                                                                                }`}
+                                                                            >
+                                                                                {isEnabled ? 'Hide' : 'Enable'}
+                                                                            </button>
+                                                                        </div>
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    );
+                                                })()}
+
+                                                {/* Full 1,484-Bible YouVersion Language Directory */}
+                                                {yvCatalogExpanded && (
+                                                    <div
+                                                        data-testid="yv-catalog-directory"
+                                                        className="p-4 rounded-2xl bg-sky-500/5 border border-sky-500/20 space-y-3"
+                                                    >
+                                                        <div className="flex flex-col sm:flex-row gap-2">
+                                                            <div className="relative flex-1 min-w-0">
+                                                                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-light-text-disabled pointer-events-none" />
+                                                                <input
+                                                                    type="text"
+                                                                    data-testid="yv-catalog-search-input"
+                                                                    value={yvCatalogSearch}
+                                                                    onChange={(e) => setYvCatalogSearch(e.target.value)}
+                                                                    placeholder="Filter YouVersion translations (e.g., NIV, Reina-Valera, Louis Segond)..."
+                                                                    className="w-full pl-8 pr-3 py-2 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-sky-500/30 text-light-text-primary dark:text-dark-text-primary"
+                                                                />
+                                                            </div>
+                                                            <select
+                                                                data-testid="yv-catalog-lang-select"
+                                                                value={yvCatalogLang}
+                                                                onChange={(e) => {
+                                                                    const nextLang = e.target.value;
+                                                                    setYvCatalogLang(nextLang);
+                                                                    loadYouVersionDirectory(nextLang);
+                                                                }}
+                                                                className="px-3 py-2 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-xl text-xs font-bold text-light-text-primary dark:text-dark-text-primary cursor-pointer"
+                                                            >
+                                                                <option value="en">English (en)</option>
+                                                                <option value="es">Spanish (es)</option>
+                                                                <option value="fr">French (fr)</option>
+                                                                <option value="pt">Portuguese (pt)</option>
+                                                                <option value="de">German (de)</option>
+                                                                <option value="sw">Swahili (sw)</option>
+                                                                <option value="yo">Yoruba (yo)</option>
+                                                                <option value="ig">Igbo (ig)</option>
+                                                                <option value="ha">Hausa (ha)</option>
+                                                                <option value="ko">Korean (ko)</option>
+                                                                <option value="zh">Chinese (zh)</option>
+                                                                <option value="all">All Languages (1,400+)</option>
+                                                            </select>
+                                                        </div>
+
+                                                        {yvCatalogError && (
+                                                            <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                                                                {yvCatalogError}
+                                                            </p>
+                                                        )}
+
+                                                        {isFetchingYvCatalog ? (
+                                                            <div className="py-6 flex flex-col items-center gap-2 text-light-text-disabled">
+                                                                <CircularProgress size={20} className="text-sky-500" />
+                                                                <span className="text-[10px] font-black uppercase tracking-widest">Loading YouVersion Directory...</span>
+                                                            </div>
+                                                        ) : (
+                                                            <div className="space-y-1.5 max-h-56 overflow-y-auto custom-scrollbar pr-1">
+                                                                {(() => {
+                                                                    const q = yvCatalogSearch.trim().toLowerCase();
+                                                                    const filtered = yvCatalogItems.filter((item) =>
+                                                                        !q ||
+                                                                        item.abbreviation.toLowerCase().includes(q) ||
+                                                                        item.name.toLowerCase().includes(q) ||
+                                                                        item.language.toLowerCase().includes(q)
+                                                                    );
+                                                                    if (filtered.length === 0) {
+                                                                        return (
+                                                                            <p className="text-xs text-light-text-disabled text-center py-4">
+                                                                                No online translations matched "{yvCatalogSearch}".
+                                                                            </p>
+                                                                        );
+                                                                    }
+                                                                    return filtered.slice(0, 60).map((item) => {
+                                                                        const isEnabled = enabledOnlineVersions.some((e) => e.id === item.id);
+                                                                        return (
+                                                                            <div
+                                                                                key={item.id}
+                                                                                data-testid={`yv-dir-row-${item.id}`}
+                                                                                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-light-surface dark:bg-dark-surface border border-light-border/70 dark:border-dark-border/70"
+                                                                            >
+                                                                                <div className="min-w-0 flex-1">
+                                                                                    <div className="flex items-center gap-1.5">
+                                                                                        <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-600 dark:text-sky-400 text-[10px] font-black uppercase shrink-0">
+                                                                                            {item.abbreviation}
+                                                                                        </span>
+                                                                                        <span className="text-xs font-semibold text-light-text-primary dark:text-dark-text-primary truncate">
+                                                                                            {item.name}
+                                                                                        </span>
+                                                                                        <span className="text-[9px] uppercase font-bold text-light-text-disabled shrink-0">
+                                                                                            {item.language}
+                                                                                        </span>
+                                                                                    </div>
+                                                                                </div>
+                                                                                <button
+                                                                                    type="button"
+                                                                                    data-testid={`yv-dir-toggle-${item.id}`}
+                                                                                    onClick={() => {
+                                                                                        if (isEnabled) {
+                                                                                            disableOnlineVersion(item.id);
+                                                                                        } else {
+                                                                                            enableOnlineVersion(item);
+                                                                                            settings.showToast(`Added ${item.abbreviation} to Bible switcher`, 'success');
+                                                                                        }
+                                                                                    }}
+                                                                                    className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider shrink-0 cursor-pointer ${
+                                                                                        isEnabled
+                                                                                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                                                                            : 'bg-sky-500 text-white hover:bg-sky-600'
+                                                                                    }`}
+                                                                                >
+                                                                                    {isEnabled ? 'Enabled ✓' : 'Enable'}
+                                                                                </button>
+                                                                            </div>
+                                                                        );
+                                                                    });
+                                                                })()}
+                                                            </div>
+                                                        )}
+                                                        {yvCatalogTotal > 0 && (
+                                                            <p className="text-[10px] text-light-text-disabled text-right">
+                                                                Showing {Math.min(yvCatalogItems.length, 60)} of {yvCatalogTotal.toLocaleString()} YouVersion translations ({yvCatalogLang})
+                                                            </p>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </section>
+
+                                            {/* Tier 2: Installed Offline Versions (100% Local & Encrypted) */}
+                                            <section className="space-y-3">
+                                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                    <div className="flex items-center gap-2">
+                                                        <ShieldCheck size={16} className="text-emerald-500 shrink-0" />
+                                                        <h4 className="text-sm font-bold uppercase tracking-wider text-light-text-secondary dark:text-dark-text-secondary">
+                                                            Installed Offline Library ({installedVersions.length})
+                                                        </h4>
+                                                    </div>
+                                                    <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                                                        100% Local &amp; Encrypted
+                                                    </span>
+                                                </div>
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto custom-scrollbar pr-1">
                                                     {installedVersions.map((v) => {
                                                         const isActive = mainVersion.toLowerCase() === v.id.toLowerCase();
+                                                        const cp = resolveBibleCopyright(v.id, { offlineVersions: installedVersions });
                                                         return (
                                                             <div
                                                                 key={v.id}
-                                                                className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border transition-colors ${
+                                                                className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border transition-colors ${
                                                                     isActive
                                                                         ? 'bg-primary/10 border-primary/40'
                                                                         : 'bg-light-background/60 dark:bg-dark-background/40 border-light-border dark:border-dark-border'
@@ -1013,14 +1317,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => setMainVersion(v.id)}
-                                                                    className="flex-1 min-w-0 text-left flex items-center gap-2 cursor-pointer"
+                                                                    className="flex-1 min-w-0 text-left flex flex-col gap-0.5 cursor-pointer"
                                                                     title={`Switch preferred Bible to ${v.name}`}
                                                                 >
-                                                                    <span className="px-1.5 py-0.5 rounded bg-primary/15 text-primary text-[10px] font-black uppercase shrink-0">
-                                                                        {v.abbreviation}
-                                                                    </span>
-                                                                    <span className="text-xs font-semibold text-light-text-primary dark:text-dark-text-primary truncate">
-                                                                        {v.name}
+                                                                    <div className="flex items-center gap-2 min-w-0">
+                                                                        <span className="px-1.5 py-0.5 rounded bg-primary/15 text-primary text-[10px] font-black uppercase shrink-0">
+                                                                            {v.abbreviation}
+                                                                        </span>
+                                                                        <span className="text-xs font-semibold text-light-text-primary dark:text-dark-text-primary truncate">
+                                                                            {v.name}
+                                                                        </span>
+                                                                    </div>
+                                                                    <span className="text-[10px] text-light-text-disabled truncate">
+                                                                        ✓ Offline • {cp.shortAttribution.replace(`${cp.abbreviation} • `, '')}
                                                                     </span>
                                                                 </button>
                                                                 {installedVersions.length > 1 && (

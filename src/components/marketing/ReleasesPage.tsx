@@ -16,9 +16,31 @@ interface ReleaseItem {
 
 const RELEASES: ReleaseItem[] = [
     {
-        version: "v0.2.22",
+        version: "v0.2.23",
         date: "November 30, 2026",
         isLatest: true,
+        description: "YouVersion Platform Online Licensed Bibles (NIV, NASB 2020, AMP & 1,400+ global languages), Universal Copyright Compliance Footers across both Online Licensed and Offline Library translations, Hybrid Online + Offline Parallel Mode, Bulletproof Pulpit & Tooltip Offline Fallback, and Two-Tier Bible Library Management in Settings.",
+        features: [
+            "YouVersion Platform Online Licensed Bibles (NIV, NASB 2020, AMP + 1,400+ Languages): Stream modern publisher-licensed translations immediately out of the box via a secure server-side proxy using 0 MB local storage. Strict RAM-only session caching ensures full publisher compliance — licensed verses are never written to IndexedDB or disk.",
+            "Universal Copyright Footers (Online & Offline): Every chapter in Bible Reader, Mini Bible, Parallel Mode, and Lectio Mode now renders a crisp, respectful attribution footer — displaying official publisher copyright notices, publisher links, and 'Provided via YouVersion' credits for licensed translations alongside clean Public Domain / CC0 notices for KJV, BSB, WEB, TR, WLC, and LXX.",
+            "Two-Tier Bible Library in Settings: Dedicated 'Online Licensed Translations (YouVersion)' section with 1-tap Enable/Hide cards (NIV, NASB 2020, AMP, NIVUK, NASB 1995, NIrV, TPT) plus a searchable multi-language directory covering 1,400+ translations, clearly distinguished from your '100% Local & Encrypted' Offline Library.",
+            "Hybrid Online + Offline Parallel Mode: Compare an online licensed translation like NIV side-by-side with offline KJV, BSB, or original-language Greek/Hebrew columns in a single synchronized view.",
+            "Pastoral-Safe Pulpit Mode & Note Tooltip Fallback: Hover tooltips, [[John 3:16]] quick-quotes, TSK cross-references, and Pulpit Lectern quick-lookup stream NIV/NASB/AMP with a subtle 1-line attribution footer, and automatically fall back to your local offline Bible within 2.5 seconds if church Wi-Fi drops mid-sermon."
+        ],
+        improvements: [
+            "Grouped Bible version switchers across Bible Reader, Mini Bible, Lectio Mode, Pulpit Mode, and Settings into clear 'Offline Library' and 'Online Licensed (YouVersion)' sections with subtle sky-blue ☁ Online badges.",
+            "Added calm offline status cards with 1-click 'Switch to Offline' and 'Retry' controls when reading online translations without internet connectivity.",
+            "Resolved clean human abbreviations (NIV, NASB, AMP) everywhere across multi-verse pins, quotes, clipboard copies, cross-references, and Command Palette results."
+        ],
+        fixes: [
+            "Updated Vercel SPA routing rules to cleanly preserve /api/* serverless endpoints alongside client-side routes.",
+            "Ensured Lectio Mode PiP context drawer, TSK previews, and [[...]] quote expansion support both encrypted local Bibles and streamed YouVersion translations seamlessly."
+        ]
+    },
+    {
+        version: "v0.2.22",
+        date: "November 30, 2026",
+        isLatest: false,
         description: "Lectio Mode Deep-Study Overhaul, Unified Multi-Verse Selection & Pinning across all modes, IDE/Obsidian-style Document Tabs synced with Pulpit Mode's Sunday Deck, Safe Lectio Plan Deletion (preserving written journal notes by default), Morning Calendar & WhatsApp Schedule exports, and 1-Click Berean Standard Bible (BSB) discoverability.",
         features: [
             "IDE / Obsidian-Style Document Tabs & Pulpit Sunday Deck Sync: Keep multiple notes open side-by-side in a sleek 36px workspace tab bar (drag-to-reorder, pin tabs, middle-click close, context menu, per-tab scroll restoration, Alt+W / Alt+[ / Alt+] shortcuts, plus a touch-friendly bottom sheet on mobile) that automatically populates Pulpit Mode's #1–#4 Sunday Deck.",

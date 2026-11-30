@@ -59,13 +59,18 @@ export interface User {
 
 // BIBLE TYPES
 export interface BibleVersion {
-    id: string;          // e.g., 'kjv', 'esv'
-    name: string;        // e.g., 'King James Version'
-    abbreviation: string; // e.g., 'KJV'
-    language: string;    // e.g., 'eng'
+    id: string;                 // e.g., 'kjv', 'bsb', 'yv-111'
+    name: string;               // e.g., 'King James Version'
+    abbreviation: string;       // e.g., 'KJV'
+    language: string;           // e.g., 'eng', 'en'
     copyright: string;
     isDownloaded: boolean;
-    downloadUrl?: string; // For cloud versions
+    downloadUrl?: string;       // For cloud downloads
+    provider?: 'local' | 'youversion';
+    isOnlineOnly?: boolean;     // True for online-streaming licensed Bibles (never persisted in db.bibleVerses)
+    youversionId?: number;      // Numeric YouVersion Platform Bible ID (e.g., 111 for NIV)
+    publisherName?: string;
+    publisherUrl?: string;
 }
 
 export interface BibleVerse {

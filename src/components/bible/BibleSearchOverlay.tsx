@@ -17,10 +17,13 @@ import {
     ChevronsUpDown,
     ChevronsDownUp,
     Trash2,
-    History
+    History,
+    Cloud
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useUIStore } from '@/stores/uiStore';
+import { isYouVersionId } from '@/lib/bible/youversionService';
+import { resolveBibleCopyright } from '@/lib/bible/bibleCopyrights';
 import {
     buildHighlightSegments,
     isOldTestamentBook,
@@ -45,6 +48,7 @@ const SAFE_LIST_EXPAND_STEP = 2000;
 export const BibleSearchOverlay: React.FC<BibleSearchOverlayProps> = ({ onSelectVerse }) => {
     const {
         mainVersion,
+        enabledOnlineVersions,
         setSearchOpen,
         searchQuery,
         setSearchQuery,
@@ -285,7 +289,7 @@ export const BibleSearchOverlay: React.FC<BibleSearchOverlayProps> = ({ onSelect
                         </span>
                     </div>
                     <span className="text-[9px] font-bold uppercase tracking-widest text-light-text-disabled shrink-0">
-                        {(v.versionId || mainVersion).toUpperCase()}
+                        {resolveBibleCopyright(v.versionId || mainVersion, { onlineVersions: enabledOnlineVersions }).abbreviation}
                     </span>
                 </div>
                 <p className="text-xs sm:text-sm text-light-text-primary dark:text-dark-text-primary leading-relaxed line-clamp-3 font-serif opacity-90 group-hover:opacity-100 transition-opacity">
@@ -457,6 +461,22 @@ export const BibleSearchOverlay: React.FC<BibleSearchOverlayProps> = ({ onSelect
                     <X size={17} />
                 </button>
             </div>
+
+            {isYouVersionId(mainVersion) && (
+                <div
+                    data-testid="search-online-offline-hint"
+                    className="px-3.5 py-2 bg-sky-500/8 border-b border-sky-500/20 flex items-center gap-2 text-[11px] text-sky-700 dark:text-sky-300 shrink-0"
+                >
+                    <Cloud size={13} className="shrink-0 text-sky-500" />
+                    <span className="leading-snug">
+                        Keyword search scans your local offline library — tap any result or jump to a reference to read it in{' '}
+                        <strong className="font-black">
+                            {resolveBibleCopyright(mainVersion, { onlineVersions: enabledOnlineVersions }).abbreviation}
+                        </strong>{' '}
+                        (Online).
+                    </span>
+                </div>
+            )}
 
             {/* Canonical Filter & View Switcher Bar */}
             {hasActiveQuery && !isSearching && (searchTotalCount > 0 || hasActiveFilters) && (

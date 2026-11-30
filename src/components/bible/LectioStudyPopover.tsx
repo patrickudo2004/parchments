@@ -7,6 +7,7 @@ import { useUIStore } from '@/stores/uiStore';
 import { useBibleStore } from '@/stores/bibleStore';
 import { parseScriptureReference } from '@/lib/scriptureParser';
 import { fetchSelectedVerses } from '@/lib/bible/bibleProvider';
+import { resolveBibleCopyright } from '@/lib/bible/bibleCopyrights';
 import { joinSelectedVersesPlain } from '@/lib/bible/verseSelection';
 import { referenceDataService } from '@/lib/bible/ReferenceDataService';
 
@@ -73,13 +74,17 @@ export const LectioStudyPopover: React.FC<LectioStudyPopoverProps> = ({
                 ? joinSelectedVersesPlain(fetched)
                 : 'Verse text unavailable offline for this reference.';
 
+            const resolvedAbbr = resolveBibleCopyright(resolvedVersionId, {
+                onlineVersions: useBibleStore.getState().enabledOnlineVersions,
+            }).abbreviation;
+
             setSelectedCrossRef({
                 displayRef: refItem.displayRef,
                 book: parsed.book,
                 chapter: parsed.chapter,
                 verse: startV,
                 text: plain,
-                resolvedVersion: resolvedVersionId.toUpperCase(),
+                resolvedVersion: resolvedAbbr,
             });
         } catch (err) {
             console.error('Failed to preview cross-ref:', err);
@@ -188,7 +193,7 @@ export const LectioStudyPopover: React.FC<LectioStudyPopoverProps> = ({
                             <p className="text-[10px] text-light-text-disabled uppercase font-black tracking-wider flex items-center gap-1">
                                 <span>Lectio Companion</span>
                                 <span>•</span>
-                                <span>{versionId.toUpperCase()}</span>
+                                <span>{resolveBibleCopyright(versionId, { onlineVersions: useBibleStore.getState().enabledOnlineVersions }).abbreviation}</span>
                                 {wordText && <span>• "{wordText}"</span>}
                             </p>
                         </div>

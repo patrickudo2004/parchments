@@ -6,6 +6,8 @@ import { db } from '@/lib/db';
 import { InterlinearWord } from './InterlinearWord';
 import { Pin } from 'lucide-react';
 import { useResearchStore } from '@/stores/researchStore';
+import { resolveBibleCopyright } from '@/lib/bible/bibleCopyrights';
+import { isYouVersionId } from '@/lib/bible/youversionService';
 
 interface ParallelVerseRowProps {
     verseNum: number;
@@ -20,7 +22,7 @@ export const ParallelVerseRow: React.FC<ParallelVerseRowProps> = ({
     versesByVersion,
     onPinSelection
 }) => {
-    const { interlinearEnabled, selectedVerses, toggleVerseSelection, bibleFocus } = useBibleStore();
+    const { interlinearEnabled, selectedVerses, toggleVerseSelection, bibleFocus, enabledOnlineVersions } = useBibleStore();
     const { selectedVerseId, setSelectedVerseId, isMobile, bibleFontSize } = useUIStore();
     const { pinItem, unpinItem, isItemPinned } = useResearchStore();
 
@@ -121,12 +123,13 @@ export const ParallelVerseRow: React.FC<ParallelVerseRowProps> = ({
                                 if (isItemPinned(id)) {
                                     unpinItem(id);
                                 } else if (v) {
+                                    const verTag = resolveBibleCopyright(vid, { onlineVersions: enabledOnlineVersions }).abbreviation;
                                     pinItem({
                                         id,
                                         type: 'verse',
-                                        title: `${vid.toUpperCase()} - ${v.book} ${v.chapter}:${v.verse}`,
+                                        title: `${verTag} - ${v.book} ${v.chapter}:${v.verse}`,
                                         content: v.text,
-                                        reference: `${v.book} ${v.chapter}:${v.verse} (${vid.toUpperCase()})`,
+                                        reference: `${v.book} ${v.chapter}:${v.verse} (${verTag})`,
                                         metadata: {
                                             book: v.book,
                                             chapter: Number(v.chapter),
@@ -158,7 +161,15 @@ export const ParallelVerseRow: React.FC<ParallelVerseRowProps> = ({
                                 >
                                     {!v ? (
                                         <span className="text-light-text-disabled italic text-xs">
-                                            {isHebrew ? 'Text not in Old Testament' : vid === 'tr' ? 'Text not in New Testament' : vid === 'lxx' ? 'Text not in Septuagint' : 'Text not available'}
+                                            {isHebrew
+                                                ? 'Text not in Old Testament'
+                                                : vid === 'tr'
+                                                    ? 'Text not in New Testament'
+                                                    : vid === 'lxx'
+                                                        ? 'Text not in Septuagint'
+                                                        : isYouVersionId(vid)
+                                                            ? 'Requires internet connection (Online)'
+                                                            : 'Text not available'}
                                         </span>
                                     ) : (
                                         interlinearEnabled && v.interlinear ? (
@@ -177,8 +188,8 @@ export const ParallelVerseRow: React.FC<ParallelVerseRowProps> = ({
 
                         {/* Version Sub-tag for clarity in parallel view */}
                         {versions.length > 1 && (
-                            <div className="absolute -top-1 -right-1 text-[8px] font-black uppercase tracking-tighter text-primary/40 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-                                {vid}
+                            <div className="absolute -top-1 -right-1 text-[8px] font-black uppercase tracking-tighter text-primary/60 opacity-60 group-hover:opacity-100 transition-opacity pointer-events-none">
+                                {resolveBibleCopyright(vid, { onlineVersions: enabledOnlineVersions }).abbreviation}{isYouVersionId(vid) ? ' ☁' : ''}
                             </div>
                         )}
                     </div>

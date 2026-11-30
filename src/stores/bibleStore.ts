@@ -12,6 +12,11 @@ import {
     normalizeVerseNumbers,
     type VerseClickModifiers
 } from '@/lib/bible/verseSelection';
+import {
+    DEFAULT_YOUVERSION_VERSIONS,
+    isYouVersionId,
+    type OnlineBibleMeta,
+} from '@/lib/bible/youversionService';
 
 interface BibleFocus {
     book: string;
@@ -37,6 +42,7 @@ interface BibleStore {
     // Versions
     mainVersion: string;
     parallelVersions: string[];
+    enabledOnlineVersions: OnlineBibleMeta[];
 
     // Navigation
     bibleFocus: BibleFocus | null;
@@ -70,6 +76,8 @@ interface BibleStore {
     setMainVersion: (version: string) => void;
     addParallelVersion: (version: string) => void;
     removeParallelVersion: (version: string) => void;
+    enableOnlineVersion: (meta: OnlineBibleMeta) => void;
+    disableOnlineVersion: (versionId: string) => void;
     setBibleFocus: (focus: BibleFocus | null) => void;
     toggleInterlinear: () => void;
     toggleVerseHoverPreviews: () => void;
@@ -97,6 +105,7 @@ export const useBibleStore = create<BibleStore>()(
         (set, get) => ({
             mainVersion: 'kjv',
             parallelVersions: [],
+            enabledOnlineVersions: DEFAULT_YOUVERSION_VERSIONS,
             bibleFocus: { book: 'John', chapter: 1, verse: null },
             interlinearEnabled: false,
             selectionRange: null,
@@ -139,6 +148,33 @@ export const useBibleStore = create<BibleStore>()(
             removeParallelVersion: (version) => set((state) => ({
                 parallelVersions: state.parallelVersions.filter((v) => v !== version.toLowerCase())
             })),
+
+            enableOnlineVersion: (meta) => set((state) => {
+                const normId = meta.id.toLowerCase();
+                const exists = state.enabledOnlineVersions.some((v) => v.id.toLowerCase() === normId);
+                if (exists) {
+                    return {
+                        enabledOnlineVersions: state.enabledOnlineVersions.map((v) =>
+                            v.id.toLowerCase() === normId ? { ...v, ...meta, id: normId } : v
+                        ),
+                    };
+                }
+                return {
+                    enabledOnlineVersions: [...state.enabledOnlineVersions, { ...meta, id: normId }],
+                };
+            }),
+
+            disableOnlineVersion: (versionId) => set((state) => {
+                const normId = versionId.toLowerCase();
+                const nextOnline = state.enabledOnlineVersions.filter((v) => v.id.toLowerCase() !== normId);
+                const nextMain = state.mainVersion.toLowerCase() === normId ? 'kjv' : state.mainVersion;
+                const nextParallel = state.parallelVersions.filter((v) => v.toLowerCase() !== normId);
+                return {
+                    enabledOnlineVersions: nextOnline,
+                    mainVersion: nextMain,
+                    parallelVersions: nextParallel,
+                };
+            }),
 
             setBibleFocus: (focus) => set((state) => {
                 const chapterChanged =
@@ -299,9 +335,20 @@ export const useBibleStore = create<BibleStore>()(
 
                 try {
                     const { mainVersion, searchWholeWord, searchTestamentFilter, searchBookFilter } = get();
+                    // Online licensed translations cannot be locally indexed; search best offline library cleanly
+                    let effectiveSearchVersion = mainVersion;
+                    if (isYouVersionId(mainVersion)) {
+                        try {
+                            const { db } = await import('@/lib/db');
+                            const bsb = await db.bibleVersions.get('bsb');
+                            effectiveSearchVersion = bsb?.isDownloaded ? 'bsb' : 'kjv';
+                        } catch {
+                            effectiveSearchVersion = 'kjv';
+                        }
+                    }
                     const response = await searchBibleVerses({
                         query: activeQuery,
-                        versionId: mainVersion,
+                        versionId: effectiveSearchVersion,
                         wholeWord: searchWholeWord,
                         testament: searchTestamentFilter,
                         bookFilter: searchBookFilter
@@ -397,6 +444,7 @@ export const useBibleStore = create<BibleStore>()(
             partialize: (state) => ({
                 mainVersion: state.mainVersion,
                 parallelVersions: state.parallelVersions,
+                enabledOnlineVersions: state.enabledOnlineVersions,
                 bibleFocus: state.bibleFocus,
                 interlinearEnabled: state.interlinearEnabled,
                 verseHoverPreviews: state.verseHoverPreviews,

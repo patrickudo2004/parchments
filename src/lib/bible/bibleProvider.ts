@@ -1,6 +1,10 @@
 import { db } from '@/lib/db';
 import type { BibleVerse } from '@/types/database';
 import { decryptVerses } from './bibleCryptoService';
+import {
+    fetchYouVersionChapter,
+    isYouVersionId,
+} from './youversionService';
 
 export type BibleProviderType = 'local' | 'youversion';
 
@@ -8,24 +12,107 @@ export interface ChapterFetchResult {
     verses: BibleVerse[];
     resolvedVersionId: string;
     isFallback: boolean;
+    fallbackReason?: 'offline' | 'network' | 'unavailable';
     provider: BibleProviderType;
+    copyright?: string;
+    publisherName?: string;
+    publisherUrl?: string;
+    errorMessage?: string;
 }
 
 /**
- * Extensible Bible text provider abstraction.
- * Currently serves all AES-GCM encrypted offline IndexedDB translations with automatic
- * graceful KJV fallback (per GEMINI.md Rule 1). Designed as the clean seam for v0.2.23
- * YouVersion Platform online licensed translations (NIV, NLT, ESV, etc.) via Vercel proxy.
+ * Picks the best locally downloaded offline fallback Bible (prefers BSB if installed, else KJV).
+ */
+async function resolveBestOfflineFallbackId(): Promise<string> {
+    try {
+        const bsb = await db.bibleVersions.get('bsb');
+        if (bsb?.isDownloaded) return 'bsb';
+    } catch {
+        // Ignore DB lookup notice
+    }
+    return 'kjv';
+}
+
+/**
+ * Extensible Bible text provider abstraction serving:
+ *  1) AES-GCM encrypted offline IndexedDB translations (GEMINI.md Rule 1)
+ *  2) Online licensed YouVersion Platform translations streamed via server-side Vercel proxy
+ *     (strict RAM-only session caching; ZERO licensed verses ever written to IndexedDB/disk!)
  */
 export async function fetchChapterVerses(
     versionId: string,
     book: string,
     chapter: number,
-    options: { fallbackToKjv?: boolean } = {}
+    options: { fallbackToKjv?: boolean; timeoutMs?: number } = {}
 ): Promise<ChapterFetchResult> {
     const normalizedVersion = (versionId || 'kjv').toLowerCase();
     const fallbackToKjv = options.fallbackToKjv ?? true;
 
+    // 1. Online Licensed YouVersion Streaming Path
+    if (isYouVersionId(normalizedVersion)) {
+        try {
+            const payload = await fetchYouVersionChapter(normalizedVersion, book, chapter, {
+                timeoutMs: options.timeoutMs,
+            });
+            if (payload.verses.length > 0) {
+                return {
+                    verses: payload.verses,
+                    resolvedVersionId: normalizedVersion,
+                    isFallback: false,
+                    provider: 'youversion',
+                    copyright: payload.copyright,
+                    publisherName: payload.publisherName,
+                    publisherUrl: payload.publisherUrl,
+                };
+            }
+        } catch (err: any) {
+            const isOffline = err?.code === 'OFFLINE' || (typeof navigator !== 'undefined' && !navigator.onLine);
+            const reason: 'offline' | 'network' = isOffline ? 'offline' : 'network';
+
+            if (!fallbackToKjv) {
+                return {
+                    verses: [],
+                    resolvedVersionId: normalizedVersion,
+                    isFallback: false,
+                    fallbackReason: reason,
+                    provider: 'youversion',
+                    errorMessage: isOffline
+                        ? 'This licensed translation requires an internet connection.'
+                        : (err?.message || 'Unable to reach online Bible service right now.'),
+                };
+            }
+
+            // Pastoral safety fallback (e.g. Pulpit Mode / Tooltips when church Wi-Fi drops)
+            const offlineFallbackId = await resolveBestOfflineFallbackId();
+            const fallbackRes = await fetchChapterVerses(offlineFallbackId, book, chapter, { fallbackToKjv: true });
+            return {
+                ...fallbackRes,
+                isFallback: true,
+                fallbackReason: reason,
+            };
+        }
+
+        if (fallbackToKjv) {
+            const offlineFallbackId = await resolveBestOfflineFallbackId();
+            const fallbackRes = await fetchChapterVerses(offlineFallbackId, book, chapter, { fallbackToKjv: true });
+            return {
+                ...fallbackRes,
+                isFallback: true,
+                fallbackReason: 'unavailable',
+            };
+        }
+
+        return {
+            verses: [],
+            resolvedVersionId: normalizedVersion,
+            isFallback: false,
+            fallbackReason: 'unavailable',
+            provider: 'youversion',
+            errorMessage: 'This passage is not available in the selected online translation.',
+        };
+    }
+
+    // 2. Local Offline Encrypted IndexedDB Path
     const raw = await db.bibleVerses
         .where('[versionId+book+chapter]')
         .equals([normalizedVersion, book, chapter])
@@ -53,6 +140,7 @@ export async function fetchChapterVerses(
                 verses: decrypted,
                 resolvedVersionId: 'kjv',
                 isFallback: true,
+                fallbackReason: 'unavailable',
                 provider: 'local',
             };
         }
@@ -68,18 +156,36 @@ export async function fetchChapterVerses(
 
 /**
  * Fetches and decrypts specific verse numbers from a chapter in ascending order.
+ * Works transparently for both Offline IndexedDB Bibles and Online YouVersion Bibles.
  */
 export async function fetchSelectedVerses(
     versionId: string,
     book: string,
     chapter: number,
-    verseNums: number[]
-): Promise<{ verses: BibleVerse[]; resolvedVersionId: string }> {
+    verseNums: number[],
+    options: { fallbackToKjv?: boolean; timeoutMs?: number } = {}
+): Promise<{
+    verses: BibleVerse[];
+    resolvedVersionId: string;
+    isFallback: boolean;
+    fallbackReason?: 'offline' | 'network' | 'unavailable';
+    copyright?: string;
+    publisherName?: string;
+    publisherUrl?: string;
+}> {
     const targetSet = new Set(verseNums);
-    const { verses, resolvedVersionId } = await fetchChapterVerses(versionId, book, chapter, { fallbackToKjv: true });
+    const res = await fetchChapterVerses(versionId, book, chapter, {
+        fallbackToKjv: options.fallbackToKjv ?? true,
+        timeoutMs: options.timeoutMs,
+    });
     return {
-        verses: verses.filter((v) => targetSet.has(v.verse)).sort((a, b) => a.verse - b.verse),
-        resolvedVersionId,
+        verses: res.verses.filter((v) => targetSet.has(v.verse)).sort((a, b) => a.verse - b.verse),
+        resolvedVersionId: res.resolvedVersionId,
+        isFallback: res.isFallback,
+        fallbackReason: res.fallbackReason,
+        copyright: res.copyright,
+        publisherName: res.publisherName,
+        publisherUrl: res.publisherUrl,
     };
 }
 

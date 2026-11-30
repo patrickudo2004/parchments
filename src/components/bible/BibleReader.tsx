@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useUIStore } from '@/stores/uiStore';
 import { useBibleStore } from '@/stores/bibleStore';
-import { ChevronRight, ChevronLeft, Plus, X as CloseIcon, ExternalLink, Maximize2, Minimize2, AlignLeft, Search, SlidersHorizontal, CheckSquare, Sparkles } from 'lucide-react';
+import { ChevronRight, ChevronLeft, Plus, X as CloseIcon, ExternalLink, Maximize2, Minimize2, AlignLeft, Search, SlidersHorizontal, CheckSquare, Sparkles, Cloud, WifiOff, RefreshCw, Loader2 } from 'lucide-react';
 import { db } from '@/lib/db';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { BibleVerse, BibleVersion } from '@/types/database';
@@ -14,7 +14,10 @@ import { useResearchStore } from '@/stores/researchStore';
 import { motion, AnimatePresence } from 'framer-motion';
 import { popoutService } from '@/lib/utils/popoutService';
 import { BibleSearchOverlay } from './BibleSearchOverlay';
-import { fetchSelectedVerses } from '@/lib/bible/bibleProvider';
+import { BibleCopyrightFooter } from './BibleCopyrightFooter';
+import { fetchChapterVerses, fetchSelectedVerses } from '@/lib/bible/bibleProvider';
+import { isYouVersionId } from '@/lib/bible/youversionService';
+import { resolveBibleCopyright } from '@/lib/bible/bibleCopyrights';
 import {
     buildVerseSegmentsFromNumbers,
     extendSelectionByOne,
@@ -33,6 +36,7 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
         bibleFocus,
         mainVersion,
         parallelVersions,
+        enabledOnlineVersions,
         setMainVersion,
         addParallelVersion,
         removeParallelVersion,
@@ -70,26 +74,102 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
     const [isAddParallelOpen, setIsAddParallelOpen] = useState(false);
 
     const activeVersions = React.useMemo(() => [mainVersion, ...parallelVersions], [mainVersion, parallelVersions.join(',')]);
-    const activeVersionsKey = `${mainVersion}:${parallelVersions.join(',')}`;
 
     const installedVersions = useLiveQuery(async () => {
         const all = await db.bibleVersions.toArray();
         return all.filter(v => v.isDownloaded);
     }) || [];
 
-    // Fetch all verses for all active versions in the current chapter
-    const allVerses = useLiveQuery(async () => {
-        if (!activeVersions.length) return [];
+    const getVersionAbbrev = React.useCallback((vid: string) => {
+        return resolveBibleCopyright(vid, {
+            offlineVersions: installedVersions,
+            onlineVersions: enabledOnlineVersions,
+        }).abbreviation;
+    }, [installedVersions, enabledOnlineVersions]);
 
-        // Use parallel queries with the compound index for maximum speed
+    const localActiveVersions = React.useMemo(
+        () => activeVersions.filter(vid => !isYouVersionId(vid)),
+        [activeVersions]
+    );
+    const onlineActiveVersions = React.useMemo(
+        () => activeVersions.filter(vid => isYouVersionId(vid)),
+        [activeVersions]
+    );
+    const onlineActiveKey = onlineActiveVersions.join(',');
+
+    // Fetch offline encrypted verses from IndexedDB instantaneously
+    const localVerses = useLiveQuery(async () => {
+        if (!localActiveVersions.length) return [];
         const results = await Promise.all(
-            activeVersions.map(vid =>
+            localActiveVersions.map(vid =>
                 db.bibleVerses.where('[versionId+book+chapter]').equals([vid, book, chapter]).toArray()
             )
         );
         const { decryptVerses } = await import('@/lib/bible/bibleCryptoService');
         return await decryptVerses(results.flat());
-    }, [activeVersionsKey, book, chapter]) || [];
+    }, [localActiveVersions.join(','), book, chapter]) || [];
+
+    // Stream online licensed YouVersion verses (RAM-only cache, never persisted in IndexedDB!)
+    const [onlineVersesByVersion, setOnlineVersesByVersion] = useState<Record<string, BibleVerse[]>>({});
+    const [onlineStatusByVersion, setOnlineStatusByVersion] = useState<Record<string, { loading: boolean; error?: string; reason?: string }>>({});
+    const [onlineRuntimeMeta, setOnlineRuntimeMeta] = useState<Record<string, { copyright?: string; publisherName?: string; publisherUrl?: string }>>({});
+    const [onlineRetryTick, setOnlineRetryTick] = useState(0);
+
+    useEffect(() => {
+        if (onlineActiveVersions.length === 0) {
+            setOnlineVersesByVersion({});
+            setOnlineStatusByVersion({});
+            return;
+        }
+        let cancelled = false;
+        const initialStatus: Record<string, { loading: boolean; error?: string; reason?: string }> = {};
+        onlineActiveVersions.forEach((vid) => {
+            initialStatus[vid] = { loading: true };
+        });
+        setOnlineStatusByVersion(initialStatus);
+
+        Promise.all(
+            onlineActiveVersions.map(async (vid) => {
+                const res = await fetchChapterVerses(vid, book, chapter, { fallbackToKjv: false });
+                return { vid, res };
+            })
+        ).then((outcomes) => {
+            if (cancelled) return;
+            const nextVerses: Record<string, BibleVerse[]> = {};
+            const nextStatus: Record<string, { loading: boolean; error?: string; reason?: string }> = {};
+            const nextMeta: Record<string, { copyright?: string; publisherName?: string; publisherUrl?: string }> = {};
+
+            for (const { vid, res } of outcomes) {
+                nextVerses[vid] = res.verses;
+                nextStatus[vid] = {
+                    loading: false,
+                    error: res.verses.length === 0 ? (res.errorMessage || 'Unable to load online passage.') : undefined,
+                    reason: res.fallbackReason,
+                };
+                if (res.copyright || res.publisherName || res.publisherUrl) {
+                    nextMeta[vid] = {
+                        copyright: res.copyright,
+                        publisherName: res.publisherName,
+                        publisherUrl: res.publisherUrl,
+                    };
+                }
+            }
+            setOnlineVersesByVersion(nextVerses);
+            setOnlineStatusByVersion(nextStatus);
+            if (Object.keys(nextMeta).length > 0) {
+                setOnlineRuntimeMeta((prev) => ({ ...prev, ...nextMeta }));
+            }
+        });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [onlineActiveKey, book, chapter, onlineRetryTick]);
+
+    const allVerses = React.useMemo(() => {
+        const onlineFlat = onlineActiveVersions.flatMap((vid) => onlineVersesByVersion[vid] || []);
+        return [...localVerses, ...onlineFlat];
+    }, [localVerses, onlineActiveVersions, onlineVersesByVersion]);
 
     // Group verses by verse number
     const groupedVerses = React.useMemo(() => {
@@ -102,6 +182,10 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
     }, [allVerses]);
 
     const sortedVerseNums = Object.keys(groupedVerses).map(Number).sort((a, b) => a - b);
+    const mainIsOnline = isYouVersionId(mainVersion);
+    const mainOnlineStatus = mainIsOnline ? onlineStatusByVersion[mainVersion] : undefined;
+    const bestOfflineId = installedVersions.some((v) => v.id === 'bsb') ? 'bsb' : (installedVersions[0]?.id || 'kjv');
+    const bestOfflineAbbrev = getVersionAbbrev(bestOfflineId);
 
     // Sync with bibleFocus from global store (only if NOT independent)
     useEffect(() => {
@@ -201,7 +285,8 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
         const actualNums = decryptedVerses.map(v => v.verse);
         const segments = buildVerseSegmentsFromNumbers(actualNums);
         const combinedText = joinSelectedVersesHtml(decryptedVerses);
-        const ref = formatVerseSelectionRef(book, chapter, actualNums, resolvedVersionId);
+        const verTag = getVersionAbbrev(resolvedVersionId);
+        const ref = formatVerseSelectionRef(book, chapter, actualNums, verTag);
         const id = `sel-${book}-${chapter}-${actualNums.join('_')}-${resolvedVersionId}`;
 
         pinItem({
@@ -240,7 +325,7 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
         const actualNums = decryptedVerses.map(v => v.verse);
         const plainText = joinSelectedVersesPlain(decryptedVerses);
         const refRange = formatVerseSelectionRef(book, chapter, actualNums);
-        const verTag = resolvedVersionId.toUpperCase();
+        const verTag = getVersionAbbrev(resolvedVersionId);
 
         let formattedText = '';
         if (style === 'sbl') {
@@ -270,7 +355,7 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
         if (decryptedVerses.length === 0) return;
 
         const actualNums = decryptedVerses.map(v => v.verse);
-        const refWithVer = formatVerseSelectionRef(book, chapter, actualNums, resolvedVersionId);
+        const refWithVer = formatVerseSelectionRef(book, chapter, actualNums, getVersionAbbrev(resolvedVersionId));
         const quoteHtml = `<blockquote><p>${joinSelectedVersesHtml(decryptedVerses)}</p><p>— <em>${refWithVer}</em></p></blockquote>`;
 
         if (activeEditor) {
@@ -367,23 +452,51 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
             <div className="border-b border-light-border dark:border-dark-border bg-light-background/30 dark:bg-dark-background/20 shrink-0">
                 <div className="h-12 sm:h-13 flex items-center justify-between px-2.5 sm:px-3 gap-2">
                     {/* Left: Version + Book/Chapter (full width priority, never covered by icons) */}
-                    <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                    <div className="flex items-center gap-1 flex-1 min-w-0">
                         <select
+                            data-testid="bible-version-select"
                             value={mainVersion}
                             onChange={(e) => setMainVersion(e.target.value)}
                             aria-label="Bible translation"
-                            className="bg-transparent border-none text-xs font-black uppercase tracking-tight focus:ring-0 cursor-pointer hover:text-primary transition-colors shrink-0 min-h-[34px] py-1 bg-light-surface dark:bg-dark-surface text-light-text-primary dark:text-dark-text-primary"
+                            className="bg-transparent border-none text-xs font-black uppercase tracking-tight focus:ring-0 cursor-pointer hover:text-primary transition-colors shrink-0 max-w-[74px] min-h-[34px] py-1 pr-0 bg-light-surface dark:bg-dark-surface text-light-text-primary dark:text-dark-text-primary"
                         >
-                            {installedVersions.map((v: BibleVersion) => (
-                                <option
-                                    key={v.id}
-                                    value={v.id}
-                                    className="bg-light-surface dark:bg-dark-surface text-light-text-primary dark:text-dark-text-primary"
-                                >
-                                    {v.abbreviation}
-                                </option>
-                            ))}
+                            <optgroup label="Offline Library">
+                                {installedVersions.map((v: BibleVersion) => (
+                                    <option
+                                        key={v.id}
+                                        value={v.id}
+                                        className="bg-light-surface dark:bg-dark-surface text-light-text-primary dark:text-dark-text-primary"
+                                    >
+                                        {v.abbreviation}
+                                    </option>
+                                ))}
+                            </optgroup>
+                            {enabledOnlineVersions.length > 0 && (
+                                <optgroup label="Online Licensed (YouVersion)">
+                                    {enabledOnlineVersions.map((ov) => (
+                                        <option
+                                            key={ov.id}
+                                            value={ov.id}
+                                            className="bg-light-surface dark:bg-dark-surface text-light-text-primary dark:text-dark-text-primary"
+                                        >
+                                            {ov.abbreviation} ☁
+                                        </option>
+                                    ))}
+                                </optgroup>
+                            )}
                         </select>
+
+                        {mainIsOnline && (
+                            <span
+                                data-testid="bible-online-badge"
+                                aria-label="Online licensed translation"
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400 text-[9px] font-black uppercase tracking-wider shrink-0"
+                                title="Online licensed translation via YouVersion (requires internet)"
+                            >
+                                <Cloud size={10} />
+                                <span className={isRightSidebarFloating || isIndependent ? 'hidden sm:inline' : 'sr-only'}>Online</span>
+                            </span>
+                        )}
 
                         {parallelVersions.length > 0 && (
                             <button
@@ -470,13 +583,13 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                             {parallelVersions.map(vid => (
                                 <div key={vid} className="flex items-center bg-primary/10 rounded-full pl-2 pr-1 py-0.5 shrink-0">
                                     <span className="text-[10px] font-black uppercase tracking-tighter text-primary mr-1">
-                                        {installedVersions.find(v => v.id === vid)?.abbreviation || vid.toUpperCase()}
+                                        {getVersionAbbrev(vid)}{isYouVersionId(vid) ? ' ☁' : ''}
                                     </span>
                                     <button
                                         type="button"
                                         onClick={() => removeParallelVersion(vid)}
                                         className="text-primary hover:text-primary/70 p-0.5"
-                                        title={`Remove ${vid.toUpperCase()} parallel column`}
+                                        title={`Remove ${getVersionAbbrev(vid)} parallel column`}
                                     >
                                         <CloseIcon size={11} />
                                     </button>
@@ -641,9 +754,42 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                             </button>
                         );
                     })}
-                    {installedVersions.length <= activeVersions.length && (
+                    {enabledOnlineVersions.filter(ov => !activeVersions.includes(ov.id)).length > 0 && (
+                        <>
+                            <div className="px-2 pt-2 pb-1 text-[9px] font-black uppercase tracking-wider text-sky-600 dark:text-sky-400 border-t border-light-border/60 dark:border-dark-border/60 mt-1 flex items-center gap-1">
+                                <Cloud size={10} />
+                                <span>Online Licensed (YouVersion)</span>
+                            </div>
+                            {enabledOnlineVersions.filter(ov => !activeVersions.includes(ov.id)).map(ov => (
+                                <button
+                                    key={ov.id}
+                                    type="button"
+                                    data-testid={`parallel-add-${ov.id}`}
+                                    onClick={() => {
+                                        addParallelVersion(ov.id);
+                                        setIsAddParallelOpen(false);
+                                    }}
+                                    className="w-full text-left px-3 py-2.5 hover:bg-sky-500/10 rounded-xl transition-all flex items-center justify-between gap-3 group"
+                                >
+                                    <div className="flex flex-col min-w-0">
+                                        <span className="text-xs font-bold text-light-text-primary dark:text-dark-text-primary group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors truncate">
+                                            {ov.name}
+                                        </span>
+                                        <span className="text-[10px] text-light-text-disabled truncate">
+                                            Online streaming • {ov.publisherName || 'YouVersion'}
+                                        </span>
+                                    </div>
+                                    <span className="shrink-0 text-[10px] font-black px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center gap-1">
+                                        <Cloud size={9} />
+                                        {ov.abbreviation}
+                                    </span>
+                                </button>
+                            ))}
+                        </>
+                    )}
+                    {installedVersions.length + enabledOnlineVersions.length <= activeVersions.length && (
                         <div className="p-3 text-center">
-                            <p className="text-xs text-light-text-disabled italic">All installed Bibles are currently shown.</p>
+                            <p className="text-xs text-light-text-disabled italic">All enabled Bibles are currently shown.</p>
                         </div>
                     )}
                     <div className="pt-1.5 mt-1.5 border-t border-light-border dark:border-dark-border">
@@ -657,7 +803,7 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                             className="w-full px-3 py-2.5 min-h-[38px] rounded-xl bg-primary/10 hover:bg-primary/20 text-primary text-[11px] font-black transition-colors flex items-center justify-center gap-1.5"
                         >
                             <Sparkles size={13} />
-                            <span>Get BSB &amp; 1,500+ Free Translations</span>
+                            <span>Get NIV, AMP, BSB &amp; 1,500+ Bibles</span>
                         </button>
                     </div>
                 </div>
@@ -684,8 +830,50 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                         {book} <span className="text-primary">{chapter}</span>
                     </h1>
 
-                    {/* Scripture Text — Paragraph Flow vs Verse Study Grid */}
-                    {readingFlowMode === 'paragraph' ? (
+                    {/* Scripture Text — Online Loading/Offline Fallback vs Paragraph Flow vs Verse Study Grid */}
+                    {mainIsOnline && mainOnlineStatus?.loading && sortedVerseNums.length === 0 ? (
+                        <div className="py-16 flex flex-col items-center justify-center gap-3 text-center">
+                            <Loader2 size={28} className="animate-spin text-sky-500" />
+                            <p className="text-xs font-bold text-light-text-secondary dark:text-dark-text-secondary">
+                                Streaming {getVersionAbbrev(mainVersion)} {book} {chapter} via YouVersion...
+                            </p>
+                        </div>
+                    ) : mainIsOnline && mainOnlineStatus?.error && sortedVerseNums.length === 0 ? (
+                        <div
+                            data-testid="bible-online-offline-card"
+                            className="my-8 p-6 rounded-2xl border border-amber-500/30 bg-amber-500/10 text-center space-y-3"
+                        >
+                            <div className="w-11 h-11 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
+                                <WifiOff size={22} />
+                            </div>
+                            <div className="space-y-1">
+                                <h3 className="text-sm font-black text-light-text-primary dark:text-dark-text-primary">
+                                    {getVersionAbbrev(mainVersion)} Requires an Internet Connection
+                                </h3>
+                                <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary max-w-sm mx-auto leading-relaxed">
+                                    {mainOnlineStatus.error} Your offline encrypted Bibles remain ready anytime.
+                                </p>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                                <button
+                                    type="button"
+                                    data-testid="bible-switch-offline-btn"
+                                    onClick={() => setMainVersion(bestOfflineId)}
+                                    className="px-4 py-2 min-h-[38px] rounded-xl bg-primary text-[#121212] text-xs font-black shadow-sm active:scale-95 transition-transform"
+                                >
+                                    Switch to {bestOfflineAbbrev} (Offline)
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setOnlineRetryTick((t) => t + 1)}
+                                    className="px-3.5 py-2 min-h-[38px] rounded-xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface text-xs font-bold text-light-text-primary dark:text-dark-text-primary flex items-center gap-1.5"
+                                >
+                                    <RefreshCw size={13} />
+                                    <span>Retry</span>
+                                </button>
+                            </div>
+                        </div>
+                    ) : readingFlowMode === 'paragraph' ? (
                         <div
                             style={{ fontSize: `${bibleFontSize || 16}px`, lineHeight: 1.72 }}
                             className="font-serif text-light-text-primary dark:text-dark-text-primary py-3 select-text"
@@ -735,8 +923,18 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                         </div>
                     )}
 
+                    {/* Universal Chapter Copyright & License Attribution Footer (Online & Offline) */}
+                    {sortedVerseNums.length > 0 && (
+                        <BibleCopyrightFooter
+                            versionIds={activeVersions}
+                            offlineVersions={installedVersions}
+                            onlineVersions={enabledOnlineVersions}
+                            runtimeMetaByVersion={onlineRuntimeMeta}
+                        />
+                    )}
+
                     {/* Chapter End Navigation */}
-                    <div className="mt-20 py-10 border-t border-light-border dark:border-dark-border flex justify-between items-center">
+                    <div className="mt-10 py-8 border-t border-light-border dark:border-dark-border flex justify-between items-center">
                         <button
                             onClick={() => handleNavigation('prev')}
                             className="flex flex-col items-start gap-1 p-4 hover:bg-light-background dark:hover:bg-dark-background rounded-xl transition-all"
@@ -900,7 +1098,7 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                 <div className="flex gap-4">
                     {activeVersions.map(vid => (
                         <span key={vid}>
-                            {installedVersions.find(v => v.id === vid)?.abbreviation || vid.toUpperCase()}
+                            {getVersionAbbrev(vid)}{isYouVersionId(vid) ? ' ☁' : ''}
                         </span>
                     ))}
                 </div>

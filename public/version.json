@@ -2,5 +2,5 @@
   "latest": "0.2.23",
   "min_required": "0.1.0-beta.7",
   "download_url": "https://github.com/patrickudo2004/parchments/releases/latest",
-  "message": "Parchments v0.2.20: Persistent Android phone local folders with Scoped Storage fallback, Desktop <-> Android Wi-Fi & QR collaboration, .assets/images/ diagram persistence, offline Theological Speech Engine upgrades, and mobile UI/UX overhaul."
+  "message": "Parchments v0.2.23: YouVersion Online Licensed Bibles (NIV, NASB 2020, AMP & 1,400+ languages), Universal Copyright Footers, Zefania/OSIS/Beblia/OpenSong Bible XML Importer, Hybrid Online + Offline Parallel Mode, and Bulletproof Pulpit Offline Fallback."
 }

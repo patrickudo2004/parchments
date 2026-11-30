@@ -49,6 +49,7 @@ import {
     type OnlineBibleMeta,
 } from '@/lib/bible/youversionService';
 import { resolveBibleCopyright } from '@/lib/bible/bibleCopyrights';
+import { extractXmlMetadata } from '@/lib/bible/bibleXmlParser';
 
 import { useSyncStore } from '@/stores/syncStore';
 import { useNoteStore } from '@/stores/noteStore';
@@ -538,16 +539,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
         const lowerFirst = firstFile.name.toLowerCase();
         const isZip = files.length === 1 && lowerFirst.endsWith('.zip');
         const isJson = files.length === 1 && lowerFirst.endsWith('.json');
+        const allXml = files.every((f) => {
+            const l = f.name.toLowerCase();
+            return l.endsWith('.xml') || l.endsWith('.osis');
+        });
         const allUsfm = files.every((f) => {
             const l = f.name.toLowerCase();
             return l.endsWith('.usfm') || l.endsWith('.sfm');
         });
 
-        if (!isZip && !isJson && !allUsfm) {
+        if (!isZip && !isJson && !allXml && !allUsfm) {
             setAlertConfig({
                 isOpen: true,
                 title: 'Unsupported File Format',
-                message: 'Please select a .zip archive (e.g. from ebible.org), one or more .usfm / .sfm files, or a Bible .json file (Scrollmapper, thiagobodruk/bible, or HelloAO).',
+                message: 'Please select a Bible .xml / .osis file (Zefania, OSIS, Beblia, OpenSong), a .zip archive, one or more .usfm / .sfm files, or a Bible .json file.',
                 type: 'error'
             });
             return;
@@ -560,17 +565,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             setImportingState({ status: 'Reading file(s)...', progress: 5 });
 
             const rawBase = firstFile.name
-                .replace(/\.(zip|json|usfm|sfm)$/i, '')
-                .replace(/[_-]+(usfm|sfm|readaloud|json|bible)$/i, '')
+                .replace(/\.(zip|json|xml|osis|usfm|sfm)$/i, '')
+                .replace(/[_-]+(usfm|sfm|readaloud|json|xml|osis|zefania|bible)$/i, '')
                 .trim();
             const inferredName = rawBase
                 .replace(/[_-]+/g, ' ')
                 .replace(/\s+/g, ' ')
                 .trim() || 'Custom Bible';
 
+            const hasUserName = Boolean(customImportName.trim());
+            const hasUserAbbrev = Boolean(customImportAbbrev.trim());
             let name = customImportName.trim() || inferredName;
             let abbrev = customImportAbbrev.trim().toUpperCase().slice(0, 8);
             let inferredLang = 'und';
+            let inferredCopyright = 'User Imported';
             let workerPayload: any = null;
             let transferables: Transferable[] = [];
 
@@ -580,10 +588,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 const metaId = parsedJson?.metadata?.id || parsedJson?.translation?.id;
                 const metaName = parsedJson?.metadata?.name || parsedJson?.translation?.englishName || parsedJson?.translation?.name;
                 const metaShort = parsedJson?.metadata?.abbreviation || parsedJson?.translation?.shortName;
-                if (!customImportName.trim() && metaName) name = String(metaName);
+                if (!hasUserName && metaName) name = String(metaName);
                 if (!abbrev && metaShort) abbrev = String(metaShort).toUpperCase().slice(0, 8);
                 if (parsedJson?.metadata?.language || parsedJson?.translation?.language) {
                     inferredLang = String(parsedJson?.metadata?.language || parsedJson?.translation?.language);
+                }
+                if (parsedJson?.metadata?.copyright || parsedJson?.translation?.licenseNotes) {
+                    inferredCopyright = String(parsedJson?.metadata?.copyright || parsedJson?.translation?.licenseNotes);
                 }
                 const baseSlug = (customImportAbbrev.trim() || metaId || rawBase || `custom-${Date.now()}`)
                     .toLowerCase()
@@ -591,6 +602,46 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                     .replace(/^-|-$/g, '');
                 versionId = baseSlug || `custom-${Date.now()}`;
                 workerPayload = { type: 'IMPORT_JSON', data: parsedJson, versionId };
+            } else if (allXml && files.length === 1) {
+                const rawText = (await firstFile.text()).replace(/^\uFEFF/, '');
+                const xmlMeta = extractXmlMetadata(rawText);
+                if (!hasUserName && xmlMeta.title) name = xmlMeta.title;
+                if (!abbrev && xmlMeta.abbreviation) abbrev = xmlMeta.abbreviation;
+                if (xmlMeta.language) inferredLang = xmlMeta.language.toLowerCase();
+                if (xmlMeta.copyright) inferredCopyright = xmlMeta.copyright;
+                const baseSlug = (customImportAbbrev.trim() || xmlMeta.abbreviation || rawBase || `xml-${Date.now()}`)
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, '-')
+                    .replace(/^-|-$/g, '');
+                versionId = baseSlug || `xml-${Date.now()}`;
+                workerPayload = {
+                    type: 'IMPORT_XML',
+                    data: rawText,
+                    versionId,
+                    preserveUserName: hasUserName,
+                    preserveUserAbbrev: hasUserAbbrev,
+                };
+            } else if (allXml) {
+                const batchFiles = await Promise.all(
+                    files.map(async (f) => ({ name: f.name, content: (await f.text()).replace(/^\uFEFF/, '') }))
+                );
+                const xmlMeta = extractXmlMetadata(batchFiles[0].content);
+                if (!hasUserName) name = xmlMeta.title || `Custom XML (${files.length} files)`;
+                if (!abbrev && xmlMeta.abbreviation) abbrev = xmlMeta.abbreviation;
+                if (xmlMeta.language) inferredLang = xmlMeta.language.toLowerCase();
+                if (xmlMeta.copyright) inferredCopyright = xmlMeta.copyright;
+                const baseSlug = (customImportAbbrev.trim() || xmlMeta.abbreviation || customImportName.trim() || `xml-${Date.now()}`)
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, '-')
+                    .replace(/^-|-$/g, '');
+                versionId = baseSlug || `xml-${Date.now()}`;
+                workerPayload = {
+                    type: 'IMPORT_XML_BATCH',
+                    files: batchFiles,
+                    versionId,
+                    preserveUserName: hasUserName,
+                    preserveUserAbbrev: hasUserAbbrev,
+                };
             } else if (isZip) {
                 const buffer = await firstFile.arrayBuffer();
                 const baseSlug = (customImportAbbrev.trim() || rawBase || `custom-${Date.now()}`)
@@ -598,7 +649,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                     .replace(/[^a-z0-9]+/g, '-')
                     .replace(/^-|-$/g, '');
                 versionId = baseSlug || `custom-${Date.now()}`;
-                workerPayload = { type: 'IMPORT_ZIP', data: buffer, versionId };
+                workerPayload = {
+                    type: 'IMPORT_ZIP',
+                    data: buffer,
+                    versionId,
+                    preserveUserName: hasUserName,
+                    preserveUserAbbrev: hasUserAbbrev,
+                };
                 transferables = [buffer];
             } else if (files.length === 1) {
                 const rawText = await firstFile.text();
@@ -612,7 +669,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 const batchFiles = await Promise.all(
                     files.map(async (f) => ({ name: f.name, content: await f.text() }))
                 );
-                if (!customImportName.trim()) name = `Custom USFM (${files.length} books)`;
+                if (!hasUserName) name = `Custom USFM (${files.length} books)`;
                 const baseSlug = (customImportAbbrev.trim() || customImportName.trim() || `usfm-${Date.now()}`)
                     .toLowerCase()
                     .replace(/[^a-z0-9]+/g, '-')
@@ -636,7 +693,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 name,
                 abbreviation: abbrev,
                 language: inferredLang,
-                copyright: 'User Imported',
+                copyright: inferredCopyright,
                 isDownloaded: wasAlreadyDownloaded
             });
 
@@ -654,7 +711,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             };
 
             worker.onmessage = async (event) => {
-                const { status, progress, message, error, verseCount, bookCount } = event.data;
+                const { status, progress, message, error, verseCount, bookCount, metadata } = event.data;
                 if (status === 'complete') {
                     worker.terminate();
                     try {
@@ -663,11 +720,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                     } catch {
                         // ignore cache invalidation error
                     }
+                    const finalName = (!hasUserName && metadata?.title) ? metadata.title : name;
                     setImportingState(null);
                     setCustomImportName('');
                     setCustomImportAbbrev('');
                     settings.showToast(
-                        `Imported ${name} (${(verseCount || 0).toLocaleString()} verses across ${bookCount || 0} books)!`,
+                        `Imported ${finalName} (${(verseCount || 0).toLocaleString()} verses across ${bookCount || 0} books)!`,
                         'success'
                     );
                 } else if (status === 'error') {
@@ -712,7 +770,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             setAlertConfig({
                 isOpen: true,
                 title: 'Import Failed',
-                message: err?.message ? `Import failed: ${err.message}` : 'Import failed. Please check that the file is valid JSON, USFM, or a USFM/JSON .zip archive.',
+                message: err?.message ? `Import failed: ${err.message}` : 'Import failed. Please check that the file is valid XML (Zefania/OSIS/Beblia/OpenSong), JSON, USFM, or a .zip archive.',
                 type: 'error'
             });
         }
@@ -1657,16 +1715,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                                                 {showImportGuide && (
                                                     <div className="p-4 rounded-xl bg-primary/5 border border-primary/20 text-xs text-light-text-secondary space-y-2.5 leading-relaxed">
                                                         <div>
-                                                            <p className="font-bold text-light-text-primary dark:text-dark-text-primary">1. From eBible.org (USFM .zip — Recommended for rare languages)</p>
+                                                            <p className="font-bold text-light-text-primary dark:text-dark-text-primary">1. Standard Church Bible XML (Zefania, OSIS, Beblia &amp; OpenSong)</p>
+                                                            <p>Drop any <b>.xml</b>, <b>.osis</b>, or zipped <b>.zip</b> Bible file used by church tools (OpenLP, FreeShow, OpenSong, VerseVIEW, SourceForge Zefania). Parchments automatically reads title, abbreviation, and copyright headers, strips footnotes, and encrypts all verses locally.</p>
+                                                        </div>
+                                                        <div>
+                                                            <p className="font-bold text-light-text-primary dark:text-dark-text-primary">2. From eBible.org (USFM .zip — Recommended for rare languages)</p>
                                                             <p>Visit <b>ebible.org/find</b>, pick any translation, download the <b>USFM (.zip)</b> bundle, and upload the <b>.zip</b> directly below — Parchments automatically extracts all 66 books, strips footnotes, and preserves words of Jesus and poetry.</p>
                                                         </div>
                                                         <div>
-                                                            <p className="font-bold text-light-text-primary dark:text-dark-text-primary">2. From GitHub JSON Repositories</p>
-                                                            <p>Supports raw <b>.json</b> files from <b>thiagobodruk/bible</b> (e.g. <code>en_kjv.json</code>, <code>es_rvr.json</code>), <b>scrollmapper/bible_databases</b>, and <b>HelloAO</b> complete JSON exports.</p>
-                                                        </div>
-                                                        <div>
-                                                            <p className="font-bold text-light-text-primary dark:text-dark-text-primary">3. Individual USFM / SFM Books</p>
-                                                            <p>Select one or multiple <b>.usfm</b> / <b>.sfm</b> files at once to import single books or a full custom translation.</p>
+                                                            <p className="font-bold text-light-text-primary dark:text-dark-text-primary">3. Bible JSON &amp; Individual USFM / SFM Books</p>
+                                                            <p>Supports raw <b>.json</b> files (<b>thiagobodruk/bible</b>, <b>scrollmapper/bible_databases</b>, <b>HelloAO</b>) or selecting one/multiple <b>.usfm</b> / <b>.sfm</b> files at once.</p>
                                                         </div>
                                                     </div>
                                                 )}
@@ -1696,7 +1754,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                                                                 maxLength={8}
                                                                 value={customImportAbbrev}
                                                                 onChange={(e) => setCustomImportAbbrev(e.target.value)}
-                                                                placeholder="e.g. RVR"
+                                                                placeholder="e.g. BBE"
                                                                 className="w-full px-3 py-1.5 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-lg text-xs uppercase text-light-text-primary dark:text-dark-text-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
                                                             />
                                                         </div>
@@ -1708,10 +1766,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                                                         </div>
                                                         <div className="px-2">
                                                             <p className="text-sm font-bold text-light-text-primary dark:text-dark-text-primary">
-                                                                Upload .ZIP, .USFM/.SFM, or .JSON
+                                                                Upload .XML, .ZIP, .USFM/.SFM, or .JSON
                                                             </p>
-                                                            <p className="text-xs text-light-text-secondary mt-0.5 max-w-sm mx-auto">
-                                                                Supports eBible.org USFM <b>.zip</b> archives, multi-select <b>.usfm/.sfm</b> files, and GitHub Bible <b>.json</b> formats.
+                                                            <p className="text-xs text-light-text-secondary mt-0.5 max-w-md mx-auto">
+                                                                Supports <b>Zefania, OSIS, Beblia &amp; OpenSong .xml</b>, zipped archives (<b>.zip</b>), <b>.usfm/.sfm</b> books, and Bible <b>.json</b> formats.
+                                                            </p>
+                                                            <p className="text-[10px] text-light-text-disabled mt-1.5 max-w-md mx-auto">
+                                                                Imported files stay 100% private and AES-256 encrypted on your device. Please only import public-domain files or texts you have permission to use.
                                                             </p>
                                                         </div>
                                                     </div>
@@ -1725,7 +1786,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                                                             data-testid="custom-bible-file-input"
                                                             className="hidden"
                                                             disabled={importingState !== null}
-                                                            accept=".zip,.json,.usfm,.sfm"
+                                                            accept=".zip,.xml,.osis,.json,.usfm,.sfm"
                                                             onChange={(e) => {
                                                                 if (e.target.files && e.target.files.length > 0) {
                                                                     handleManualImport(e.target.files);

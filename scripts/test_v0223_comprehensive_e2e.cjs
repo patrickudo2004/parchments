@@ -2,6 +2,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const puppeteer = require('puppeteer-core');
+const { zipSync, strToU8 } = require('fflate');
 
 const projectRoot = path.resolve(__dirname, '..');
 const distDir = path.join(projectRoot, 'dist');
@@ -788,6 +789,310 @@ async function runTests() {
             hasFooter: Boolean(document.querySelector('[data-testid="bible-copyright-footer"]')),
         }));
         record('Tablet768', '768x1024 Touch Tablet renders Online NIV & Copyright Footer with 0px overflow', s9Tablet.scrollWidth <= s9Tablet.innerWidth + 1 && s9Tablet.hasBadge && s9Tablet.hasFooter, JSON.stringify(s9Tablet));
+
+        // ============================================================
+        // SCENARIO 10: Universal Bible XML Importer (Zefania, OSIS, Beblia, OpenSong, Zipped UTF-16 XML & Rollback)
+        // ============================================================
+        console.log('\n--- Scenario 10: Universal Bible XML Importer (Zefania, OSIS, Beblia, OpenSong, ZIP) ---');
+        await page.setViewport({ width: 1440, height: 900, isMobile: false, hasTouch: false });
+        await page.evaluate(() => {
+            window.dispatchEvent(new Event('resize'));
+            window.useUIStore.getState().setTheme('light');
+        });
+        await sleep(350);
+
+        const xmlFixDir = path.join(resultsDir, 'xml-fixtures');
+        fs.mkdirSync(xmlFixDir, { recursive: true });
+
+        // 10a. Zefania XML with UTF-8 BOM, <INFORMATION> metadata, <CAPTION>, <NOTE>, <GRAM>, <STYLE>, entities, empty self-closing <VERS/>
+        const zefPath = path.join(xmlFixDir, 'sample_zefania.xml');
+        fs.writeFileSync(zefPath, '\uFEFF' + `<?xml version="1.0" encoding="utf-8"?>
+<XMLBIBLE biblename="Zefania Fallback Name">
+  <INFORMATION>
+    <title>Bible in Basic English (Zefania Sample)</title>
+    <identifier>BBEX</identifier>
+    <language>ENG</language>
+    <rights>Public Domain — Zefania XML Sample Rights</rights>
+  </INFORMATION>
+  <BIBLEBOOK bnumber="43" bname="John">
+    <CHAPTER cnumber="3">
+      <CAPTION vref="16">God's Great Love</CAPTION>
+      <VERS vnumber="16"><STYLE css="color:#b91c1c">For God had such love for the world</STYLE> <NOTE type="x-study">Footnote should be stripped</NOTE>that he gave his <GRAM str="G3439">only Son</GRAM>, so that whoever has faith in him may not come to destruction &amp; may have eternal life&#8217;s joy.</VERS>
+      <VERS vnumber="17">God did not send his Son into the world to be judge of the world; he sent him so that the world might have salvation through him.</VERS>
+      <VERS vnumber="99"/>
+    </CHAPTER>
+  </BIBLEBOOK>
+</XMLBIBLE>`, 'utf8');
+
+        // 10b. OSIS XML with BOTH milestone (<verse sID/>..<verse eID/>) + container (<verse osisID>) + Apocrypha Tobit guard!
+        const osisPath = path.join(xmlFixDir, 'sample_osis.osis');
+        fs.writeFileSync(osisPath, `<?xml version="1.0" encoding="utf-8"?>
+<osis xmlns="http://www.bibletechnologies.net/2003/OSIS/namespace">
+  <osisText osisIDWork="Bible.en.OSISX" xml:lang="en">
+    <header><work osisWork="Bible.en.OSISX"><title>OSIS Mixed Test Edition</title><rights>Public Domain OSIS Test</rights></work></header>
+    <div type="book" osisID="Gen">
+      <chapter osisID="Gen.1" sID="Gen.1"/>
+      <p><verse sID="Gen.1.1" osisID="Gen.1.1"/>In the beginning <divineName>God</divineName> created the <note>strip me</note>heaven and the earth.<verse eID="Gen.1.1"/></p>
+      <chapter eID="Gen.1"/>
+    </div>
+    <div type="book" osisID="Mal">
+      <chapter osisID="Mal.1" sID="Mal.1"/>
+      <p><verse sID="Mal.1.1" osisID="Mal.1.1"/>The burden of the word of the LORD to Israel by Malachi.<verse eID="Mal.1.1"/></p>
+      <chapter eID="Mal.1"/>
+    </div>
+    <div type="book" osisID="Tob">
+      <chapter osisID="Tob.1" sID="Tob.1"/>
+      <p><verse sID="Tob.1.1" osisID="Tob.1.1"/>Tobit apocrypha text that must NOT overwrite Malachi!<verse eID="Tob.1.1"/></p>
+      <chapter eID="Tob.1"/>
+    </div>
+    <div type="book" osisID="John">
+      <chapter osisID="John.3">
+        <verse osisID="John.3.16">OSIS container verse for John three sixteen.</verse>
+      </chapter>
+    </div>
+  </osisText>
+</osis>`, 'utf8');
+
+        // 10c. Beblia XML (testing <testament name="New"><book number="4"> = John!)
+        const bebliaPath = path.join(xmlFixDir, 'sample_beblia.xml');
+        fs.writeFileSync(bebliaPath, `<?xml version="1.0" encoding="UTF-8"?>
+<bible translation="Beblia Sample Bible" abbreviation="BEBX" status="Public Domain Beblia">
+  <testament name="New">
+    <book number="4">
+      <chapter number="3">
+        <verse number="16">Beblia New Testament book 4 mapped accurately to John 3:16.</verse>
+      </chapter>
+    </book>
+  </testament>
+</bible>`, 'utf8');
+
+        // 10d. OpenSong XML (<b n="Psalms"><c n="23"><v n="1">)
+        const opensongPath = path.join(xmlFixDir, 'sample_opensong.xml');
+        fs.writeFileSync(opensongPath, `<?xml version="1.0" encoding="UTF-8"?>
+<bible name="OpenSong Sample" abbr="OSNG">
+  <b n="Psalms">
+    <c n="23">
+      <v n="1">The Lord is my shepherd, OpenSong XML verified.</v>
+    </c>
+  </b>
+</bible>`, 'utf8');
+
+        // 10e. Zipped UTF-16LE Zefania XML (.zip containing UTF-16LE BOM .xml!)
+        const zipPath = path.join(xmlFixDir, 'sample_zefania_utf16.zip');
+        const utf16XmlStr = `<?xml version="1.0" encoding="utf-16"?>
+<XMLBIBLE>
+  <INFORMATION>
+    <title>Zipped UTF-16 Zefania Sample</title>
+    <identifier>Z16X</identifier>
+    <language>ENG</language>
+    <rights>Public Domain — Zipped UTF-16 XML Notice</rights>
+  </INFORMATION>
+  <BIBLEBOOK bnumber="43">
+    <CHAPTER cnumber="3">
+      <VERS vnumber="16">Zipped UTF-16 Zefania John 3:16 decrypted cleanly!</VERS>
+    </CHAPTER>
+  </BIBLEBOOK>
+</XMLBIBLE>`;
+        const utf16Buf = Buffer.concat([Buffer.from([0xFF, 0xFE]), Buffer.from(utf16XmlStr, 'utf16le')]);
+        const zipBytes = zipSync({ 'nested/zefania_utf16.xml': new Uint8Array(utf16Buf) });
+        fs.writeFileSync(zipPath, Buffer.from(zipBytes));
+
+        // 10f. Malformed / empty XML for clean error rollback verification
+        const badXmlPath = path.join(xmlFixDir, 'broken_empty.xml');
+        fs.writeFileSync(badXmlPath, '<?xml version="1.0"?><notabible><foo>bar</foo></notabible>', 'utf8');
+
+        const waitForVersionDownloaded = async (vid) => {
+            await page.waitForFunction(async (targetId) => {
+                return await new Promise((resolve) => {
+                    const req = indexedDB.open('ParchmentsDB');
+                    req.onerror = () => resolve(false);
+                    req.onsuccess = () => {
+                        const idb = req.result;
+                        const tx = idb.transaction('bibleVersions', 'readonly');
+                        const getReq = tx.objectStore('bibleVersions').get(targetId);
+                        getReq.onsuccess = () => {
+                            const val = getReq.result;
+                            idb.close();
+                            resolve(Boolean(val && val.isDownloaded));
+                        };
+                        getReq.onerror = () => { idb.close(); resolve(false); };
+                    };
+                });
+            }, { timeout: 20000 }, vid);
+        };
+
+        const openSettingsBibleTab = async () => {
+            await page.evaluate(() => {
+                const ui = window.useUIStore.getState();
+                if (!ui.isSettingsModalOpen) ui.toggleSettingsModal('bible');
+            });
+            await page.waitForSelector('[data-testid="custom-bible-file-input"]', { timeout: 10000 });
+            await sleep(300);
+        };
+
+        // Upload 10a: Zefania XML
+        await openSettingsBibleTab();
+        const fileInput1 = await page.$('[data-testid="custom-bible-file-input"]');
+        await fileInput1.uploadFile(zefPath);
+        await waitForVersionDownloaded('bbex');
+        await sleep(500);
+
+        // Verify AES-GCM encryption in IndexedDB + extracted metadata + clean reader display + copyright footer!
+        const s10ZefIdb = await page.evaluate(async () => {
+            return await new Promise((resolve) => {
+                const req = indexedDB.open('ParchmentsDB');
+                req.onsuccess = () => {
+                    const idb = req.result;
+                    const tx = idb.transaction(['bibleVersions', 'bibleVerses'], 'readonly');
+                    const vReq = tx.objectStore('bibleVersions').get('bbex');
+                    const verseReq = tx.objectStore('bibleVerses').get('bbex-john-3-16');
+                    tx.oncomplete = () => {
+                        idb.close();
+                        resolve({
+                            version: vReq.result,
+                            rawEncryptedText: verseReq.result?.text || '',
+                        });
+                    };
+                };
+            });
+        });
+
+        await page.evaluate(() => {
+            const ui = window.useUIStore.getState();
+            if (ui.isSettingsModalOpen) ui.toggleSettingsModal();
+            window.useBibleStore.getState().setMainVersion('bbex');
+            window.useBibleStore.getState().setBibleFocus({ book: 'John', chapter: 3, verse: 16 });
+            ui.openRightSidebar('bible');
+        });
+        await sleep(700);
+        const s10ZefUi = await page.evaluate(() => {
+            const body = document.body.innerText;
+            const footer = document.querySelector('[data-testid="copyright-notice-bbex"]')?.innerText || '';
+            return {
+                hasDecryptedText: body.includes('For God had such love for the world') && body.includes('only Son') && body.includes("eternal life’s joy"),
+                leakedFootnote: body.includes('Footnote should be stripped'),
+                leakedCaption: body.includes("God's Great Love"),
+                footer,
+            };
+        });
+        record('XmlImport', 'Zefania XML imports via Web Worker, encrypts AES-GCM (ENC::v1::), strips footnotes/captions, decodes entities & populates copyright footer',
+            s10ZefIdb.rawEncryptedText.startsWith('ENC::v1::') &&
+            s10ZefIdb.version?.name === 'Bible in Basic English (Zefania Sample)' &&
+            s10ZefUi.hasDecryptedText && !s10ZefUi.leakedFootnote && !s10ZefUi.leakedCaption &&
+            s10ZefUi.footer.includes('Public Domain — Zefania XML Sample Rights'),
+            JSON.stringify({ encrypted: s10ZefIdb.rawEncryptedText.startsWith('ENC::v1::'), name: s10ZefIdb.version?.name, ...s10ZefUi })
+        );
+
+        // Upload 10b: OSIS XML (milestone + container + Apocrypha guard)
+        await openSettingsBibleTab();
+        const fileInput2 = await page.$('[data-testid="custom-bible-file-input"]');
+        await fileInput2.uploadFile(osisPath);
+        await waitForVersionDownloaded('osisx');
+        await sleep(400);
+
+        await page.evaluate(() => {
+            const ui = window.useUIStore.getState();
+            if (ui.isSettingsModalOpen) ui.toggleSettingsModal();
+            window.useBibleStore.getState().setMainVersion('osisx');
+            window.useBibleStore.getState().setBibleFocus({ book: 'Malachi', chapter: 1, verse: 1 });
+            ui.openRightSidebar('bible');
+        });
+        await sleep(600);
+        const s10OsisMal = await page.evaluate(() => document.body.innerText);
+        await page.evaluate(() => {
+            window.useBibleStore.getState().setBibleFocus({ book: 'John', chapter: 3, verse: 16 });
+        });
+        await sleep(500);
+        const s10OsisJhn = await page.evaluate(() => document.body.innerText);
+        record('XmlImport', 'OSIS XML imports milestone + container verses & blocks Apocrypha from overwriting Malachi',
+            s10OsisMal.includes('burden of the word of the LORD to Israel by Malachi') &&
+            !s10OsisMal.includes('Tobit apocrypha') &&
+            s10OsisJhn.includes('OSIS container verse for John three sixteen'),
+            JSON.stringify({ malOk: s10OsisMal.includes('Malachi'), tobitBlocked: !s10OsisMal.includes('Tobit'), jhnOk: s10OsisJhn.includes('OSIS container') })
+        );
+
+        // Upload 10c: Beblia XML
+        await openSettingsBibleTab();
+        const fileInput3 = await page.$('[data-testid="custom-bible-file-input"]');
+        await fileInput3.uploadFile(bebliaPath);
+        await waitForVersionDownloaded('bebx');
+        await sleep(400);
+        await page.evaluate(() => {
+            const ui = window.useUIStore.getState();
+            if (ui.isSettingsModalOpen) ui.toggleSettingsModal();
+            window.useBibleStore.getState().setMainVersion('bebx');
+            window.useBibleStore.getState().setBibleFocus({ book: 'John', chapter: 3, verse: 16 });
+            ui.openRightSidebar('bible');
+        });
+        await sleep(600);
+        const s10BebliaOk = await page.evaluate(() => document.body.innerText.includes('Beblia New Testament book 4 mapped accurately to John 3:16'));
+        record('XmlImport', 'Beblia XML maps NT book index accurately & renders decrypted verses', s10BebliaOk, String(s10BebliaOk));
+
+        // Upload 10d: OpenSong XML
+        await openSettingsBibleTab();
+        const fileInput4 = await page.$('[data-testid="custom-bible-file-input"]');
+        await fileInput4.uploadFile(opensongPath);
+        await waitForVersionDownloaded('osng');
+        await sleep(400);
+        await page.evaluate(() => {
+            const ui = window.useUIStore.getState();
+            if (ui.isSettingsModalOpen) ui.toggleSettingsModal();
+            window.useBibleStore.getState().setMainVersion('osng');
+            window.useBibleStore.getState().setBibleFocus({ book: 'Psalms', chapter: 23, verse: 1 });
+            ui.openRightSidebar('bible');
+        });
+        await sleep(600);
+        const s10OpenSongOk = await page.evaluate(() => document.body.innerText.includes('The Lord is my shepherd, OpenSong XML verified.'));
+        record('XmlImport', 'OpenSong XML (<b n="Psalms"><c n="23"><v n="1">) imports & renders cleanly', s10OpenSongOk, String(s10OpenSongOk));
+
+        // Upload 10e: Zipped UTF-16LE Zefania XML
+        await openSettingsBibleTab();
+        const fileInput5 = await page.$('[data-testid="custom-bible-file-input"]');
+        await fileInput5.uploadFile(zipPath);
+        await waitForVersionDownloaded('sample-zefania-utf16');
+        await sleep(500);
+        await page.evaluate(() => {
+            const ui = window.useUIStore.getState();
+            if (ui.isSettingsModalOpen) ui.toggleSettingsModal();
+            window.useBibleStore.getState().setMainVersion('sample-zefania-utf16');
+            window.useBibleStore.getState().setBibleFocus({ book: 'John', chapter: 3, verse: 16 });
+            ui.openRightSidebar('bible');
+        });
+        await sleep(600);
+        const s10ZipRes = await page.evaluate(() => ({
+            hasText: document.body.innerText.includes('Zipped UTF-16 Zefania John 3:16 decrypted cleanly!'),
+            footer: document.querySelector('[data-testid="copyright-notice-sample-zefania-utf16"]')?.innerText || '',
+        }));
+        record('XmlImport', 'Zipped UTF-16LE Zefania XML unzips, decodes UTF-16 BOM, enriches title/copyright & renders cleanly',
+            s10ZipRes.hasText && s10ZipRes.footer.includes('Zipped UTF-16 Zefania Sample') && s10ZipRes.footer.includes('Zipped UTF-16 XML Notice'),
+            JSON.stringify(s10ZipRes)
+        );
+
+        // Upload 10f: Malformed XML -> clean alert error + zero orphaned DB record
+        await openSettingsBibleTab();
+        allowSimulated503Errors = true;
+        const fileInput6 = await page.$('[data-testid="custom-bible-file-input"]');
+        await fileInput6.uploadFile(badXmlPath);
+        await sleep(900);
+        const s10BadRes = await page.evaluate(async () => {
+            const hasErrDialog = /Import Failed/i.test(document.body.innerText) && /No valid Bible verses/i.test(document.body.innerText);
+            const orphan = await new Promise((resolve) => {
+                const req = indexedDB.open('ParchmentsDB');
+                req.onsuccess = () => {
+                    const idb = req.result;
+                    const tx = idb.transaction('bibleVersions', 'readonly');
+                    const g = tx.objectStore('bibleVersions').get('broken-empty');
+                    g.onsuccess = () => { idb.close(); resolve(Boolean(g.result)); };
+                };
+            });
+            return { hasErrDialog, orphan };
+        });
+        allowSimulated503Errors = false;
+        record('XmlImport', 'Malformed/empty XML surfaces clear Import Failed alert and cleans up partial DB entry', s10BadRes.hasErrDialog && !s10BadRes.orphan, JSON.stringify(s10BadRes));
+        await page.screenshot({ path: path.join(screenshotsDir, '13_desktop_xml_import_settings.png') });
+
+        // Filter expected deliberate malformed-XML worker log if emitted
+        report.consoleErrors = report.consoleErrors.filter((e) => !e.includes('No valid Bible verses were found'));
 
         // Zero console/page errors assertion
         record('Stability', 'Zero unexpected console errors & zero uncaught page errors', report.consoleErrors.length === 0 && report.pageErrors.length === 0, JSON.stringify({ consoleErrors: report.consoleErrors, pageErrors: report.pageErrors }));

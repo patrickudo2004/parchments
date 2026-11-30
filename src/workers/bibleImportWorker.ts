@@ -2,6 +2,7 @@ import { unzipSync, strFromU8 } from 'fflate';
 import { db } from '../lib/db';
 import type { BibleVerse } from '../types/database';
 import { encryptVerseText } from '../lib/bible/bibleCryptoService';
+import { parseBibleXml, type ParsedXmlMetadata } from '../lib/bible/bibleXmlParser';
 
 const CANONICAL_BOOKS: string[] = [
     'Genesis', 'Exodus', 'Leviticus', 'Numbers', 'Deuteronomy',
@@ -509,13 +510,57 @@ function collectChapterVerses(
     }
 }
 
+function decodeZipTextBytes(bytes: Uint8Array): string {
+    if (bytes.length >= 2) {
+        // Detect UTF-16 LE / BE BOMs (common in Windows-exported Zefania XML archives)
+        if (bytes[0] === 0xFF && bytes[1] === 0xFE) {
+            return new TextDecoder('utf-16le').decode(bytes).replace(/^\uFEFF/, '');
+        }
+        if (bytes[0] === 0xFE && bytes[1] === 0xFF) {
+            return new TextDecoder('utf-16be').decode(bytes).replace(/^\uFEFF/, '');
+        }
+    }
+    return strFromU8(bytes).replace(/^\uFEFF/, '');
+}
+
+async function applyExtractedXmlMetadata(
+    versionId: string,
+    xmlMeta: ParsedXmlMetadata | null,
+    preserveUserName: boolean,
+    preserveUserAbbrev: boolean
+) {
+    if (!xmlMeta) return;
+    try {
+        const existing = await db.bibleVersions.get(versionId);
+        if (!existing) return;
+        const patch: Record<string, any> = {};
+        if (!preserveUserName && xmlMeta.title && xmlMeta.title.trim()) {
+            patch.name = xmlMeta.title.trim();
+        }
+        if (!preserveUserAbbrev && xmlMeta.abbreviation && xmlMeta.abbreviation.trim()) {
+            patch.abbreviation = xmlMeta.abbreviation.trim().toUpperCase().slice(0, 8);
+        }
+        if (xmlMeta.language && xmlMeta.language.trim() && existing.language === 'und') {
+            patch.language = xmlMeta.language.trim().toLowerCase();
+        }
+        if (xmlMeta.copyright && xmlMeta.copyright.trim()) {
+            patch.copyright = xmlMeta.copyright.trim();
+        }
+        if (Object.keys(patch).length > 0) {
+            await db.bibleVersions.update(versionId, patch);
+        }
+    } catch {
+        // Non-fatal metadata enrichment error
+    }
+}
+
 async function encryptAndStoreVerses(
     rawVerses: Array<{ book: string; chapter: number; verse: number; text: string }>,
     versionId: string,
     baseProgress = 25
 ): Promise<{ verseCount: number; bookCount: number }> {
     if (rawVerses.length === 0) {
-        throw new Error('No valid Bible verses were found in this file. Supported formats: USFM (.usfm/.sfm), USFM/JSON .zip archive (e.g. from ebible.org), or Bible JSON (HelloAO, Scrollmapper, thiagobodruk/bible).');
+        throw new Error('No valid Bible verses were found in this file. Supported formats: Zefania / OSIS / Beblia / OpenSong XML (.xml), USFM (.usfm/.sfm), .zip archives, or Bible JSON (HelloAO, Scrollmapper, thiagobodruk/bible).');
     }
 
     // Deduplicate by canonical id (keeping last non-empty in case of repeated verse bridges)
@@ -585,7 +630,7 @@ async function encryptAndStoreVerses(
 console.info('[BibleWorker] Bible import worker script loaded.');
 
 self.addEventListener('message', async (event) => {
-    const { type, data, versionId: rawVersionId, files } = event.data;
+    const { type, data, versionId: rawVersionId, files, preserveUserName, preserveUserAbbrev } = event.data;
     const versionId = String(rawVersionId || '').trim().toLowerCase();
 
     try {
@@ -660,6 +705,65 @@ self.addEventListener('message', async (event) => {
             return;
         }
 
+        if (type === 'IMPORT_XML') {
+            self.postMessage({ status: 'processing', progress: 10, message: 'Parsing Bible XML (Zefania / OSIS / Beblia)...' });
+            const parsed = parseBibleXml(String(data || ''));
+            self.postMessage({
+                status: 'processing',
+                progress: 25,
+                message: `Parsed ${parsed.verses.length.toLocaleString()} verses (${parsed.metadata.format.toUpperCase()}). Encrypting...`
+            });
+
+            const stats = await encryptAndStoreVerses(parsed.verses, versionId, 25);
+            await applyExtractedXmlMetadata(versionId, parsed.metadata, Boolean(preserveUserName), Boolean(preserveUserAbbrev));
+            self.postMessage({
+                status: 'complete',
+                progress: 100,
+                message: `Imported ${stats.verseCount.toLocaleString()} verses across ${stats.bookCount} books!`,
+                verseCount: stats.verseCount,
+                bookCount: stats.bookCount,
+                metadata: parsed.metadata,
+            });
+            return;
+        }
+
+        if (type === 'IMPORT_XML_BATCH') {
+            const batch: Array<{ name: string; content: string }> = Array.isArray(files) ? files : [];
+            self.postMessage({ status: 'processing', progress: 8, message: `Parsing ${batch.length} XML file(s)...` });
+
+            const allVerses: Array<{ book: string; chapter: number; verse: number; text: string }> = [];
+            let extractedMeta: ParsedXmlMetadata | null = null;
+
+            for (let i = 0; i < batch.length; i++) {
+                const parsed = parseBibleXml(batch[i].content);
+                if (!extractedMeta && (parsed.metadata.title || parsed.metadata.copyright || parsed.metadata.abbreviation)) {
+                    extractedMeta = parsed.metadata;
+                }
+                for (const v of parsed.verses) allVerses.push(v);
+
+                if ((i + 1) % 3 === 0 || i === batch.length - 1) {
+                    const pct = 8 + Math.round(((i + 1) / Math.max(1, batch.length)) * 18);
+                    self.postMessage({
+                        status: 'processing',
+                        progress: pct,
+                        message: `Parsed ${i + 1}/${batch.length} XML file(s) (${allVerses.length.toLocaleString()} verses)...`
+                    });
+                }
+            }
+
+            const stats = await encryptAndStoreVerses(allVerses, versionId, 26);
+            await applyExtractedXmlMetadata(versionId, extractedMeta, Boolean(preserveUserName), Boolean(preserveUserAbbrev));
+            self.postMessage({
+                status: 'complete',
+                progress: 100,
+                message: `Imported ${stats.verseCount.toLocaleString()} verses across ${stats.bookCount} books!`,
+                verseCount: stats.verseCount,
+                bookCount: stats.bookCount,
+                metadata: extractedMeta,
+            });
+            return;
+        }
+
         if (type === 'IMPORT_ZIP') {
             self.postMessage({ status: 'processing', progress: 8, message: 'Unzipping Bible archive...' });
             const bytes = data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer);
@@ -674,14 +778,16 @@ self.addEventListener('message', async (event) => {
             });
 
             const usfmEntries = entryNames.filter((n) => /\.(usfm|sfm)$/i.test(n));
+            const xmlEntries = entryNames.filter((n) => /\.(xml|osis)$/i.test(n));
             const jsonEntries = entryNames.filter((n) => /\.json$/i.test(n));
             const allVerses: Array<{ book: string; chapter: number; verse: number; text: string }> = [];
+            let zipXmlMeta: ParsedXmlMetadata | null = null;
 
             if (usfmEntries.length > 0) {
                 self.postMessage({ status: 'processing', progress: 14, message: `Found ${usfmEntries.length} USFM files in archive...` });
                 for (let i = 0; i < usfmEntries.length; i++) {
                     const entryName = usfmEntries[i];
-                    const text = strFromU8(unzipped[entryName]);
+                    const text = decodeZipTextBytes(unzipped[entryName]);
                     const base = (entryName.split('/').pop() || '').replace(/\.[^.]+$/, '');
                     const parsed = parseUsfmRawVerses(text, base);
                     for (const v of parsed) allVerses.push(v);
@@ -695,11 +801,31 @@ self.addEventListener('message', async (event) => {
                         });
                     }
                 }
+            } else if (xmlEntries.length > 0) {
+                self.postMessage({ status: 'processing', progress: 14, message: `Found ${xmlEntries.length} Bible XML file(s) in archive...` });
+                for (let i = 0; i < xmlEntries.length; i++) {
+                    const entryName = xmlEntries[i];
+                    const text = decodeZipTextBytes(unzipped[entryName]);
+                    const parsed = parseBibleXml(text);
+                    if (!zipXmlMeta && (parsed.metadata.title || parsed.metadata.copyright || parsed.metadata.abbreviation)) {
+                        zipXmlMeta = parsed.metadata;
+                    }
+                    for (const v of parsed.verses) allVerses.push(v);
+
+                    if ((i + 1) % 3 === 0 || i === xmlEntries.length - 1) {
+                        const pct = 14 + Math.round(((i + 1) / xmlEntries.length) * 14);
+                        self.postMessage({
+                            status: 'processing',
+                            progress: pct,
+                            message: `Parsed ${i + 1}/${xmlEntries.length} XML file(s) (${allVerses.length.toLocaleString()} verses)...`
+                        });
+                    }
+                }
             } else if (jsonEntries.length > 0) {
                 self.postMessage({ status: 'processing', progress: 14, message: `Found ${jsonEntries.length} JSON file(s) in archive...` });
                 for (const entryName of jsonEntries) {
                     try {
-                        const raw = strFromU8(unzipped[entryName]).replace(/^\uFEFF/, '');
+                        const raw = decodeZipTextBytes(unzipped[entryName]);
                         const parsedJson = JSON.parse(raw);
                         const parsed = parseJsonRawVerses(parsedJson);
                         for (const v of parsed) allVerses.push(v);
@@ -711,7 +837,7 @@ self.addEventListener('message', async (event) => {
                 // Fallback: inspect .txt files that actually contain USFM markers (`\c` and `\v`)
                 const txtEntries = entryNames.filter((n) => /\.txt$/i.test(n));
                 for (const entryName of txtEntries) {
-                    const text = strFromU8(unzipped[entryName]);
+                    const text = decodeZipTextBytes(unzipped[entryName]);
                     if (/\\c\s+\d+/.test(text) && /\\v\s+\d+/.test(text)) {
                         const base = (entryName.split('/').pop() || '').replace(/\.[^.]+$/, '');
                         const parsed = parseUsfmRawVerses(text, base);
@@ -721,16 +847,18 @@ self.addEventListener('message', async (event) => {
             }
 
             if (allVerses.length === 0) {
-                throw new Error('No .usfm, .sfm, or supported Bible .json files were found inside this .zip archive. Tip: on ebible.org, download the "USFM" zip package.');
+                throw new Error('No .xml, .usfm, .sfm, or supported Bible .json files were found inside this .zip archive.');
             }
 
             const stats = await encryptAndStoreVerses(allVerses, versionId, 28);
+            await applyExtractedXmlMetadata(versionId, zipXmlMeta, Boolean(preserveUserName), Boolean(preserveUserAbbrev));
             self.postMessage({
                 status: 'complete',
                 progress: 100,
                 message: `Imported ${stats.verseCount.toLocaleString()} verses across ${stats.bookCount} books from archive!`,
                 verseCount: stats.verseCount,
-                bookCount: stats.bookCount
+                bookCount: stats.bookCount,
+                metadata: zipXmlMeta,
             });
             return;
         }

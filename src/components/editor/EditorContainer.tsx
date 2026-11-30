@@ -1,7 +1,9 @@
 import React from 'react';
 import { useNoteStore } from '@/stores/noteStore';
 import { useSyncStore } from '@/stores/syncStore';
+import { useReadingPlanStore } from '@/stores/readingPlanStore';
 import { RichTextEditor } from './RichTextEditor';
+import { DocumentTabBar } from './DocumentTabBar';
 import { EmptyState } from './EmptyState';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { AlertCircle } from 'lucide-react';
@@ -9,6 +11,8 @@ import { AlertCircle } from 'lucide-react';
 export const EditorContainer: React.FC = () => {
     const { currentNote, isLocalMode, setCurrentNote } = useNoteStore();
     const { identity, activeRoom, isLocalSyncActive } = useSyncStore();
+    const { isLectioModeActive, activePlanId } = useReadingPlanStore();
+    const isLectioEditorOwningNote = isLectioModeActive && Boolean(activePlanId);
 
     // Force key change on room/mode switch to guarantee clean Tiptap mount
     const editorKey = currentNote
@@ -23,41 +27,46 @@ export const EditorContainer: React.FC = () => {
 
     return (
         <div className="h-full flex flex-col bg-light-background dark:bg-dark-background relative overflow-hidden">
-            <ErrorBoundary
-                key={editorKey}
-                fallback={
-                    <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-4">
-                        <div className="w-14 h-14 bg-red-100 dark:bg-red-900/30 rounded-full flex items-center justify-center mx-auto text-red-600 dark:text-red-400">
-                            <AlertCircle size={28} />
+            <DocumentTabBar />
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                <ErrorBoundary
+                    key={editorKey}
+                    fallback={
+                        <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-4">
+                            <div className="w-14 h-14 bg-red-100 dark:bg-red-900/30 rounded-full flex items-center justify-center mx-auto text-red-600 dark:text-red-400">
+                                <AlertCircle size={28} />
+                            </div>
+                            <div className="space-y-1.5">
+                                <h3 className="text-lg font-bold text-light-text-primary dark:text-dark-text-primary">
+                                    Unable to display note
+                                </h3>
+                                <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary max-w-sm leading-relaxed">
+                                    An unexpected error occurred while loading this note or rendering its media.
+                                </p>
+                            </div>
+                            <button
+                                onClick={() => setCurrentNote(null)}
+                                className="px-4 py-2 bg-primary text-[#121212] font-black text-xs uppercase tracking-wider rounded-xl shadow-md hover:bg-primary-hover active:scale-95 transition-all cursor-pointer"
+                            >
+                                Return to Notes
+                            </button>
                         </div>
-                        <div className="space-y-1.5">
-                            <h3 className="text-lg font-bold text-light-text-primary dark:text-dark-text-primary">
-                                Unable to display note
-                            </h3>
-                            <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary max-w-sm leading-relaxed">
-                                An unexpected error occurred while loading this note or rendering its media.
-                            </p>
-                        </div>
-                        <button
-                            onClick={() => setCurrentNote(null)}
-                            className="px-4 py-2 bg-primary text-[#121212] font-black text-xs uppercase tracking-wider rounded-xl shadow-md hover:bg-primary-hover active:scale-95 transition-all cursor-pointer"
-                        >
-                            Return to Notes
-                        </button>
-                    </div>
-                }
-            >
-                {currentNote ? (
-                    <RichTextEditor
-                        key={editorKey}
-                        activeRoom={activeRoom}
-                        identity={identity}
-                        shouldSync={shouldSync}
-                    />
-                ) : (
-                    <EmptyState />
-                )}
-            </ErrorBoundary>
+                    }
+                >
+                    {isLectioEditorOwningNote ? (
+                        <div className="h-full flex-1" />
+                    ) : currentNote ? (
+                        <RichTextEditor
+                            key={editorKey}
+                            activeRoom={activeRoom}
+                            identity={identity}
+                            shouldSync={shouldSync}
+                        />
+                    ) : (
+                        <EmptyState />
+                    )}
+                </ErrorBoundary>
+            </div>
         </div>
     );
 };

@@ -794,7 +794,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
         <AnimatePresence>
             <div
                 key="settings-backdrop"
-                className={`fixed inset-0 z-[100] flex bg-black/50 backdrop-blur-sm ${isMobile ? 'items-end justify-center p-0' : 'items-center justify-center p-4'}`}
+                className={`fixed inset-0 z-[185] flex bg-black/50 backdrop-blur-sm ${isMobile ? 'items-end justify-center p-0' : 'items-center justify-center p-4'}`}
                 onClick={onClose}
             >
                 <motion.div
@@ -1150,6 +1150,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                                                 <p className="text-xs text-light-text-secondary">
                                                     Search and install 1,500+ free &amp; open-license translations in hundreds of languages (including BSB, WEB, LSV, Spanish, French, Swahili, and more) directly for 100% offline reading.
                                                 </p>
+
+                                                {/* Featured Modern Offline Translation Spotlight: Berean Standard Bible (BSB) */}
+                                                {(() => {
+                                                    const bsbTranslation = helloaoTranslations.find((t) => t.id === 'BSB');
+                                                    const isBsbInstalled = bibleVersions.some((lv) => lv.id.toLowerCase() === 'bsb' && lv.isDownloaded);
+                                                    if (!bsbTranslation && !isBsbInstalled) return null;
+                                                    return (
+                                                        <div
+                                                            data-testid="featured-bsb-banner"
+                                                            className="p-3.5 rounded-2xl bg-primary/10 border border-primary/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                                                        >
+                                                            <div className="min-w-0">
+                                                                <div className="flex items-center gap-2 flex-wrap">
+                                                                    <span className="px-2 py-0.5 rounded-full bg-primary text-[#121212] text-[10px] font-black uppercase tracking-wider">
+                                                                        Recommended Modern English
+                                                                    </span>
+                                                                    <span className="text-xs font-extrabold text-light-text-primary dark:text-dark-text-primary">
+                                                                        Berean Standard Bible (BSB)
+                                                                    </span>
+                                                                </div>
+                                                                <p className="text-[11px] text-light-text-secondary mt-1">
+                                                                    Crisp, modern English translation — 100% Public Domain &amp; permanently offline after a 1-click download.
+                                                                </p>
+                                                            </div>
+                                                            {isBsbInstalled ? (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setMainVersion('bsb')}
+                                                                    className="px-3.5 py-2 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-xs font-black shrink-0 flex items-center justify-center gap-1.5 cursor-pointer"
+                                                                >
+                                                                    <CheckCircle2 size={14} />
+                                                                    <span>{mainVersion.toLowerCase() === 'bsb' ? 'Active' : 'Use BSB'}</span>
+                                                                </button>
+                                                            ) : bsbTranslation ? (
+                                                                <button
+                                                                    type="button"
+                                                                    data-testid="featured-bsb-install-btn"
+                                                                    onClick={() => handleDownloadHelloAO(bsbTranslation)}
+                                                                    disabled={importingState !== null}
+                                                                    className="px-4 py-2 rounded-xl bg-primary text-[#121212] text-xs font-black shrink-0 shadow-md shadow-primary/20 hover:opacity-90 active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                                                                >
+                                                                    <Download size={14} />
+                                                                    <span>Install BSB Offline</span>
+                                                                </button>
+                                                            ) : null}
+                                                        </div>
+                                                    );
+                                                })()}
 
                                                 <div className="p-4 rounded-2xl bg-light-background/50 dark:bg-dark-background/40 border border-light-border dark:border-dark-border space-y-3">
                                                     <div className="flex flex-col sm:flex-row gap-2.5">

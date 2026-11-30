@@ -7,9 +7,10 @@ import { Search } from 'lucide-react';
 
 interface InterlinearWordProps {
     word: { text: string; number: string };
+    onSelectWord?: (strongsId: string, wordText: string) => void;
 }
 
-export const InterlinearWord: React.FC<InterlinearWordProps> = ({ word }) => {
+export const InterlinearWord: React.FC<InterlinearWordProps> = ({ word, onSelectWord }) => {
     const entry = useLiveQuery(() => db.strongsEntries.get(word.number.toUpperCase()), [word.number]);
     const { openLexicon, toggleBibleModal } = useUIStore();
     const { setSearchOpen, setSearchQuery, executeSearch } = useBibleStore();
@@ -31,8 +32,17 @@ export const InterlinearWord: React.FC<InterlinearWordProps> = ({ word }) => {
             </span>
             <div className="flex items-center gap-1">
                 <button
-                    onClick={() => openLexicon(word.number.toUpperCase())}
-                    className="group flex flex-col items-start"
+                    type="button"
+                    data-testid={`interlinear-word-${word.number.toUpperCase()}`}
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        if (onSelectWord) {
+                            onSelectWord(word.number.toUpperCase(), word.text);
+                        } else {
+                            openLexicon(word.number.toUpperCase());
+                        }
+                    }}
+                    className="group flex flex-col items-start min-h-[36px] justify-center"
                 >
                     <span
                         dir={isHebrew ? 'rtl' : 'ltr'}

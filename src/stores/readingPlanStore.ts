@@ -10,6 +10,7 @@ interface ReadingPlanState {
     activePlans: ReadingPlan[];
     activePlanId: string | null;
     activeNoteId: string | null;
+    activeDayIndexOverride: number | null;
     isLectioModeActive: boolean;
     importingState: { status: string; progress: number } | null;
     readerStyle: 'scroll' | 'page';
@@ -33,12 +34,14 @@ interface ReadingPlanState {
         wordStudyMeta?: ReadingPlan['wordStudyMeta']
     ) => Promise<ReadingPlan>;
     startDailySession: (planId: string) => Promise<void>;
+    startSessionForDay: (planId: string, dayIndex: number) => Promise<void>;
     pinVerseToActiveJournal: (verseText: string, reference: string) => Promise<void>;
     completeDailySession: () => Promise<void>;
     toggleChapterCompletion: (planId: string, itemRef: string) => Promise<void>;
     updateReadingDuration: (planId: string, durationSeconds: number) => Promise<void>;
     recalculatePlanGrace: (planId: string) => Promise<void>;
-    deletePlan: (planId: string) => Promise<void>;
+    getPlanJournalStats: (planId: string) => Promise<{ noteCount: number; completedDays: number; folderName: string | null }>;
+    deletePlan: (planId: string, options?: { moveNotesToTrash?: boolean }) => Promise<void>;
     exitLectioMode: () => void;
     setReaderStyle: (style: 'scroll' | 'page') => void;
 }
@@ -235,6 +238,7 @@ export const useReadingPlanStore = create<ReadingPlanState>()(
             activePlans: [],
             activePlanId: null,
             activeNoteId: null,
+            activeDayIndexOverride: null,
             isLectioModeActive: false,
             importingState: null,
             readerStyle: 'scroll',
@@ -565,6 +569,89 @@ export const useReadingPlanStore = create<ReadingPlanState>()(
                 set({
                     activePlanId: planId,
                     activeNoteId: noteId,
+                    activeDayIndexOverride: null,
+                    isLectioModeActive: true
+                });
+            },
+
+            startSessionForDay: async (planId: string, dayIndex: number) => {
+                const plan = await db.readingPlans.get(planId);
+                if (!plan) return;
+
+                const isCurated = Boolean(plan.curatedSchedule && plan.curatedSchedule.length > 0);
+                if (!isCurated) {
+                    // For sequential tracks, start/resume the daily session and track the selected day index
+                    await get().startDailySession(planId);
+                    set({ activeDayIndexOverride: Math.max(0, dayIndex) });
+                    return;
+                }
+
+                const clampedIdx = Math.max(0, Math.min(dayIndex, plan.curatedSchedule!.length - 1));
+                const targetDay = plan.curatedSchedule![clampedIdx];
+                const dayNumber = targetDay.day || clampedIdx + 1;
+
+                // Check if a history entry already exists for this day's note
+                const noteId = `note-lectio-${planId}-day-${dayNumber}`;
+                const { useNoteStore } = await import('@/stores/noteStore');
+                const noteStoreState = useNoteStore.getState();
+                const isLocalMode = noteStoreState.isLocalMode;
+
+                const passagesSummary = targetDay.passages.map(p => {
+                    const range = p.verseStart ? `:${p.verseStart}${p.verseEnd && p.verseEnd !== p.verseStart ? `–${p.verseEnd}` : ''}` : '';
+                    return `${p.book} ${p.chapter}${range}`;
+                }).join(', ');
+
+                const existingDbNote = !isLocalMode ? await db.notes.get(noteId) : null;
+                const existingLocal = isLocalMode ? noteStoreState.localFiles.find(f => f.id === noteId && f.kind === 'file') : null;
+
+                if (!existingDbNote && !existingLocal) {
+                    const title = `${plan.name} — Day ${dayNumber}`;
+                    const initialContent = plan.templateType === 'lectio_divina'
+                        ? `<h1 class="text-3xl font-black mb-2">${targetDay.title || title}</h1><p class="text-xs italic mb-6">Plan: <b>${plan.name}</b> • Passages: <b>${passagesSummary}</b></p><section class="lectio-stage-1 mb-6"><h2>📖 1. Lectio (Reading)</h2><blockquote><p><em>(Tap the Pin button next to any verse on the left to pin it here)</em></p></blockquote></section><section class="lectio-stage-2 mb-6"><h2>💡 2. Meditatio (Meditation)</h2><p></p></section><section class="lectio-stage-3 mb-6"><h2>🙏 3. Oratio (Prayer)</h2><p></p></section><section class="lectio-stage-4 mb-6"><h2>🕊️ 4. Contemplatio (Contemplation)</h2><p></p></section><section class="lectio-stage-5 mb-6"><h2>⚡ 5. Actio (Action)</h2><p></p></section>`
+                        : `<h1 class="text-3xl font-black mb-4">${targetDay.title || title}</h1><p class="text-xs italic mb-6">Plan: <b>${plan.name}</b> (${passagesSummary})</p><p>Write your reflections for Day ${dayNumber} here...</p>`;
+
+                    if (isLocalMode && noteStoreState.localDirectoryHandle) {
+                        let parentFolder = noteStoreState.localFiles.find(f => f.name === 'Lectio Study Journals' && f.kind === 'directory');
+                        if (!parentFolder) {
+                            await noteStoreState.createLocalFolder('Lectio Study Journals', null);
+                            parentFolder = useNoteStore.getState().localFiles.find(f => f.name === 'Lectio Study Journals' && f.kind === 'directory');
+                        }
+                        let targetFolderId: string | null = parentFolder ? parentFolder.id : null;
+                        if (parentFolder) {
+                            const sanitizedPlanName = sanitizePathName(plan.name);
+                            let subFolder = useNoteStore.getState().localFiles.find(
+                                f => f.name === sanitizedPlanName && f.parentId === parentFolder!.id && f.kind === 'directory'
+                            );
+                            if (!subFolder) {
+                                await noteStoreState.createLocalFolder(sanitizedPlanName, parentFolder.id);
+                                subFolder = useNoteStore.getState().localFiles.find(
+                                    f => f.name === sanitizedPlanName && f.parentId === parentFolder!.id && f.kind === 'directory'
+                                );
+                            }
+                            if (subFolder) targetFolderId = subFolder.id;
+                        }
+                        await noteStoreState.createLocalNote(title, targetFolderId, initialContent, noteId);
+                    } else {
+                        const timestamp = Date.now();
+                        const newNote: Note = {
+                            id: noteId,
+                            title,
+                            content: initialContent,
+                            createdAt: timestamp,
+                            updatedAt: timestamp,
+                            folderId: plan.folderId,
+                            tags: ['lectio', plan.name.toLowerCase().replace(/[^a-z0-9]/g, '-')],
+                            type: 'text'
+                        };
+                        await db.notes.put(newNote);
+                        await noteStoreState.loadNotes();
+                    }
+                }
+
+                set({
+                    activePlanId: planId,
+                    activeNoteId: noteId,
+                    activeDayIndexOverride: clampedIdx,
                     isLectioModeActive: true
                 });
             },
@@ -607,12 +694,16 @@ export const useReadingPlanStore = create<ReadingPlanState>()(
                 const { activeNoteId } = get();
                 if (!activeNoteId) return;
 
-                // Format as a beautiful markdown/HTML blockquote in Tiptap format
-                const pinBlock = `<blockquote><p><strong>${reference}</strong> - ${verseText}</p></blockquote><p></p>`;
+                // Format as a clean blockquote in Tiptap format
+                const pinBlock = `<blockquote><p><strong>${reference}</strong> — ${verseText}</p></blockquote><p></p>`;
 
-                const { useNoteStore } = await import('@/stores/noteStore');
+                const [{ useNoteStore }, { useUIStore }] = await Promise.all([
+                    import('@/stores/noteStore'),
+                    import('@/stores/uiStore'),
+                ]);
                 const noteStoreState = useNoteStore.getState();
                 const isLocalMode = noteStoreState.isLocalMode;
+                const editor = useUIStore.getState().activeEditor;
 
                 const insertPinIntoContent = (original: string): string => {
                     const placeholderRegex = /<blockquote>\s*<p>\s*<em>\(Tap the Pin button[^<]*\)<\/em>\s*<\/p>\s*<\/blockquote>/i;
@@ -625,37 +716,33 @@ export const useReadingPlanStore = create<ReadingPlanState>()(
                     return original + pinBlock;
                 };
 
-                let newContent = '';
+                // Prefer live editor HTML first so we NEVER overwrite unsaved typing in the journal!
+                const activeMatchesNote = noteStoreState.currentNote?.id === activeNoteId;
+                const liveEditorHtml = activeMatchesNote && editor && !editor.isDestroyed ? editor.getHTML() : null;
 
-                if (isLocalMode) {
-                    const currentNote = noteStoreState.currentNote;
-                    if (currentNote && currentNote.id === activeNoteId) {
-                        newContent = insertPinIntoContent(currentNote.content || '');
-                        await noteStoreState.saveCurrentNote(currentNote.title, newContent);
-                    }
-                } else {
-                    const note = await db.notes.get(activeNoteId);
-                    if (!note) return;
+                let baseHtml = liveEditorHtml;
+                let noteTitle = noteStoreState.currentNote?.title || 'Lectio Journal';
 
-                    newContent = insertPinIntoContent(note.content || '');
-
-                    await db.notes.update(activeNoteId, {
-                        content: newContent,
-                        updatedAt: Date.now()
-                    });
-                }
-
-                // Trigger update in UI if active in editor
-                const uiStore = (window as any).useUIStore || null;
-                const editor = uiStore ? (uiStore.getState?.().activeEditor || uiStore.getState?.().editor) : null;
-                if (editor && editor.getHTML) {
-                    const latestNote = useNoteStore.getState().currentNote;
-                    if (latestNote && latestNote.id === activeNoteId) {
-                        editor.commands.setContent(latestNote.content);
-                    } else if (newContent) {
-                        editor.commands.setContent(newContent);
+                if (baseHtml === null) {
+                    if (isLocalMode) {
+                        baseHtml = noteStoreState.currentNote?.content || '';
+                    } else {
+                        const dbNote = await db.notes.get(activeNoteId);
+                        if (!dbNote) return;
+                        baseHtml = dbNote.content || '';
+                        noteTitle = dbNote.title;
                     }
                 }
+
+                const newContent = insertPinIntoContent(baseHtml);
+
+                // Update live editor immediately without losing prior unsaved text
+                if (activeMatchesNote && editor && !editor.isDestroyed) {
+                    editor.commands.setContent(newContent, { emitUpdate: false });
+                }
+
+                // Persist safely through noteStore (handles both Local Mode and Browser DB)
+                await noteStoreState.saveCurrentNote(noteTitle, newContent, activeNoteId);
             },
 
             completeDailySession: async () => {
@@ -722,6 +809,7 @@ export const useReadingPlanStore = create<ReadingPlanState>()(
                 set({
                     activePlanId: null,
                     activeNoteId: null,
+                    activeDayIndexOverride: null,
                     isLectioModeActive: false
                 });
 
@@ -769,11 +857,52 @@ export const useReadingPlanStore = create<ReadingPlanState>()(
                 await get().loadPlans();
             },
 
-            deletePlan: async (planId) => {
+            getPlanJournalStats: async (planId: string) => {
                 const plan = await db.readingPlans.get(planId);
-                if (plan) {
+                const history = await db.readingPlanHistory.where('planId').equals(planId).toArray();
+                const completedDays = history.filter(h => h.completedAt > 0).length;
+                if (!plan) return { noteCount: 0, completedDays, folderName: null };
+
+                const { useNoteStore } = await import('@/stores/noteStore');
+                const noteStoreState = useNoteStore.getState();
+
+                if (noteStoreState.isLocalMode) {
+                    const parentFolder = noteStoreState.localFiles.find(f => f.name === 'Lectio Study Journals' && f.kind === 'directory');
+                    const sanitizedPlanName = sanitizePathName(plan.name);
+                    const subFolder = parentFolder
+                        ? noteStoreState.localFiles.find(f => f.name === sanitizedPlanName && f.parentId === parentFolder.id && f.kind === 'directory')
+                        : undefined;
+                    if (subFolder) {
+                        const blast = noteStoreState.getFolderBlastRadius(subFolder.id);
+                        return { noteCount: blast.noteCount, completedDays, folderName: `Lectio Study Journals/${sanitizedPlanName}` };
+                    }
+                    return { noteCount: 0, completedDays, folderName: null };
+                }
+
+                const historyNoteIds = new Set(history.map(h => h.noteId).filter((id): id is string => Boolean(id)));
+                const allDbNotes = await db.notes.toArray();
+                const planTag = plan.name.toLowerCase().replace(/[^a-z0-9]/g, '-');
+                const matchingNotes = allDbNotes.filter(n =>
+                    historyNoteIds.has(n.id) ||
+                    n.id.startsWith(`note-lectio-${planId}-`) ||
+                    (n.folderId === plan.folderId && Array.isArray(n.tags) && n.tags.includes('lectio') && n.tags.includes(planTag))
+                );
+                return {
+                    noteCount: matchingNotes.length,
+                    completedDays,
+                    folderName: 'Lectio Study Journals',
+                };
+            },
+
+            deletePlan: async (planId, options = {}) => {
+                const moveNotesToTrash = options.moveNotesToTrash === true;
+                const plan = await db.readingPlans.get(planId);
+                const history = await db.readingPlanHistory.where('planId').equals(planId).toArray();
+
+                if (plan && moveNotesToTrash) {
                     const { useNoteStore } = await import('@/stores/noteStore');
                     const noteStoreState = useNoteStore.getState();
+
                     if (noteStoreState.isLocalMode) {
                         try {
                             const localFiles = noteStoreState.localFiles;
@@ -782,20 +911,48 @@ export const useReadingPlanStore = create<ReadingPlanState>()(
                                 const sanitizedPlanName = sanitizePathName(plan.name);
                                 const subFolder = localFiles.find(f => f.name === sanitizedPlanName && f.parentId === parentFolder.id && f.kind === 'directory');
                                 if (subFolder) {
-                                    await noteStoreState.deleteFolder(subFolder.id);
-                                    console.log(`[Delete Plan] Deleted physical plan subfolder: ${sanitizedPlanName}`);
+                                    // Safe 30-day Trash instead of permanent hard delete
+                                    await noteStoreState.moveFolderToTrash(subFolder.id);
                                 }
                             }
                         } catch (err) {
-                            console.error('[readingPlanStore] Failed to delete local physical folder:', err);
+                            console.error('[readingPlanStore] Failed to move local plan journal folder to Trash:', err);
+                        }
+                    } else {
+                        // Browser DB: move ONLY the specific journal notes linked to this plan to 30-day Trash
+                        const historyNoteIds = new Set(history.map(h => h.noteId).filter((id): id is string => Boolean(id)));
+                        const allDbNotes = await db.notes.toArray();
+                        const planTag = plan.name.toLowerCase().replace(/[^a-z0-9]/g, '-');
+                        const targetNoteIds = allDbNotes
+                            .filter(n =>
+                                historyNoteIds.has(n.id) ||
+                                n.id.startsWith(`note-lectio-${planId}-`) ||
+                                (n.folderId === plan.folderId && Array.isArray(n.tags) && n.tags.includes('lectio') && n.tags.includes(planTag))
+                            )
+                            .map(n => n.id);
+
+                        for (const nid of targetNoteIds) {
+                            await useNoteStore.getState().moveNoteToTrash(nid);
                         }
                     }
                 }
 
                 await db.readingPlans.delete(planId);
-                // Also clean up plan history
-                const historyKeys = await db.readingPlanHistory.where('planId').equals(planId).primaryKeys();
-                await db.readingPlanHistory.bulkDelete(historyKeys);
+                const historyKeys = history.map(h => h.id);
+                if (historyKeys.length > 0) {
+                    await db.readingPlanHistory.bulkDelete(historyKeys);
+                }
+
+                // Exit Lectio if we just deleted the active plan
+                if (get().activePlanId === planId) {
+                    set({
+                        activePlanId: null,
+                        activeNoteId: null,
+                        activeDayIndexOverride: null,
+                        isLectioModeActive: false,
+                    });
+                }
+
                 await get().loadPlans();
             },
 
@@ -803,6 +960,7 @@ export const useReadingPlanStore = create<ReadingPlanState>()(
                 set({
                     activePlanId: null,
                     activeNoteId: null,
+                    activeDayIndexOverride: null,
                     isLectioModeActive: false
                 });
             }

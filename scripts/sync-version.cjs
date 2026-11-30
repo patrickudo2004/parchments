@@ -57,4 +57,15 @@ if (fs.existsSync(buildGradlePath)) {
     console.log(`  ✓ Updated android/app/build.gradle -> ${version}`);
 }
 
+// 6. README.md
+const readmePath = path.join(rootDir, 'README.md');
+if (fs.existsSync(readmePath)) {
+    let content = fs.readFileSync(readmePath, 'utf8');
+    content = content
+        .replace(/## 📥 Download & Install \(`v[^`]+`\)/, `## 📥 Download & Install (\`v${version}\`)`)
+        .replace(/\*\*Parchments v\d+\.\d+\.\d+\*\*/, `**Parchments v${version}**`);
+    fs.writeFileSync(readmePath, content, 'utf8');
+    console.log(`  ✓ Updated README.md -> v${version}`);
+}
+
 console.log(`[sync-version] All version references synchronized successfully.`);

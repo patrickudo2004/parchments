@@ -16,9 +16,33 @@ interface ReleaseItem {
 
 const RELEASES: ReleaseItem[] = [
     {
+        version: "v0.2.22",
+        date: "November 30, 2026",
+        isLatest: true,
+        description: "Lectio Mode Deep-Study Overhaul, Unified Multi-Verse Selection & Pinning across all modes, IDE/Obsidian-style Document Tabs synced with Pulpit Mode's Sunday Deck, Safe Lectio Plan Deletion (preserving written journal notes by default), Morning Calendar & WhatsApp Schedule exports, and 1-Click Berean Standard Bible (BSB) discoverability.",
+        features: [
+            "IDE / Obsidian-Style Document Tabs & Pulpit Sunday Deck Sync: Keep multiple notes open side-by-side in a sleek 36px workspace tab bar (drag-to-reorder, pin tabs, middle-click close, context menu, per-tab scroll restoration, Alt+W / Alt+[ / Alt+] shortcuts, plus a touch-friendly bottom sheet on mobile) that automatically populates Pulpit Mode's #1–#4 Sunday Deck.",
+            "Lectio Mode Deep-Study Overhaul: Added Mini Bible (Alt+B) directly above Lectio Mode for instant scripture lookup without leaving your reading plan, Hebrew/Greek Interlinear word chips with inline Strong's definitions, live decrypted TSK cross-reference verse previews, and customizable Bible text sizing (A-/A+).",
+            "Unified Multi-Verse Selection & Pinning (Desktop + Touch): Select contiguous ranges with Shift+Click, cherry-pick non-contiguous verses with Ctrl/Cmd+Click (formatted cleanly like John 3:3, 5, 16–17), or tap '+ Select More' and '+1v' on touch screens across Bible Reader (Study & Paragraph Flow), Mini Bible, and Lectio Mode.",
+            "Safe Lectio Plan Deletion Modal: Deleting a reading plan now keeps all written Lectio journal notes safe in your workspace by default, with an explicit opt-in option to move linked journals into 30-day Trash recovery instead of hard deletion.",
+            "Church & WhatsApp Schedule Export + Morning Calendar Reminders: Export .ics reading plans with customizable morning reminder times (default 7:00 AM local) and copy formatted day-by-day church/WhatsApp reading schedules in one click.",
+            "Featured Berean Standard Bible (BSB) 1-Click Offline Card: Highlighted modern, clear English BSB translation directly in Settings and added quick translation discovery links inside the Bible Reader."
+        ],
+        improvements: [
+            "Upgraded Smart Paste Lectio parser using the canonical scripture engine to support multiple comma/semicolon passages per day, singular 'Psalm' normalization, and multi-word books like 'Song of Solomon'.",
+            "Mounted Lectio Calendar/History, Share, Delete, and Confirmation modals above active study sessions (z-index 170–190) and wired jump-to-any-day navigation directly from Plan History.",
+            "Made Research Pin card actions and Lectio mobile tools fully touch-friendly (≥36–44px targets, 0px horizontal overflow at 360px)."
+        ],
+        fixes: [
+            "Fixed curated, topical, and Smart Paste Lectio plans displaying an empty scripture pane in both Zen Scroll and Page-by-Page views.",
+            "Fixed Lectio verse pinning overwriting unsaved typing in the active journal editor by reading live editor state before inserting.",
+            "Fixed .ics calendar export repeating the final chapter indefinitely on bounded tracks, fixed missing book/chapter/verse metadata on single-verse Parallel pins, and fixed literal markdown/outdated fallback URLs in Lectio dialogs."
+        ]
+    },
+    {
         version: "v0.2.21",
         date: "November 26, 2026",
-        isLatest: true,
+        isLatest: false,
         description: "Editorial studio refinement release: Scriptures Cited outline index, Obsidian-calibrated editor typography & upgraded toolbar (H3, Checklists, Indent/Outdent, Colors), smooth Tab/Shift-Tab nested outlining, desktop & touch drag-and-drop file management, 1-tap Pulpit Mode touch fix, clutter-free Bible Reader with customizable text sizing, 1,500+ online free Bible translations via HelloAO plus repaired USFM/.zip/GitHub JSON import, and Option A Delete Protection with a 30-day Trash safety net.",
         features: [
             "Scriptures Cited Outline Section: Two stacked collapsible Outline panels (Headings + Scriptures Cited) automatically index every scripture reference in your note with occurrence badges, click-to-jump cycling, direct Open-in-Bible actions, and 1-click Copy Scripture List.",

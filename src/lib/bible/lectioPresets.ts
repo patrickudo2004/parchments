@@ -1,4 +1,5 @@
-import type { ReadingPlanTrack, CuratedPlanDay, PlanType } from '@/types/database';
+import type { ReadingPlanTrack, CuratedPlanDay, PassageRef, PlanType } from '@/types/database';
+import { scanScriptureReferences, parseScriptureReference } from '@/lib/scriptureParser';
 
 export interface LectioPreset {
     id: string;
@@ -196,43 +197,88 @@ export const LECTIO_PRESETS: LectioPreset[] = [
 
 /**
  * Parses user-pasted text lines into a CuratedPlanDay array.
- * Supported format example:
- * Day 1: John 3:1-16 | The New Birth
- * Day 2: Romans 8:1-17 | Life in the Spirit
+ * Supports:
+ * - Multi-word & numbered books ("Song of Solomon 8:6", "1 Corinthians 13:1-13")
+ * - Singular/abbreviated books ("Psalm 23:1-6" -> "Psalms", "Jn 3:16" -> "John")
+ * - Multiple passages per day separated by commas or semicolons ("Psalm 23:1-6; John 10:1-18")
+ * - Optional "Day X:" prefix and "| Topic Title" suffix
  */
 export const parsePastedCuratedText = (rawText: string): CuratedPlanDay[] => {
-    const lines = rawText.split('\n').map(l => l.trim()).filter(Boolean);
+    const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     const schedule: CuratedPlanDay[] = [];
 
-    lines.forEach((line, idx) => {
-        // Strip optional "Day X:" prefix
-        let clean = line.replace(/^Day\s*\d+\s*[:\-\.]?\s*/i, '').trim();
+    lines.forEach((line) => {
+        // Strip optional "Day X:" / "1." / bullet prefix
+        let clean = line.replace(/^(?:[-•*]\s*)?(?:Day\s*\d+\s*[:\-\.\)]?\s*)/i, '').trim();
         let topic = '';
 
         if (clean.includes('|')) {
-            const parts = clean.split('|');
-            clean = parts[0].trim();
-            topic = parts[1].trim();
+            const pipeIdx = clean.indexOf('|');
+            topic = clean.slice(pipeIdx + 1).trim();
+            clean = clean.slice(0, pipeIdx).trim();
         }
 
-        // Match book, chapter, and optional verse range: e.g. "John 3:1-16" or "Genesis 1"
-        const match = clean.match(/^([1-3]?\s?[A-Za-z]+)\s+(\d+)(?::(\d+)(?:-(\d+))?)?/);
-        if (match) {
-            const book = match[1].trim();
-            const chapter = Number(match[2]);
-            const verseStart = match[3] ? Number(match[3]) : null;
-            const verseEnd = match[4] ? Number(match[4]) : null;
+        const passages: PassageRef[] = [];
+
+        // Split by semicolons first, or commas that introduce another passage
+        const segments = clean.split(/\s*;\s*/).filter(Boolean);
+        for (const seg of segments) {
+            // Try scanning explicit chapter:verse refs first
+            const scanned = scanScriptureReferences(seg);
+            if (scanned.length > 0 && !seg.includes(',')) {
+                for (const ex of scanned) {
+                    passages.push({
+                        book: ex.ref.book,
+                        chapter: ex.ref.chapter,
+                        verseStart: ex.ref.verse ?? null,
+                        verseEnd: ex.ref.verseEnd ?? (ex.ref.verse ? ex.ref.verse : null),
+                    });
+                }
+                continue;
+            }
+
+            // Handle comma-separated passages (including mixed chapter-only + verse-range like "Genesis 1, John 1:1-14")
+            const parts = seg.split(/\s*,\s*/).filter(Boolean);
+            for (const part of parts) {
+                const subScanned = scanScriptureReferences(part);
+                if (subScanned.length > 0) {
+                    for (const ex of subScanned) {
+                        passages.push({
+                            book: ex.ref.book,
+                            chapter: ex.ref.chapter,
+                            verseStart: ex.ref.verse ?? null,
+                            verseEnd: ex.ref.verseEnd ?? (ex.ref.verse ? ex.ref.verse : null),
+                        });
+                    }
+                } else {
+                    const parsed = parseScriptureReference(part);
+                    if (parsed) {
+                        const hasColon = part.includes(':');
+                        passages.push({
+                            book: parsed.book,
+                            chapter: parsed.chapter,
+                            verseStart: hasColon ? (parsed.verse ?? null) : null,
+                            verseEnd: hasColon ? (parsed.verseEnd ?? (parsed.verse ? parsed.verse : null)) : null,
+                        });
+                    }
+                }
+            }
+        }
+
+        if (passages.length > 0) {
+            const dayNum = schedule.length + 1;
+            const summary = passages
+                .map((p) => {
+                    if (!p.verseStart) return `${p.book} ${p.chapter}`;
+                    return `${p.book} ${p.chapter}:${p.verseStart}${p.verseEnd && p.verseEnd !== p.verseStart ? `–${p.verseEnd}` : ''}`;
+                })
+                .join('; ');
 
             schedule.push({
-                day: idx + 1,
-                title: topic || `Day ${idx + 1}: ${book} ${chapter}${verseStart ? `:${verseStart}` : ''}`,
+                day: dayNum,
+                title: topic || `Day ${dayNum}: ${summary}`,
                 topic: topic || undefined,
-                passages: [{
-                    book,
-                    chapter,
-                    verseStart,
-                    verseEnd
-                }]
+                passages,
             });
         }
     });

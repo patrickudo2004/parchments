@@ -13,7 +13,8 @@ import {
     Play,
     Check,
     AlertCircle,
-    BookOpen
+    BookOpen,
+    Share2
 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/lib/db';
@@ -31,6 +32,7 @@ interface PlanHistoryModalProps {
     isOpen: boolean;
     onClose: () => void;
     plan: ReadingPlan | null;
+    onShare?: () => void;
 }
 
 const MONTH_NAMES = [
@@ -44,9 +46,10 @@ export const PlanHistoryModal: React.FC<PlanHistoryModalProps> = ({
     isOpen,
     onClose,
     plan,
+    onShare,
 }) => {
     const { setCurrentNote, isLocalMode, localFiles, openLocalFile } = useNoteStore();
-    const { startDailySession } = useReadingPlanStore();
+    const { startSessionForDay } = useReadingPlanStore();
     const { showToast } = useUIStore();
 
     const [activeTab, setActiveTab] = useState<'calendar' | 'timeline'>('calendar');
@@ -171,8 +174,9 @@ export const PlanHistoryModal: React.FC<PlanHistoryModalProps> = ({
 
     return (
         <AnimatePresence>
-            <div className="fixed inset-0 z-[140] flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/60 backdrop-blur-md">
+            <div className="fixed inset-0 z-[170] flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/60 backdrop-blur-md">
                 <motion.div
+                    data-testid="plan-history-modal"
                     initial={{ opacity: 0, scale: 0.96, y: 15 }}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.96, y: 15 }}
@@ -201,13 +205,29 @@ export const PlanHistoryModal: React.FC<PlanHistoryModalProps> = ({
                                 </div>
                             </div>
 
-                            <button
-                                onClick={onClose}
-                                className="p-2 rounded-2xl hover:bg-light-background dark:hover:bg-dark-background transition-colors text-light-text-secondary dark:text-dark-text-secondary active:scale-95 shrink-0"
-                                title="Close (Esc)"
-                            >
-                                <X size={20} />
-                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                                {onShare && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            onClose();
+                                            onShare();
+                                        }}
+                                        className="px-3 py-2 min-h-[38px] rounded-xl bg-primary/10 text-primary hover:bg-primary hover:text-white transition-colors text-xs font-bold flex items-center gap-1.5"
+                                        title="Export Calendar (.ics) or Share Schedule"
+                                    >
+                                        <Share2 size={14} />
+                                        <span className="hidden sm:inline">Share / .ics</span>
+                                    </button>
+                                )}
+                                <button
+                                    onClick={onClose}
+                                    className="p-2 min-w-[38px] min-h-[38px] flex items-center justify-center rounded-2xl hover:bg-light-background dark:hover:bg-dark-background transition-colors text-light-text-secondary dark:text-dark-text-secondary active:scale-95 shrink-0"
+                                    title="Close (Esc)"
+                                >
+                                    <X size={20} />
+                                </button>
+                            </div>
                         </div>
 
                         {/* Metrics Bar & View Switcher */}
@@ -466,14 +486,16 @@ export const PlanHistoryModal: React.FC<PlanHistoryModalProps> = ({
                                                     </div>
                                                 ) : (
                                                     <button
+                                                        type="button"
+                                                        data-testid="plan-history-read-session-btn"
                                                         onClick={() => {
                                                             onClose();
-                                                            startDailySession(plan.id);
+                                                            void startSessionForDay(plan.id, Math.max(0, selectedDay.dayNumber - 1));
                                                         }}
-                                                        className="w-full py-3 px-4 bg-primary text-white text-xs font-black uppercase tracking-wider rounded-2xl hover:bg-primary-hover shadow-lg shadow-primary/20 transition-all flex items-center justify-center gap-2 active:scale-98 cursor-pointer"
+                                                        className="w-full py-3 px-4 min-h-[44px] bg-primary text-white text-xs font-black uppercase tracking-wider rounded-2xl hover:bg-primary-hover shadow-lg shadow-primary/20 transition-all flex items-center justify-center gap-2 active:scale-98 cursor-pointer"
                                                     >
                                                         <Play size={14} fill="white" />
-                                                        <span>Read this Session</span>
+                                                        <span>Read Day {selectedDay.dayNumber}</span>
                                                     </button>
                                                 )}
                                             </div>
@@ -565,11 +587,13 @@ export const PlanHistoryModal: React.FC<PlanHistoryModalProps> = ({
                                                     </button>
                                                 ) : !day.isCompleted ? (
                                                     <button
+                                                        type="button"
+                                                        data-testid={`plan-timeline-read-day-${day.dayNumber}`}
                                                         onClick={() => {
                                                             onClose();
-                                                            startDailySession(plan.id);
+                                                            void startSessionForDay(plan.id, Math.max(0, day.dayNumber - 1));
                                                         }}
-                                                        className="px-3.5 py-1.5 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary-hover transition-colors flex items-center gap-1.5"
+                                                        className="px-3.5 py-1.5 min-h-[36px] rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary-hover transition-colors flex items-center gap-1.5"
                                                     >
                                                         <Play size={11} fill="white" />
                                                         <span>Read</span>

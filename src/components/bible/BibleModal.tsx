@@ -26,7 +26,7 @@ export const BibleModal: React.FC = () => {
     if (!isBibleModalOpen) return null;
 
     return (
-        <div ref={constraintsRef} className={`fixed inset-0 z-[150] pointer-events-none flex justify-center ${isMobile ? 'items-end' : 'items-center'}`}>
+        <div ref={constraintsRef} className={`fixed inset-0 z-[175] pointer-events-none flex justify-center ${isMobile ? 'items-end' : 'items-center'}`}>
             {!isDesktop && (
                 <div
                     className="fixed inset-0 bg-black/50 backdrop-blur-xs pointer-events-auto"
@@ -34,6 +34,7 @@ export const BibleModal: React.FC = () => {
                 />
             )}
             <motion.div
+                data-testid="mini-bible-modal"
                 drag={isDesktop}
                 dragListener={false}
                 dragControls={dragControls}
@@ -42,7 +43,7 @@ export const BibleModal: React.FC = () => {
                 initial={{ opacity: 0, scale: isMobile ? 1 : 0.95, y: isMobile ? 100 : 0 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: isMobile ? 1 : 0.95, y: isMobile ? 100 : 0 }}
-                className={`pointer-events-auto bg-light-surface dark:bg-dark-surface shadow-2xl flex flex-col border border-light-border dark:border-dark-border overflow-hidden relative z-[150] ${
+                className={`pointer-events-auto bg-light-surface dark:bg-dark-surface shadow-2xl flex flex-col border border-light-border dark:border-dark-border overflow-hidden relative z-[175] ${
                     isMobile 
                         ? 'w-full h-[90vh] max-h-[90vh] rounded-t-3xl border-b-0' 
                         : isDesktop

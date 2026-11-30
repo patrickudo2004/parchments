@@ -2,18 +2,30 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useReadingPlanStore, getDailySegments } from '@/stores/readingPlanStore';
 import { useNoteStore } from '@/stores/noteStore';
 import { useUIStore } from '@/stores/uiStore';
+import { useBibleStore } from '@/stores/bibleStore';
+import { useResearchStore } from '@/stores/researchStore';
 import { db } from '@/lib/db';
 import { useSyncStore } from '@/stores/syncStore';
 import { useLiveQuery } from 'dexie-react-hooks';
-import type { BibleVerse, BibleVersion, ReadingPlanTrack } from '@/types/database';
+import type { BibleVerse, BibleVersion, ReadingPlanTrack, ReadingPlan } from '@/types/database';
 import { BIBLE_BOOKS } from '@/lib/bible/BibleData';
 import { RichTextEditor } from '@/components/editor/RichTextEditor';
-import { downloadPlanIcs } from '@/lib/bible/icsExportService';
+import { downloadPlanIcs, formatPlanScheduleText } from '@/lib/bible/icsExportService';
 import { LectioStudyPopover } from '@/components/bible/LectioStudyPopover';
 import { LECTIO_PRESETS, parsePastedCuratedText, type LectioPreset } from '@/lib/bible/lectioPresets';
 import { QRCodeSVG } from 'qrcode.react';
 import { exportPlanToJsonFile, importPlanFromJson, calculatePlanMetrics } from '@/lib/bible/planHistoryService';
 import { PlanHistoryModal } from '@/components/bible/PlanHistoryModal';
+import { DeleteLectioPlanModal } from '@/components/bible/DeleteLectioPlanModal';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
+import { InterlinearWord } from '@/components/bible/InterlinearWord';
+import { fetchChapterVerses, fetchChapterInterlinearMap } from '@/lib/bible/bibleProvider';
+import {
+    buildVerseSegmentsFromNumbers,
+    formatVerseSelectionRef,
+    joinSelectedVersesHtml,
+    joinSelectedVersesPlain,
+} from '@/lib/bible/verseSelection';
 import {
     BookOpen,
     Calendar,
@@ -50,7 +62,11 @@ import {
     Flame,
     Download,
     Upload,
-    QrCode
+    QrCode,
+    Languages,
+    SlidersHorizontal,
+    BookmarkPlus,
+    MessageSquare
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -59,6 +75,7 @@ export const LectioMode: React.FC = () => {
         activePlans,
         activePlanId,
         activeNoteId,
+        activeDayIndexOverride,
         isLectioModeActive,
         readerStyle,
         loadPlans,
@@ -70,13 +87,23 @@ export const LectioMode: React.FC = () => {
         toggleChapterCompletion,
         updateReadingDuration,
         recalculatePlanGrace,
-        deletePlan,
         exitLectioMode,
         setReaderStyle
     } = useReadingPlanStore();
 
     const { setCurrentNote, hasStudyspace, openLocalFolder, isLocalMode, localFiles, openLocalFile } = useNoteStore();
-    const { isMobile, showToast, theme, setTheme } = useUIStore();
+    const {
+        isMobile,
+        showToast,
+        theme,
+        setTheme,
+        bibleFontSize,
+        setBibleFontSize,
+        isBibleModalOpen,
+        toggleBibleModal,
+    } = useUIStore();
+    const { mainVersion } = useBibleStore();
+    const { pinItem } = useResearchStore();
 
     const handleToggleTheme = () => {
         const nextTheme = theme === 'dark' ? 'light' : 'dark';
@@ -114,14 +141,19 @@ export const LectioMode: React.FC = () => {
         { name: 'New Testament', startBook: 'Matthew', endBook: 'Revelation', chaptersPerDay: 1 }
     ]);
 
-    // Header popovers
+    // Header popovers & Modals
     const [showSettingsPopover, setShowSettingsPopover] = useState(false);
+    const [showMobileToolsTray, setShowMobileToolsTray] = useState(false);
 
-    const [sharingPlan, setSharingPlan] = useState<any | null>(null);
+    const [sharingPlan, setSharingPlan] = useState<ReadingPlan | null>(null);
     const [isSharingModalOpen, setIsSharingModalOpen] = useState(false);
 
-    const [historyModalPlan, setHistoryModalPlan] = useState<any | null>(null);
+    const [historyModalPlan, setHistoryModalPlan] = useState<ReadingPlan | null>(null);
     const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
+
+    const [deletingPlan, setDeletingPlan] = useState<ReadingPlan | null>(null);
+    const [isCompleteConfirmOpen, setIsCompleteConfirmOpen] = useState(false);
+    const [graceConfirmPlan, setGraceConfirmPlan] = useState<ReadingPlan | null>(null);
 
     const allHistory = useLiveQuery(async () => {
         return await db.readingPlanHistory.toArray();
@@ -129,10 +161,16 @@ export const LectioMode: React.FC = () => {
 
     // Active study session states
     const [selectedTrackIndex, setSelectedTrackIndex] = useState(0);
-    const [versionId, setVersionId] = useState('kjv');
+    const [versionId, setVersionId] = useState(() => useBibleStore.getState().mainVersion || 'kjv');
     const [verses, setVerses] = useState<BibleVerse[]>([]);
     const [isLoadingVerses, setIsLoadingVerses] = useState(false);
-    const [selectedVerse, setSelectedVerse] = useState<{ text: string; ref: string } | null>(null);
+    const [lectioInterlinearEnabled, setLectioInterlinearEnabled] = useState(false);
+    const [interlinearMap, setInterlinearMap] = useState<Record<string, NonNullable<BibleVerse['interlinear']>>>({});
+
+    // Unified Multi-Verse Selection inside Lectio Mode (Click / Shift+Click / Ctrl+Click / Touch Multi-Select)
+    const [selectedLectioVerses, setSelectedLectioVerses] = useState<BibleVerse[]>([]);
+    const [lectioAnchorId, setLectioAnchorId] = useState<string | null>(null);
+    const [isLectioMultiSelect, setIsLectioMultiSelect] = useState(false);
     const [pipScripture, setPipScripture] = useState<{ book: string; chapter: number; verse: number; verseEnd?: number | null } | null>(null);
 
     // Mobile Swipe Navigation State
@@ -170,17 +208,53 @@ export const LectioMode: React.FC = () => {
     }, [todayHistoryId]);
     const completedItems = todayHistory?.completedItems || [];
 
-    // Curated plan determination
-    const isCuratedPlan = activePlan?.type === 'curated' || activePlan?.type === 'topical' || activePlan?.type === 'word_study' || activePlan?.type === 'chronological';
+    // Curated plan determination (checks curatedSchedule array directly too so imported/custom curated plans always render)
+    const isCuratedPlan = Boolean(
+        (activePlan?.curatedSchedule && activePlan.curatedSchedule.length > 0) ||
+        activePlan?.type === 'curated' ||
+        activePlan?.type === 'topical' ||
+        activePlan?.type === 'word_study' ||
+        activePlan?.type === 'chronological'
+    );
     const completedHistoryCount = useLiveQuery(async () => {
         if (!activePlanId) return 0;
         return await db.readingPlanHistory.where('planId').equals(activePlanId).filter(h => h.completedAt > 0).count();
     }, [activePlanId]) || 0;
 
+    const activeCuratedDayIndex = useMemo(() => {
+        if (!activePlan?.curatedSchedule || activePlan.curatedSchedule.length === 0) return 0;
+        const target = activeDayIndexOverride !== null ? activeDayIndexOverride : completedHistoryCount;
+        return Math.max(0, Math.min(target, activePlan.curatedSchedule.length - 1));
+    }, [activePlan?.curatedSchedule, activeDayIndexOverride, completedHistoryCount]);
+
     const activeCuratedDay = useMemo(() => {
         if (!activePlan?.curatedSchedule || activePlan.curatedSchedule.length === 0) return null;
-        return activePlan.curatedSchedule[completedHistoryCount] || activePlan.curatedSchedule[0];
-    }, [activePlan?.curatedSchedule, completedHistoryCount]);
+        return activePlan.curatedSchedule[activeCuratedDayIndex] || activePlan.curatedSchedule[0];
+    }, [activePlan?.curatedSchedule, activeCuratedDayIndex]);
+
+    // Sync default translation from mainVersion when opening Lectio
+    useEffect(() => {
+        if (isLectioModeActive && mainVersion) {
+            setVersionId(mainVersion);
+        }
+    }, [isLectioModeActive, mainVersion]);
+
+    // Keyboard shortcuts inside active Lectio session: Alt+B toggles Mini Bible, Esc clears verse selection
+    useEffect(() => {
+        if (!isLectioModeActive || !activePlanId) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'b') {
+                e.preventDefault();
+                toggleBibleModal();
+            } else if (e.key === 'Escape' && selectedLectioVerses.length > 0) {
+                setSelectedLectioVerses([]);
+                setLectioAnchorId(null);
+                setIsLectioMultiSelect(false);
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [isLectioModeActive, activePlanId, toggleBibleModal, selectedLectioVerses.length]);
 
     const isPlanShared = useMemo(() => {
         return !!activePlanId && !!localStorage.getItem(`plan-salt-${activePlanId}`);
@@ -230,103 +304,269 @@ export const LectioMode: React.FC = () => {
         activeTrack?.endBook
     ]);
 
-    // Flatten daily track segments into individual sequential pages for single-page reading
-    const pages = useMemo(() => {
-        const list: { book: string; chapter: number }[] = [];
+    // Unified reading sections for BOTH curated/topical/Smart Paste plans AND sequential tracks
+    const readingSections = useMemo(() => {
+        if (isCuratedPlan && activeCuratedDay) {
+            return activeCuratedDay.passages.map((p, idx) => {
+                const range = p.verseStart
+                    ? `:${p.verseStart}${p.verseEnd && p.verseEnd !== p.verseStart ? `–${p.verseEnd}` : ''}`
+                    : '';
+                return {
+                    key: `curated-${idx}-${p.book}-${p.chapter}-${p.verseStart ?? 'all'}-${p.verseEnd ?? 'all'}`,
+                    title: `${p.book} ${p.chapter}${range}`,
+                    book: p.book,
+                    chapter: p.chapter,
+                    verseStart: p.verseStart ?? null,
+                    verseEnd: p.verseEnd ?? null,
+                };
+            });
+        }
+        const list: Array<{
+            key: string;
+            title: string;
+            book: string;
+            chapter: number;
+            verseStart: number | null;
+            verseEnd: number | null;
+        }> = [];
         dailySegments.forEach(segment => {
             segment.chapters.forEach(ch => {
-                list.push({ book: segment.book, chapter: ch });
+                list.push({
+                    key: `track-${segment.book}-${ch}`,
+                    title: `${segment.book} Chapter ${ch}`,
+                    book: segment.book,
+                    chapter: ch,
+                    verseStart: null,
+                    verseEnd: null,
+                });
             });
         });
         return list;
-    }, [dailySegments]);
+    }, [isCuratedPlan, activeCuratedDay, dailySegments]);
+
+    const pages = readingSections;
 
     const [activePageIndex, setActivePageIndex] = useState(0);
 
-    // Reset local page cursor when swapping reading tracks
+    // Reset local page cursor and selection when swapping tracks or day
     useEffect(() => {
         setActivePageIndex(0);
-        setSelectedVerse(null);
-    }, [selectedTrackIndex]);
+        setSelectedLectioVerses([]);
+        setLectioAnchorId(null);
+        setIsLectioMultiSelect(false);
+    }, [selectedTrackIndex, activeCuratedDayIndex, activePlanId]);
 
-    // 5. Fetch scriptures based on Reading Flow (Seamless Scroll vs Paginated Page-by-Page)
+    // 5. Fetch scriptures based on Reading Flow (Seamless Scroll vs Paginated Page-by-Page) with KJV fallback
     useEffect(() => {
         if (!isLectioModeActive || !activePlanId || !activePlan) {
             setVerses([]);
             return;
         }
 
+        let cancelled = false;
         const fetchScriptures = async () => {
             setIsLoadingVerses(true);
             try {
+                const targetSections = readerStyle === 'page'
+                    ? (readingSections[activePageIndex] ? [readingSections[activePageIndex]] : [])
+                    : readingSections;
+
                 const allVerses: BibleVerse[] = [];
-                
-                if (isCuratedPlan && activeCuratedDay) {
-                    // Fetch curated day's explicit passages (with verseStart & verseEnd support!)
-                    for (const p of activeCuratedDay.passages) {
-                        const chapterVerses = await db.bibleVerses
-                            .where('[versionId+book+chapter]')
-                            .equals([versionId, p.book, p.chapter])
-                            .sortBy('verse');
-                        const filtered = p.verseStart != null
-                            ? chapterVerses.filter(v => v.verse >= p.verseStart! && (p.verseEnd == null || v.verse <= p.verseEnd!))
-                            : chapterVerses;
-                        allVerses.push(...filtered);
-                    }
-                } else if (activeTrack && dailySegments.length > 0) {
-                    if (readerStyle === 'page') {
-                        const currentPage = pages[activePageIndex];
-                        if (currentPage) {
-                            const chapterVerses = await db.bibleVerses
-                                .where('[versionId+book+chapter]')
-                                .equals([versionId, currentPage.book, currentPage.chapter])
-                                .sortBy('verse');
-                            allVerses.push(...chapterVerses);
-                        }
-                    } else {
-                        // Classic Stacked Scroll Sequential View
-                        for (const segment of dailySegments) {
-                            for (const ch of segment.chapters) {
-                                const chapterVerses = await db.bibleVerses
-                                    .where('[versionId+book+chapter]')
-                                    .equals([versionId, segment.book, ch])
-                                    .sortBy('verse');
-                                allVerses.push(...chapterVerses);
-                            }
-                        }
-                    }
+                for (const section of targetSections) {
+                    const { verses: chapterVerses } = await fetchChapterVerses(
+                        versionId,
+                        section.book,
+                        section.chapter,
+                        { fallbackToKjv: true }
+                    );
+                    const filtered = section.verseStart != null
+                        ? chapterVerses.filter(v =>
+                            v.verse >= section.verseStart! &&
+                            (section.verseEnd == null || v.verse <= section.verseEnd!)
+                        )
+                        : chapterVerses;
+                    allVerses.push(...filtered);
                 }
 
-                const { decryptVerses } = await import('@/lib/bible/bibleCryptoService');
-                const decryptedAll = await decryptVerses(allVerses);
-                setVerses(decryptedAll);
+                if (!cancelled) {
+                    setVerses(allVerses);
+                }
             } catch (err) {
                 console.error('Failed to load Lectio scriptures:', err);
-                showToast('Failed to load daily scriptures.', 'error');
+                if (!cancelled) showToast('Failed to load daily scriptures.', 'error');
             } finally {
-                setIsLoadingVerses(false);
+                if (!cancelled) setIsLoadingVerses(false);
             }
         };
 
         fetchScriptures();
+        return () => {
+            cancelled = true;
+        };
     }, [
         isLectioModeActive,
         activePlanId,
         activePlan,
-        isCuratedPlan,
-        activeCuratedDay,
-        selectedTrackIndex,
+        readingSections,
         versionId,
         readerStyle,
         activePageIndex,
-        activeTrack?.currentBook,
-        activeTrack?.currentChapter,
-        activeTrack?.chaptersPerDay,
-        activeTrack?.startBook,
-        activeTrack?.endBook,
-        pages,
-        dailySegments
     ]);
+
+    // 5b. Load Interlinear Strong's word tokens for visible chapters when Interlinear is enabled
+    // (auto-triggers on-demand ingestion if background initial seed hasn't finished yet)
+    useEffect(() => {
+        if (!lectioInterlinearEnabled || !isLectioModeActive || readingSections.length === 0) {
+            return;
+        }
+        let cancelled = false;
+        const loadInterlinear = async () => {
+            const targetSections = readerStyle === 'page'
+                ? (readingSections[activePageIndex] ? [readingSections[activePageIndex]] : [])
+                : readingSections;
+
+            const collectMaps = async () => {
+                const seenChapters = new Set<string>();
+                const merged: Record<string, NonNullable<BibleVerse['interlinear']>> = {};
+                for (const sec of targetSections) {
+                    const ck = `${sec.book}::${sec.chapter}`;
+                    if (seenChapters.has(ck)) continue;
+                    seenChapters.add(ck);
+                    const map = await fetchChapterInterlinearMap(sec.book, sec.chapter);
+                    map.forEach((tokens, verseNum) => {
+                        merged[`${sec.book}::${sec.chapter}::${verseNum}`] = tokens;
+                    });
+                }
+                return merged;
+            };
+
+            const merged = await collectMaps();
+            if (!cancelled) {
+                setInterlinearMap(merged);
+            }
+        };
+        loadInterlinear();
+        return () => {
+            cancelled = true;
+        };
+    }, [lectioInterlinearEnabled, isLectioModeActive, readingSections, readerStyle, activePageIndex]);
+
+    const clearLectioSelection = () => {
+        setSelectedLectioVerses([]);
+        setLectioAnchorId(null);
+        setIsLectioMultiSelect(false);
+    };
+
+    const handleLectioVerseClick = (v: BibleVerse, e: React.MouseEvent) => {
+        const shiftKey = e.shiftKey;
+        const ctrlOrMetaKey = e.ctrlKey || e.metaKey;
+
+        if (shiftKey && lectioAnchorId) {
+            const anchorIdx = verses.findIndex(item => item.id === lectioAnchorId);
+            const targetIdx = verses.findIndex(item => item.id === v.id);
+            if (anchorIdx !== -1 && targetIdx !== -1) {
+                const start = Math.min(anchorIdx, targetIdx);
+                const end = Math.max(anchorIdx, targetIdx);
+                setSelectedLectioVerses(verses.slice(start, end + 1));
+                return;
+            }
+        }
+
+        if (ctrlOrMetaKey || isLectioMultiSelect) {
+            setSelectedLectioVerses(prev => {
+                const exists = prev.some(item => item.id === v.id);
+                if (exists) {
+                    const next = prev.filter(item => item.id !== v.id);
+                    if (next.length === 0) setLectioAnchorId(null);
+                    return next;
+                }
+                const nextSet = new Set([...prev.map(item => item.id), v.id]);
+                setLectioAnchorId(v.id);
+                return verses.filter(item => nextSet.has(item.id));
+            });
+            return;
+        }
+
+        // Normal click: toggle off if solely selected, otherwise select just this verse
+        if (selectedLectioVerses.length === 1 && selectedLectioVerses[0].id === v.id) {
+            clearLectioSelection();
+        } else {
+            setSelectedLectioVerses([v]);
+            setLectioAnchorId(v.id);
+        }
+    };
+
+    const handleExtendLectioSelection = () => {
+        if (selectedLectioVerses.length === 0 || verses.length === 0) return;
+        const lastSelected = selectedLectioVerses[selectedLectioVerses.length - 1];
+        const lastIdx = verses.findIndex(item => item.id === lastSelected.id);
+        if (lastIdx !== -1 && lastIdx + 1 < verses.length) {
+            const nextVerse = verses[lastIdx + 1];
+            if (!selectedLectioVerses.some(item => item.id === nextVerse.id)) {
+                setSelectedLectioVerses([...selectedLectioVerses, nextVerse]);
+                setLectioAnchorId(nextVerse.id);
+            }
+        }
+    };
+
+    const formattedLectioSelection = useMemo(() => {
+        if (selectedLectioVerses.length === 0) return null;
+        // Group selected verses by book + chapter preserving reading order
+        const groups: Array<{ book: string; chapter: number; verses: BibleVerse[] }> = [];
+        for (const v of selectedLectioVerses) {
+            const last = groups[groups.length - 1];
+            if (last && last.book === v.book && last.chapter === v.chapter) {
+                last.verses.push(v);
+            } else {
+                groups.push({ book: v.book, chapter: v.chapter, verses: [v] });
+            }
+        }
+        const refBase = groups
+            .map(g => formatVerseSelectionRef(g.book, g.chapter, g.verses.map(v => v.verse)))
+            .join('; ');
+        const refWithVersion = `${refBase} (${versionId.toUpperCase()})`;
+        const plainText = groups.length === 1
+            ? joinSelectedVersesPlain(groups[0].verses)
+            : selectedLectioVerses.map(v => `${v.book} ${v.chapter}:${v.verse} ${v.text}`).join(' ');
+        const htmlText = groups.length === 1
+            ? joinSelectedVersesHtml(groups[0].verses)
+            : selectedLectioVerses.map(v => `<sup class="text-[10px] opacity-60 mr-0.5">${v.book} ${v.chapter}:${v.verse}</sup>${v.text}`).join(' ');
+
+        return {
+            refBase,
+            refWithVersion,
+            plainText,
+            htmlText,
+            firstVerse: selectedLectioVerses[0],
+            groups,
+        };
+    }, [selectedLectioVerses, versionId]);
+
+    const handlePinLectioToResearchBoard = () => {
+        if (!formattedLectioSelection || selectedLectioVerses.length === 0) return;
+        const firstGroup = formattedLectioSelection.groups[0];
+        const verseNums = firstGroup.verses.map(v => v.verse);
+        const segments = buildVerseSegmentsFromNumbers(verseNums);
+
+        pinItem({
+            id: `lectio-sel-${firstGroup.book}-${firstGroup.chapter}-${verseNums.join('_')}-${versionId}`,
+            type: 'verse',
+            title: formattedLectioSelection.refWithVersion,
+            content: formattedLectioSelection.htmlText,
+            reference: formattedLectioSelection.refWithVersion,
+            metadata: {
+                book: firstGroup.book,
+                chapter: firstGroup.chapter,
+                verse: verseNums[0],
+                verseEnd: segments.length === 1 && verseNums.length > 1 ? verseNums[verseNums.length - 1] : undefined,
+                segments,
+                versionId,
+            },
+            sourceIds: selectedLectioVerses.map(v => v.id),
+        });
+        showToast(`Pinned ${formattedLectioSelection.refWithVersion} to Research Board!`, 'success');
+        clearLectioSelection();
+    };
 
     // Granular chapter checklist items for today's session
     const currentChecklistItems = useMemo(() => {
@@ -552,7 +792,7 @@ export const LectioMode: React.FC = () => {
 
                     <h2 className="text-2xl font-black mb-3 text-light-text-primary dark:text-dark-text-primary">Unlock your Study Plans</h2>
                     <p className="text-sm text-light-text-secondary dark:text-dark-text-secondary mb-8 leading-relaxed">
-                        To create or start your study plans in **Lectio Mode**, please select a folder on your computer. Your notes will be saved as physical files in your workspace.
+                        To create or start your study plans in <strong>Lectio Mode</strong>, please select a folder on your computer. Your notes will be saved as physical files in your workspace.
                     </p>
 
                     <button
@@ -567,170 +807,521 @@ export const LectioMode: React.FC = () => {
         );
     }
 
+    // Shared Modals mounted in BOTH active Lectio session AND Dashboard so Calendar/Share/Delete/Confirm always work
+    const sharedModals = (
+        <>
+            <SharePlanModal
+                isOpen={isSharingModalOpen}
+                onClose={() => setIsSharingModalOpen(false)}
+                plan={sharingPlan}
+                onToast={showToast}
+            />
+
+            <PlanHistoryModal
+                isOpen={isHistoryModalOpen}
+                onClose={() => setIsHistoryModalOpen(false)}
+                plan={historyModalPlan}
+                onShare={historyModalPlan ? () => {
+                    setSharingPlan(historyModalPlan);
+                    setIsSharingModalOpen(true);
+                } : undefined}
+            />
+
+            <DeleteLectioPlanModal
+                isOpen={Boolean(deletingPlan)}
+                plan={deletingPlan}
+                onClose={() => setDeletingPlan(null)}
+            />
+
+            <ConfirmModal
+                isOpen={isCompleteConfirmOpen}
+                title="Complete Today's Reading?"
+                message="Mark today's reading segments as complete and advance your reading plan progress."
+                confirmLabel="Complete Day"
+                onConfirm={async () => {
+                    setIsCompleteConfirmOpen(false);
+                    if (activePlan) {
+                        await updateReadingDuration(activePlan.id, timerSeconds);
+                    }
+                    await completeDailySession();
+                    showToast('Lectio session completed! Progress updated.', 'success');
+                }}
+                onCancel={() => setIsCompleteConfirmOpen(false)}
+            />
+
+            <ConfirmModal
+                isOpen={Boolean(graceConfirmPlan)}
+                title="Grace Catch-Up Recalculation"
+                message={graceConfirmPlan ? `Redistribute remaining unread chapters in "${graceConfirmPlan.name}" evenly across your remaining days?` : ''}
+                confirmLabel="Recalculate"
+                onConfirm={async () => {
+                    const target = graceConfirmPlan;
+                    setGraceConfirmPlan(null);
+                    if (target) {
+                        await recalculatePlanGrace(target.id);
+                        showToast('Recalculated track metrics! Enjoy the Grace catch-up!', 'success');
+                    }
+                }}
+                onCancel={() => setGraceConfirmPlan(null)}
+            />
+        </>
+    );
+
     // RENDER CASE 1: Immersive Daily Study Zen Workspace
     if (activePlan) {
+        const renderLectioVerse = (v: BibleVerse) => {
+            const isSelected = selectedLectioVerses.some(item => item.id === v.id);
+            const tokens = lectioInterlinearEnabled ? interlinearMap[`${v.book}::${v.chapter}::${v.verse}`] : undefined;
+
+            if (lectioInterlinearEnabled && tokens && tokens.length > 0) {
+                return (
+                    <div
+                        key={v.id}
+                        data-testid={`lectio-verse-${v.book.replace(/\s+/g, '-')}-${v.chapter}-${v.verse}`}
+                        data-selected={isSelected ? 'true' : 'false'}
+                        onClick={(e) => handleLectioVerseClick(v, e)}
+                        className={`p-3 rounded-2xl border transition-all cursor-pointer mb-3 ${
+                            isSelected
+                                ? 'bg-primary/15 border-primary/50 ring-2 ring-primary/30'
+                                : 'bg-light-background/40 dark:bg-dark-background/30 border-light-border/70 dark:border-dark-border/70 hover:border-primary/30'
+                        }`}
+                    >
+                        <div className="flex items-start gap-2 mb-2.5">
+                            <button
+                                type="button"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    setStudyPopoverData({
+                                        verse: { book: v.book, chapter: v.chapter, verse: v.verse, text: v.text }
+                                    });
+                                }}
+                                className="px-1.5 py-0.5 rounded-md bg-primary/10 text-primary text-[11px] font-sans font-black shrink-0 hover:bg-primary hover:text-white transition-colors"
+                                title="Lookup Strong's & TSK Cross-References"
+                            >
+                                {v.verse}
+                            </button>
+                            <p className="font-serif leading-relaxed text-light-text-primary dark:text-dark-text-primary">
+                                {v.text}
+                            </p>
+                        </div>
+                        <div className="flex flex-wrap gap-x-4 gap-y-2.5 pl-6 pt-2 border-t border-light-border/60 dark:border-dark-border/60">
+                            {tokens.map((w, idx) => (
+                                <InterlinearWord
+                                    key={`${v.id}-w-${idx}`}
+                                    word={w}
+                                    onSelectWord={(strongsId, wordText) => {
+                                        setStudyPopoverData({
+                                            verse: { book: v.book, chapter: v.chapter, verse: v.verse, text: v.text },
+                                            strongsId,
+                                            wordText,
+                                        });
+                                    }}
+                                />
+                            ))}
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <span
+                    key={v.id}
+                    data-testid={`lectio-verse-${v.book.replace(/\s+/g, '-')}-${v.chapter}-${v.verse}`}
+                    data-selected={isSelected ? 'true' : 'false'}
+                    onClick={(e) => handleLectioVerseClick(v, e)}
+                    className={`inline mr-2 cursor-pointer transition-all duration-150 rounded px-0.5 ${isSelected
+                        ? 'bg-primary/30 text-light-text-primary dark:text-dark-text-primary outline-none ring-2 ring-primary/45'
+                        : 'hover:bg-primary/10'
+                        }`}
+                >
+                    <sup
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setStudyPopoverData({
+                                verse: { book: v.book, chapter: v.chapter, verse: v.verse, text: v.text }
+                            });
+                        }}
+                        className="text-[11px] font-sans font-bold opacity-65 mr-1 select-none hover:text-primary hover:opacity-100 hover:scale-125 inline-block transition-transform cursor-pointer"
+                        title="Lookup Strong's & Cross-References"
+                    >
+                        {v.verse}
+                    </sup>
+                    {v.text}
+                </span>
+            );
+        };
+
         return (
             <div
+                data-testid="lectio-active-workspace"
                 onTouchStart={handleTouchStart}
                 onTouchEnd={handleTouchEnd}
                 className="fixed inset-0 z-[150] bg-light-background dark:bg-dark-background flex flex-col overflow-hidden text-light-text-primary dark:text-dark-text-primary"
             >
-                {/* Immersive Session Header */}
-                <header className="h-14 border-b border-light-border dark:border-dark-border px-4 flex items-center justify-between bg-light-surface/80 dark:bg-dark-surface/80 backdrop-blur-md shrink-0 z-[160] relative">
-                    <div className="flex items-center gap-3">
-                        <button
-                            onClick={() => exitLectioMode()}
-                            className="p-2 hover:bg-light-background dark:hover:bg-dark-background rounded-full transition-colors"
-                            title="Exit Study Session"
-                        >
-                            <ArrowLeft size={18} />
-                        </button>
-                        <div>
-                            <h2 className="text-sm font-black tracking-tight uppercase text-primary">Lectio Mode</h2>
-                            <p className="text-[10px] font-bold text-light-text-secondary dark:text-dark-text-secondary truncate max-w-[200px] sm:max-w-none">
-                                {activePlan.name}
-                            </p>
-                        </div>
-                    </div>
-
-                    {/* Header Toolbar: Version Picker, Settings Popover Toggle, Timer, Zen Focus, Complete Button */}
-                    <div className="flex items-center gap-2 relative">
-                        {/* Devotional Timer */}
-                        <div className="flex items-center gap-1.5 px-2.5 py-1 bg-light-background dark:bg-dark-background/60 border border-light-border dark:border-dark-border rounded-xl text-xs font-mono font-bold text-light-text-secondary dark:text-dark-text-secondary">
-                            <Timer size={13} className={isTimerRunning ? "text-primary animate-pulse" : "opacity-60"} />
-                            <span>{formatDuration(timerSeconds)}</span>
+                {/* Immersive Session Header (360px mobile safe + rich desktop tools) */}
+                <header className="border-b border-light-border dark:border-dark-border bg-light-surface/90 dark:bg-dark-surface/90 backdrop-blur-md shrink-0 z-[160] relative">
+                    <div className="h-14 px-2.5 sm:px-4 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
                             <button
-                                onClick={() => setIsTimerRunning(!isTimerRunning)}
-                                className="p-0.5 hover:text-primary transition-colors ml-0.5"
-                                title={isTimerRunning ? "Pause Timer" : "Start Devotional Timer"}
+                                type="button"
+                                data-testid="lectio-exit-btn"
+                                onClick={() => exitLectioMode()}
+                                className="min-w-[36px] min-h-[36px] flex items-center justify-center hover:bg-light-background dark:hover:bg-dark-background rounded-full transition-colors shrink-0"
+                                title="Exit Study Session"
                             >
-                                {isTimerRunning ? <Pause size={12} /> : <Play size={12} />}
+                                <ArrowLeft size={18} />
                             </button>
+                            <div className="min-w-0">
+                                <h2 className="text-xs sm:text-sm font-black tracking-tight uppercase text-primary leading-tight">Lectio Mode</h2>
+                                <p className="text-[10px] font-bold text-light-text-secondary dark:text-dark-text-secondary truncate max-w-[130px] sm:max-w-[260px] md:max-w-none">
+                                    {activePlan.name}
+                                </p>
+                            </div>
                         </div>
 
-                        {/* Calendar & History View Button */}
-                        <button
-                            onClick={() => {
-                                setHistoryModalPlan(activePlan);
-                                setIsHistoryModalOpen(true);
-                            }}
-                            className="p-2 rounded-full transition-all duration-200 hover:bg-light-background dark:hover:bg-dark-background text-light-text-secondary dark:text-dark-text-secondary hover:text-primary"
-                            title="Reading Plan Calendar & History"
-                        >
-                            <Calendar size={18} />
-                        </button>
+                        {/* Header Toolbar */}
+                        <div className="flex items-center gap-1 sm:gap-1.5 relative shrink-0">
+                            {/* Mini Bible Quick Search & Reference (Alt+B) — Always accessible on Desktop & Mobile */}
+                            <button
+                                type="button"
+                                data-testid="lectio-mini-bible-btn"
+                                onClick={toggleBibleModal}
+                                className={`min-w-[36px] min-h-[36px] sm:px-2.5 flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-all active:scale-95 ${
+                                    isBibleModalOpen
+                                        ? 'bg-primary text-slate-900 shadow-sm'
+                                        : 'bg-light-background/80 dark:bg-dark-background/70 border border-light-border dark:border-dark-border text-light-text-secondary dark:text-dark-text-secondary hover:text-primary hover:border-primary/40'
+                                }`}
+                                title="Open Mini Bible (Alt+B) — look up any scripture without leaving Lectio"
+                            >
+                                <BookOpen size={15} />
+                                <span className="hidden lg:inline text-[11px] font-black">Mini Bible</span>
+                            </button>
 
-                        {/* Zen Focus Toggle Button (Desktop & Tablet) */}
-                        <button
-                            onClick={() => setZenFocus(!zenFocus)}
-                            className={`p-2 rounded-full transition-all duration-200 hover:bg-light-background dark:hover:bg-dark-background ${zenFocus ? 'text-primary bg-primary/10' : 'text-light-text-secondary dark:text-dark-text-secondary'}`}
-                            title={zenFocus ? "Exit Zen Focus (Show Journal)" : "Zen Focus (Full Scripture View)"}
-                        >
-                            {zenFocus ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-                        </button>
-
-                        <select
-                            value={versionId}
-                            onChange={(e) => setVersionId(e.target.value)}
-                            className="bg-transparent border-none text-[10px] font-black uppercase tracking-wider focus:ring-0 cursor-pointer text-primary bg-light-surface dark:bg-dark-surface text-light-text-primary dark:text-dark-text-primary"
-                        >
-                            {installedVersions.map((v: BibleVersion) => (
-                                <option 
-                                    key={v.id} 
-                                    value={v.id}
-                                    className="bg-light-surface dark:bg-dark-surface text-light-text-primary dark:text-dark-text-primary"
+                            {/* Desktop/Tablet Primary Controls */}
+                            <div className="hidden sm:flex items-center gap-1.5">
+                                {/* Interlinear Toggle */}
+                                <button
+                                    type="button"
+                                    data-testid="lectio-interlinear-btn"
+                                    onClick={() => {
+                                        setLectioInterlinearEnabled(prev => {
+                                            const next = !prev;
+                                            showToast(next ? 'Interlinear Hebrew/Greek enabled' : 'Interlinear hidden', 'info');
+                                            return next;
+                                        });
+                                    }}
+                                    className={`min-w-[36px] min-h-[36px] px-2 flex items-center justify-center gap-1 rounded-xl text-xs font-bold transition-all ${
+                                        lectioInterlinearEnabled
+                                            ? 'bg-primary/15 text-primary border border-primary/30'
+                                            : 'hover:bg-light-background dark:hover:bg-dark-background text-light-text-secondary dark:text-dark-text-secondary hover:text-primary'
+                                    }`}
+                                    title="Toggle Hebrew/Greek Interlinear & Strong's Chips"
                                 >
-                                    {v.abbreviation}
-                                </option>
-                            ))}
-                        </select>
+                                    <Languages size={16} />
+                                    <span className="hidden xl:inline text-[11px]">Interlinear</span>
+                                </button>
 
-                        {/* Theme Toggle Button */}
-                        <button
-                            onClick={handleToggleTheme}
-                            className="p-2 rounded-full transition-all duration-200 hover:bg-light-background dark:hover:bg-dark-background text-light-text-secondary dark:text-dark-text-secondary"
-                            title="Toggle Light/Dark Theme"
-                        >
-                            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-                        </button>
+                                {/* Devotional Timer */}
+                                <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 bg-light-background dark:bg-dark-background/60 border border-light-border dark:border-dark-border rounded-xl text-xs font-mono font-bold text-light-text-secondary dark:text-dark-text-secondary">
+                                    <Timer size={13} className={isTimerRunning ? "text-primary animate-pulse" : "opacity-60"} />
+                                    <span>{formatDuration(timerSeconds)}</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsTimerRunning(!isTimerRunning)}
+                                        className="p-0.5 hover:text-primary transition-colors ml-0.5"
+                                        title={isTimerRunning ? "Pause Timer" : "Start Devotional Timer"}
+                                    >
+                                        {isTimerRunning ? <Pause size={12} /> : <Play size={12} />}
+                                    </button>
+                                </div>
 
-                        {/* Real-time E-Reader Settings Gear */}
-                        <div className="relative">
+                                {/* Calendar & History View Button */}
+                                <button
+                                    type="button"
+                                    data-testid="lectio-history-btn"
+                                    onClick={() => {
+                                        setHistoryModalPlan(activePlan);
+                                        setIsHistoryModalOpen(true);
+                                    }}
+                                    className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full transition-all duration-200 hover:bg-light-background dark:hover:bg-dark-background text-light-text-secondary dark:text-dark-text-secondary hover:text-primary"
+                                    title="Reading Plan Calendar & History"
+                                >
+                                    <Calendar size={17} />
+                                </button>
+
+                                {/* Share / Export Calendar Button */}
+                                <button
+                                    type="button"
+                                    data-testid="lectio-share-btn"
+                                    onClick={() => {
+                                        setSharingPlan(activePlan);
+                                        setIsSharingModalOpen(true);
+                                    }}
+                                    className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full transition-all duration-200 hover:bg-light-background dark:hover:bg-dark-background text-light-text-secondary dark:text-dark-text-secondary hover:text-primary"
+                                    title="Share Plan / Export .ics & WhatsApp Schedule"
+                                >
+                                    <Share2 size={16} />
+                                </button>
+
+                                {/* Zen Focus Toggle Button */}
+                                <button
+                                    type="button"
+                                    onClick={() => setZenFocus(!zenFocus)}
+                                    className={`hidden md:flex min-w-[36px] min-h-[36px] items-center justify-center rounded-full transition-all duration-200 hover:bg-light-background dark:hover:bg-dark-background ${zenFocus ? 'text-primary bg-primary/10' : 'text-light-text-secondary dark:text-dark-text-secondary'}`}
+                                    title={zenFocus ? "Exit Zen Focus (Show Journal)" : "Zen Focus (Full Scripture View)"}
+                                >
+                                    {zenFocus ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+                                </button>
+
+                                <select
+                                    value={versionId}
+                                    onChange={(e) => setVersionId(e.target.value)}
+                                    aria-label="Lectio Bible translation"
+                                    className="bg-transparent border-none text-[10px] font-black uppercase tracking-wider focus:ring-0 cursor-pointer text-primary bg-light-surface dark:bg-dark-surface text-light-text-primary dark:text-dark-text-primary"
+                                >
+                                    {installedVersions.map((v: BibleVersion) => (
+                                        <option 
+                                            key={v.id} 
+                                            value={v.id}
+                                            className="bg-light-surface dark:bg-dark-surface text-light-text-primary dark:text-dark-text-primary"
+                                        >
+                                            {v.abbreviation}
+                                        </option>
+                                    ))}
+                                </select>
+
+                                {/* Theme Toggle Button */}
+                                <button
+                                    type="button"
+                                    onClick={handleToggleTheme}
+                                    className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full transition-all duration-200 hover:bg-light-background dark:hover:bg-dark-background text-light-text-secondary dark:text-dark-text-secondary"
+                                    title="Toggle Light/Dark Theme"
+                                >
+                                    {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+                                </button>
+
+                                {/* Real-time E-Reader Settings Gear (Layout + Font Size) */}
+                                <div className="relative">
+                                    <button
+                                        type="button"
+                                        data-testid="lectio-settings-btn"
+                                        onClick={() => setShowSettingsPopover(!showSettingsPopover)}
+                                        className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full transition-all duration-200 hover:bg-light-background dark:hover:bg-dark-background ${showSettingsPopover ? 'text-primary bg-primary/10' : 'text-light-text-secondary dark:text-dark-text-secondary'}`}
+                                        title="Scripture Layout & Font Size"
+                                    >
+                                        <Settings size={17} />
+                                    </button>
+
+                                    <AnimatePresence>
+                                        {showSettingsPopover && (
+                                            <>
+                                                <div className="fixed inset-0 z-20" onClick={() => setShowSettingsPopover(false)} />
+                                                <motion.div
+                                                    initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                                                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                                                    exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                                                    transition={{ duration: 0.15 }}
+                                                    className="absolute right-0 top-full mt-2 w-56 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-2xl shadow-2xl p-4 z-30 space-y-3"
+                                                >
+                                                    <div className="border-b border-light-border dark:border-dark-border pb-1.5">
+                                                        <p className="text-[9px] font-black uppercase tracking-wider text-light-text-disabled">Scripture Layout</p>
+                                                    </div>
+                                                    <div className="flex flex-col gap-1.5">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setReaderStyle('scroll');
+                                                                setShowSettingsPopover(false);
+                                                                showToast('Switched to Zen Scrolling layout', 'info');
+                                                            }}
+                                                            className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 border border-transparent ${readerStyle === 'scroll' ? 'bg-primary/15 text-primary border-primary/20' : 'hover:bg-light-background dark:hover:bg-dark-background text-light-text-secondary dark:text-dark-text-secondary'}`}
+                                                        >
+                                                            <span className="text-base">📜</span>
+                                                            <span>Zen Scroll</span>
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setReaderStyle('page');
+                                                                setShowSettingsPopover(false);
+                                                                showToast('Switched to Page-by-Page layout', 'info');
+                                                            }}
+                                                            className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 border border-transparent ${readerStyle === 'page' ? 'bg-primary/15 text-primary border-primary/20' : 'hover:bg-light-background dark:hover:bg-dark-background text-light-text-secondary dark:text-dark-text-secondary'}`}
+                                                        >
+                                                            <span className="text-base">📖</span>
+                                                            <span>Page-by-Page</span>
+                                                        </button>
+                                                    </div>
+
+                                                    <div className="border-t border-light-border dark:border-dark-border pt-2.5 space-y-2">
+                                                        <p className="text-[9px] font-black uppercase tracking-wider text-light-text-disabled">Scripture Text Size</p>
+                                                        <div className="flex items-center justify-between rounded-xl border border-light-border dark:border-dark-border bg-light-background/70 dark:bg-dark-background/60 overflow-hidden">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setBibleFontSize((bibleFontSize || 16) - 1)}
+                                                                disabled={(bibleFontSize || 16) <= 12}
+                                                                className="flex-1 py-2 text-xs font-black hover:bg-primary/10 hover:text-primary disabled:opacity-30"
+                                                            >
+                                                                A-
+                                                            </button>
+                                                            <span className="px-2 text-xs font-mono font-bold text-light-text-secondary dark:text-dark-text-secondary">
+                                                                {bibleFontSize || 16}px
+                                                            </span>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setBibleFontSize((bibleFontSize || 16) + 1)}
+                                                                disabled={(bibleFontSize || 16) >= 24}
+                                                                className="flex-1 py-2 text-xs font-black hover:bg-primary/10 hover:text-primary disabled:opacity-30"
+                                                            >
+                                                                A+
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </motion.div>
+                                            </>
+                                        )}
+                                    </AnimatePresence>
+                                </div>
+                            </div>
+
+                            {/* Mobile Collapsible Tools Button (< 640px) */}
                             <button
-                                onClick={() => setShowSettingsPopover(!showSettingsPopover)}
-                                className={`p-2 rounded-full transition-all duration-200 hover:bg-light-background dark:hover:bg-dark-background ${showSettingsPopover ? 'text-primary bg-primary/10' : 'text-light-text-secondary dark:text-dark-text-secondary'}`}
-                                title="Scripture Layout Style"
+                                type="button"
+                                data-testid="lectio-mobile-tools-btn"
+                                onClick={() => setShowMobileToolsTray(prev => !prev)}
+                                aria-expanded={showMobileToolsTray}
+                                className={`sm:hidden min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl transition-colors ${
+                                    showMobileToolsTray
+                                        ? 'bg-primary text-slate-900 shadow-sm'
+                                        : 'bg-light-background/80 dark:bg-dark-background/70 border border-light-border dark:border-dark-border text-light-text-secondary dark:text-dark-text-secondary'
+                                }`}
+                                title="Lectio Tools (Interlinear, Calendar, Font Size, Share)"
                             >
-                                <Settings size={18} />
+                                <SlidersHorizontal size={15} />
                             </button>
 
-                            {/* Dropdown Menu */}
-                            <AnimatePresence>
-                                {showSettingsPopover && (
-                                    <>
-                                        <div className="fixed inset-0 z-20" onClick={() => setShowSettingsPopover(false)} />
-                                        <motion.div
-                                            initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                                            animate={{ opacity: 1, y: 0, scale: 1 }}
-                                            exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                                            transition={{ duration: 0.15 }}
-                                            className="absolute right-0 top-full mt-2 w-48 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-2xl shadow-2xl p-4 z-30 space-y-3"
-                                        >
-                                            <div className="border-b border-light-border dark:border-dark-border pb-1.5">
-                                                <p className="text-[9px] font-black uppercase tracking-wider text-light-text-disabled">Scripture Layout</p>
-                                            </div>
-                                            <div className="flex flex-col gap-1.5">
-                                                <button
-                                                    onClick={() => {
-                                                        setReaderStyle('scroll');
-                                                        setShowSettingsPopover(false);
-                                                        showToast('Switched to Zen Scrolling layout', 'info');
-                                                    }}
-                                                    className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 border border-transparent ${readerStyle === 'scroll' ? 'bg-primary/15 text-primary border-primary/20' : 'hover:bg-light-background dark:hover:bg-dark-background text-light-text-secondary dark:text-dark-text-secondary'}`}
-                                                >
-                                                    <span className="text-base">📜</span>
-                                                    <span>Zen Scroll</span>
-                                                </button>
-                                                <button
-                                                    onClick={() => {
-                                                        setReaderStyle('page');
-                                                        setShowSettingsPopover(false);
-                                                        showToast('Switched to Page-by-Page layout', 'info');
-                                                    }}
-                                                    className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 border border-transparent ${readerStyle === 'page' ? 'bg-primary/15 text-primary border-primary/20' : 'hover:bg-light-background dark:hover:bg-dark-background text-light-text-secondary dark:text-dark-text-secondary'}`}
-                                                >
-                                                    <span className="text-base">📖</span>
-                                                    <span>Page-by-Page</span>
-                                                </button>
-                                            </div>
-                                        </motion.div>
-                                    </>
-                                )}
-                            </AnimatePresence>
+                            <button
+                                type="button"
+                                data-testid="lectio-complete-day-btn"
+                                onClick={() => setIsCompleteConfirmOpen(true)}
+                                className="flex items-center gap-1.5 px-3 sm:px-4 min-h-[36px] bg-primary text-white text-[10px] font-black uppercase tracking-wider rounded-full hover:bg-primary-hover shadow-md active:scale-95 transition-all shrink-0"
+                            >
+                                <CheckCircle2 size={13} />
+                                <span className="hidden xs:inline sm:inline">Done</span>
+                                <span className="hidden md:inline">Day</span>
+                            </button>
                         </div>
-
-                        <button
-                            onClick={() => {
-                                if (window.confirm('Mark today\'s reading segments as complete and advance?')) {
-                                    completeDailySession();
-                                    updateReadingDuration(activePlan.id, timerSeconds);
-                                    showToast('Scribe session completed! Advanced chapter tracks.', 'success');
-                                }
-                            }}
-                            className="flex items-center gap-1.5 px-4 py-1.5 bg-primary text-white text-[10px] font-black uppercase tracking-widest rounded-full hover:bg-primary-hover shadow-md active:scale-95 transition-all"
-                        >
-                            <CheckCircle2 size={12} />
-                            <span>Complete Day</span>
-                        </button>
                     </div>
+
+                    {/* Mobile Collapsible Tools Tray (< 640px) */}
+                    {showMobileToolsTray && (
+                        <div
+                            data-testid="lectio-mobile-tools-tray"
+                            className="sm:hidden px-3 py-2.5 border-t border-light-border/70 dark:border-dark-border/70 bg-light-background/70 dark:bg-dark-background/60 flex flex-wrap items-center gap-2"
+                        >
+                            <button
+                                type="button"
+                                data-testid="lectio-mobile-interlinear-btn"
+                                onClick={() => setLectioInterlinearEnabled(prev => !prev)}
+                                className={`px-2.5 min-h-[36px] rounded-xl text-xs font-bold flex items-center gap-1.5 border ${
+                                    lectioInterlinearEnabled
+                                        ? 'bg-primary/15 border-primary/40 text-primary'
+                                        : 'bg-light-surface dark:bg-dark-surface border-light-border dark:border-dark-border text-light-text-secondary'
+                                }`}
+                            >
+                                <Languages size={14} />
+                                <span>Interlinear</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                data-testid="lectio-mobile-history-btn"
+                                onClick={() => {
+                                    setHistoryModalPlan(activePlan);
+                                    setIsHistoryModalOpen(true);
+                                }}
+                                className="px-2.5 min-h-[36px] rounded-xl text-xs font-bold flex items-center gap-1.5 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border text-light-text-secondary"
+                            >
+                                <Calendar size={14} />
+                                <span>Calendar</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setSharingPlan(activePlan);
+                                    setIsSharingModalOpen(true);
+                                }}
+                                className="px-2.5 min-h-[36px] rounded-xl text-xs font-bold flex items-center gap-1.5 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border text-light-text-secondary"
+                            >
+                                <Share2 size={14} />
+                                <span>Share</span>
+                            </button>
+
+                            <select
+                                value={versionId}
+                                onChange={(e) => setVersionId(e.target.value)}
+                                aria-label="Lectio Bible translation mobile"
+                                className="px-2.5 min-h-[36px] rounded-xl text-xs font-black uppercase bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border text-primary"
+                            >
+                                {installedVersions.map((v: BibleVersion) => (
+                                    <option key={v.id} value={v.id}>{v.abbreviation}</option>
+                                ))}
+                            </select>
+
+                            <div className="flex items-center rounded-xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface overflow-hidden">
+                                <button
+                                    type="button"
+                                    onClick={() => setBibleFontSize((bibleFontSize || 16) - 1)}
+                                    disabled={(bibleFontSize || 16) <= 12}
+                                    className="px-2.5 min-h-[36px] text-xs font-black disabled:opacity-30"
+                                >
+                                    A-
+                                </button>
+                                <span className="px-1.5 text-[11px] font-mono font-bold">{bibleFontSize || 16}</span>
+                                <button
+                                    type="button"
+                                    onClick={() => setBibleFontSize((bibleFontSize || 16) + 1)}
+                                    disabled={(bibleFontSize || 16) >= 24}
+                                    className="px-2.5 min-h-[36px] text-xs font-black disabled:opacity-30"
+                                >
+                                    A+
+                                </button>
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={() => setReaderStyle(readerStyle === 'scroll' ? 'page' : 'scroll')}
+                                className="px-2.5 min-h-[36px] rounded-xl text-xs font-bold bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border text-light-text-secondary"
+                            >
+                                {readerStyle === 'scroll' ? '📜 Scroll' : '📖 Paged'}
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={handleToggleTheme}
+                                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border text-light-text-secondary"
+                                aria-label="Toggle theme"
+                            >
+                                {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+                            </button>
+                        </div>
+                    )}
                 </header>
 
                 {/* Track Selector Bar (or Curated Day Indicator) */}
                 <div className="bg-light-sidebar/55 dark:bg-dark-sidebar/45 border-b border-light-border dark:border-dark-border py-2 px-4 flex gap-2 overflow-x-auto no-scrollbar shrink-0">
                     {isCuratedPlan ? (
-                        <div className="flex items-center gap-2">
-                            <span className="px-3 py-1 bg-primary/20 border border-primary text-primary text-xs font-black uppercase tracking-wider rounded-lg">
-                                Day {completedHistoryCount + 1}: {activeCuratedDay?.title || 'Daily Passage'}
+                        <div className="flex items-center gap-2 shrink-0">
+                            <span
+                                data-testid="lectio-curated-day-badge"
+                                className="px-3 py-1 bg-primary/20 border border-primary text-primary text-xs font-black uppercase tracking-wider rounded-lg"
+                            >
+                                {(() => {
+                                    const dNum = activeCuratedDay?.day || activeCuratedDayIndex + 1;
+                                    const rawTitle = activeCuratedDay?.title || 'Daily Passage';
+                                    return /^Day\s+\d+/i.test(rawTitle) ? rawTitle : `Day ${dNum}: ${rawTitle}`;
+                                })()}
                             </span>
                             {activeCuratedDay?.topic && (
                                 <span className="text-xs font-bold text-light-text-secondary dark:text-dark-text-secondary italic">
@@ -847,90 +1438,45 @@ export const LectioMode: React.FC = () => {
                                         <p className="text-xs text-light-text-disabled leading-relaxed max-w-sm">Please make sure the selected Bible version ({versionId.toUpperCase()}) is fully downloaded for offline study.</p>
                                     </div>
                                 ) : (
-                                    <div className="max-w-2xl mx-auto space-y-8">
+                                    <div className="max-w-2xl mx-auto space-y-8" data-testid="lectio-scripture-content">
                                         {readerStyle === 'page' ? (
-                                            /* VIEW A: Paginated Single-Chapter Paging View */
-                                            pages[activePageIndex] && (
+                                            /* VIEW A: Paginated Single-Passage / Single-Chapter View (Works for BOTH Curated & Track Plans) */
+                                            readingSections[activePageIndex] && (
                                                 <div className="space-y-4">
                                                     <h3 className="text-xl md:text-2xl font-serif font-bold text-primary border-b border-light-border dark:border-dark-border pb-1">
-                                                        {pages[activePageIndex].book} Chapter {pages[activePageIndex].chapter}
+                                                        {readingSections[activePageIndex].title}
                                                     </h3>
-                                                    <div className="font-serif text-base md:text-lg leading-relaxed text-justify space-y-2">
-                                                        {verses.map(v => (
-                                                            <span
-                                                                key={v.id}
-                                                                onClick={() => setSelectedVerse({
-                                                                    text: v.text,
-                                                                    ref: `${v.book} ${v.chapter}:${v.verse} (${versionId.toUpperCase()})`
-                                                                })}
-                                                                className={`inline mr-2 cursor-pointer transition-all duration-150 rounded px-0.5 ${selectedVerse?.ref.startsWith(`${v.book} ${v.chapter}:${v.verse}`)
-                                                                    ? 'bg-primary/30 text-light-text-primary dark:text-dark-text-primary outline-none ring-2 ring-primary/45'
-                                                                    : 'hover:bg-primary/10'
-                                                                    }`}
-                                                            >
-                                                                <sup
-                                                                    onClick={(e) => {
-                                                                        e.stopPropagation();
-                                                                        setStudyPopoverData({
-                                                                            verse: { book: v.book, chapter: v.chapter, verse: v.verse, text: v.text }
-                                                                        });
-                                                                    }}
-                                                                    className="text-[10px] font-sans font-bold opacity-50 mr-1 select-none hover:text-primary hover:opacity-100 hover:scale-125 inline-block transition-transform cursor-pointer"
-                                                                    title="Lookup Strong's & Cross-References"
-                                                                >
-                                                                    {v.verse}
-                                                                </sup>
-                                                                {v.text}
-                                                            </span>
-                                                        ))}
+                                                    <div
+                                                        style={{ fontSize: `${bibleFontSize || 16}px`, lineHeight: 1.75 }}
+                                                        className={lectioInterlinearEnabled ? 'space-y-2' : 'font-serif text-justify space-y-2'}
+                                                    >
+                                                        {verses.map(renderLectioVerse)}
                                                     </div>
                                                 </div>
                                             )
                                         ) : (
-                                            /* VIEW B: Stacking Scroll Sequential View */
-                                            dailySegments.map(segment => (
-                                                <div key={segment.book} className="space-y-6">
-                                                    {segment.chapters.map(ch => {
-                                                        const chapterVerses = verses.filter(v => v.book === segment.book && v.chapter === ch);
-                                                        return (
-                                                            <div key={`${segment.book}-${ch}`} className="space-y-4">
-                                                                <h3 className="text-xl md:text-2xl font-serif font-bold text-primary border-b border-light-border dark:border-dark-border pb-1">
-                                                                    {segment.book} Chapter {ch}
-                                                                </h3>
-                                                                <div className="font-serif text-base md:text-lg leading-relaxed text-justify space-y-2">
-                                                                    {chapterVerses.map(v => (
-                                                                        <span
-                                                                            key={v.id}
-                                                                            onClick={() => setSelectedVerse({
-                                                                                text: v.text,
-                                                                                ref: `${v.book} ${v.chapter}:${v.verse} (${versionId.toUpperCase()})`
-                                                                            })}
-                                                                            className={`inline mr-2 cursor-pointer transition-all duration-150 rounded px-0.5 ${selectedVerse?.ref.startsWith(`${v.book} ${v.chapter}:${v.verse}`)
-                                                                                ? 'bg-primary/30 text-light-text-primary dark:text-dark-text-primary outline-none ring-2 ring-primary/45'
-                                                                                : 'hover:bg-primary/10'
-                                                                                }`}
-                                                                        >
-                                                                            <sup
-                                                                                onClick={(e) => {
-                                                                                    e.stopPropagation();
-                                                                                    setStudyPopoverData({
-                                                                                        verse: { book: v.book, chapter: v.chapter, verse: v.verse, text: v.text }
-                                                                                    });
-                                                                                }}
-                                                                                className="text-[10px] font-sans font-bold opacity-50 mr-1 select-none hover:text-primary hover:opacity-100 hover:scale-125 inline-block transition-transform cursor-pointer"
-                                                                                title="Lookup Strong's & Cross-References"
-                                                                            >
-                                                                                {v.verse}
-                                                                            </sup>
-                                                                            {v.text}
-                                                                        </span>
-                                                                    ))}
-                                                                </div>
-                                                            </div>
-                                                        );
-                                                    })}
-                                                </div>
-                                            ))
+                                            /* VIEW B: Stacking Zen Scroll View (Works for BOTH Curated/Topical/Smart Paste & Track Plans) */
+                                            readingSections.map(section => {
+                                                const sectionVerses = verses.filter(v =>
+                                                    v.book === section.book &&
+                                                    v.chapter === section.chapter &&
+                                                    (section.verseStart == null || v.verse >= section.verseStart) &&
+                                                    (section.verseEnd == null || v.verse <= section.verseEnd)
+                                                );
+                                                return (
+                                                    <div key={section.key} className="space-y-4">
+                                                        <h3 className="text-xl md:text-2xl font-serif font-bold text-primary border-b border-light-border dark:border-dark-border pb-1">
+                                                            {section.title}
+                                                        </h3>
+                                                        <div
+                                                            style={{ fontSize: `${bibleFontSize || 16}px`, lineHeight: 1.75 }}
+                                                            className={lectioInterlinearEnabled ? 'space-y-2' : 'font-serif text-justify space-y-2'}
+                                                        >
+                                                            {sectionVerses.map(renderLectioVerse)}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })
                                         )}
                                     </div>
                                 )}
@@ -940,28 +1486,30 @@ export const LectioMode: React.FC = () => {
                             {readerStyle === 'page' && pages.length > 1 && (
                                 <div className="border-t border-light-border dark:border-dark-border mt-8 pt-4 flex items-center justify-between shrink-0 max-w-2xl w-full mx-auto">
                                     <button
+                                        type="button"
                                         disabled={activePageIndex === 0}
                                         onClick={() => {
                                             setActivePageIndex(prev => Math.max(0, prev - 1));
-                                            setSelectedVerse(null);
+                                            clearLectioSelection();
                                         }}
-                                        className="flex items-center gap-1.5 px-4 py-2 border border-light-border dark:border-dark-border text-xs font-black uppercase tracking-wider rounded-xl transition-all hover:bg-light-background dark:hover:bg-dark-background disabled:opacity-40 disabled:hover:bg-transparent active:scale-95 text-light-text-secondary dark:text-dark-text-secondary"
+                                        className="flex items-center gap-1.5 px-4 py-2 min-h-[40px] border border-light-border dark:border-dark-border text-xs font-black uppercase tracking-wider rounded-xl transition-all hover:bg-light-background dark:hover:bg-dark-background disabled:opacity-40 disabled:hover:bg-transparent active:scale-95 text-light-text-secondary dark:text-dark-text-secondary"
                                     >
                                         <ChevronLeft size={16} />
                                         <span>Previous</span>
                                     </button>
 
                                     <span className="text-[10px] font-black uppercase tracking-widest text-light-text-disabled select-none">
-                                        Chapter {activePageIndex + 1} of {pages.length}
+                                        Passage {activePageIndex + 1} of {pages.length}
                                     </span>
 
                                     <button
+                                        type="button"
                                         disabled={activePageIndex === pages.length - 1}
                                         onClick={() => {
                                             setActivePageIndex(prev => Math.min(pages.length - 1, prev + 1));
-                                            setSelectedVerse(null);
+                                            clearLectioSelection();
                                         }}
-                                        className="flex items-center gap-1.5 px-4 py-2 border border-light-border dark:border-dark-border text-xs font-black uppercase tracking-wider rounded-xl transition-all hover:bg-light-background dark:hover:bg-dark-background disabled:opacity-40 disabled:hover:bg-transparent active:scale-95 text-light-text-secondary dark:text-dark-text-secondary"
+                                        className="flex items-center gap-1.5 px-4 py-2 min-h-[40px] border border-light-border dark:border-dark-border text-xs font-black uppercase tracking-wider rounded-xl transition-all hover:bg-light-background dark:hover:bg-dark-background disabled:opacity-40 disabled:hover:bg-transparent active:scale-95 text-light-text-secondary dark:text-dark-text-secondary"
                                     >
                                         <span>Next</span>
                                         <ChevronRight size={16} />
@@ -970,36 +1518,125 @@ export const LectioMode: React.FC = () => {
                             )}
                         </div>
 
-                        {/* Tap Selection Bottom Overlay Panel */}
+                        {/* Unified Multi-Verse Docked Action Bar (Desktop Shift/Ctrl + Touch Multi-Select; never occludes verses) */}
                         <AnimatePresence>
-                            {selectedVerse && (
+                            {formattedLectioSelection && selectedLectioVerses.length > 0 && (
                                 <motion.div
-                                    initial={{ y: 50, opacity: 0 }}
+                                    data-testid="lectio-selection-bar"
+                                    initial={{ y: 24, opacity: 0 }}
                                     animate={{ y: 0, opacity: 1 }}
-                                    exit={{ y: 50, opacity: 0 }}
-                                    className="absolute bottom-4 left-4 right-4 bg-light-background/95 dark:bg-dark-surface/95 border border-light-border dark:border-dark-border shadow-2xl rounded-2xl p-4 flex items-center justify-between gap-4 z-30"
+                                    exit={{ y: 24, opacity: 0 }}
+                                    transition={{ duration: 0.16 }}
+                                    className="shrink-0 bg-dark-surface border-t border-primary/30 shadow-2xl p-3 text-white flex flex-col gap-2.5 z-30"
                                 >
-                                    <div className="flex-1 min-w-0 text-left">
-                                        <p className="text-[10px] font-black uppercase text-primary tracking-wider">{selectedVerse.ref}</p>
-                                        <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary truncate mt-0.5 italic">"{selectedVerse.text}"</p>
-                                    </div>
-                                    <div className="flex items-center gap-2 shrink-0">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="min-w-0 flex-1 text-left">
+                                            <p
+                                                data-testid="lectio-selection-ref"
+                                                className="text-[11px] font-black uppercase text-primary tracking-wider truncate"
+                                            >
+                                                {formattedLectioSelection.refWithVersion}
+                                            </p>
+                                            <p className="text-[11px] text-neutral-300 truncate mt-0.5 italic">
+                                                {selectedLectioVerses.length === 1 ? `"${selectedLectioVerses[0].text}"` : `${selectedLectioVerses.length} verses selected${isLectioMultiSelect ? ' • Tap verses to add/remove' : ''}`}
+                                            </p>
+                                        </div>
                                         <button
-                                            onClick={async () => {
-                                                await pinVerseToActiveJournal(selectedVerse.text, selectedVerse.ref);
-                                                setSelectedVerse(null);
-                                                showToast('Pinned quote to daily study note!', 'success');
-                                            }}
-                                            className="flex items-center gap-1 bg-primary hover:bg-primary-hover text-white text-[10px] font-black uppercase tracking-widest px-4 py-2 rounded-xl transition-all active:scale-95"
+                                            type="button"
+                                            data-testid="lectio-clear-selection-btn"
+                                            onClick={clearLectioSelection}
+                                            className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 text-white shrink-0"
+                                            title="Clear Selection (Esc)"
                                         >
-                                            <Pin size={10} />
-                                            <span>Pin</span>
+                                            <X size={15} />
                                         </button>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center gap-1.5">
                                         <button
-                                            onClick={() => setSelectedVerse(null)}
-                                            className="px-3 py-2 bg-light-sidebar dark:bg-dark-sidebar text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-border dark:hover:bg-dark-border text-[10px] font-black uppercase tracking-widest rounded-xl transition-all active:scale-95"
+                                            type="button"
+                                            data-testid="lectio-multi-select-toggle"
+                                            aria-pressed={isLectioMultiSelect}
+                                            onClick={() => setIsLectioMultiSelect(prev => !prev)}
+                                            className={`px-2.5 py-1.5 min-h-[36px] rounded-xl text-[10px] font-bold flex items-center gap-1 transition-all active:scale-95 ${
+                                                isLectioMultiSelect
+                                                    ? 'bg-amber-400 text-slate-900 shadow-sm'
+                                                    : 'bg-white/10 hover:bg-white/20 text-white'
+                                            }`}
+                                            title="Tap multiple verses on touch screens (desktop also supports Shift+Click & Ctrl+Click)"
                                         >
-                                            Dismiss
+                                            <CheckSquare size={12} />
+                                            <span>{isLectioMultiSelect ? 'Done' : '+ Select More'}</span>
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            data-testid="lectio-extend-verse-btn"
+                                            onClick={handleExtendLectioSelection}
+                                            className="px-2.5 py-1.5 min-h-[36px] rounded-xl bg-white/10 hover:bg-white/20 text-[10px] font-black transition-all active:scale-95"
+                                            title="Extend selection by 1 next verse"
+                                        >
+                                            +1v
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            data-testid="lectio-insert-journal-btn"
+                                            onClick={async () => {
+                                                await pinVerseToActiveJournal(
+                                                    formattedLectioSelection.plainText,
+                                                    formattedLectioSelection.refWithVersion
+                                                );
+                                                clearLectioSelection();
+                                                showToast('Inserted quote into your Lectio journal!', 'success');
+                                            }}
+                                            className="flex items-center gap-1 bg-primary hover:bg-primary-hover text-slate-900 text-[10px] font-black uppercase tracking-wider px-3 py-1.5 min-h-[36px] rounded-xl transition-all active:scale-95"
+                                        >
+                                            <Pin size={12} />
+                                            <span>Insert in Journal</span>
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            data-testid="lectio-pin-research-btn"
+                                            onClick={handlePinLectioToResearchBoard}
+                                            className="flex items-center gap-1 bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold px-2.5 py-1.5 min-h-[36px] rounded-xl transition-all active:scale-95"
+                                            title="Pin selected verse(s) to Research Pins Board"
+                                        >
+                                            <BookmarkPlus size={12} className="text-primary" />
+                                            <span>Pin to Board</span>
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            data-testid="lectio-study-popover-btn"
+                                            onClick={() => {
+                                                const v = formattedLectioSelection.firstVerse;
+                                                setStudyPopoverData({
+                                                    verse: { book: v.book, chapter: v.chapter, verse: v.verse, text: v.text }
+                                                });
+                                            }}
+                                            className="flex items-center gap-1 bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold px-2.5 py-1.5 min-h-[36px] rounded-xl transition-all active:scale-95"
+                                            title="Inspect TSK Cross-References & Strong's"
+                                        >
+                                            <BookOpen size={12} className="text-primary" />
+                                            <span>Study</span>
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            data-testid="lectio-copy-selection-btn"
+                                            onClick={async () => {
+                                                await navigator.clipboard.writeText(
+                                                    `"${formattedLectioSelection.plainText}" — ${formattedLectioSelection.refWithVersion}`
+                                                );
+                                                showToast(`Copied ${formattedLectioSelection.refBase}`, 'success');
+                                                clearLectioSelection();
+                                            }}
+                                            className="flex items-center gap-1 bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold px-2.5 py-1.5 min-h-[36px] rounded-xl transition-all active:scale-95"
+                                        >
+                                            <Copy size={12} />
+                                            <span>Copy</span>
                                         </button>
                                     </div>
                                 </motion.div>
@@ -1020,6 +1657,7 @@ export const LectioMode: React.FC = () => {
 
                     {/* RIGHT PANEL: Daily Summary Journal Editor */}
                     <div
+                        data-testid="lectio-journal-pane"
                         onClick={handleJournalPanelClick}
                         style={{
                             width: isMobile
@@ -1073,6 +1711,8 @@ export const LectioMode: React.FC = () => {
                         />
                     )}
                 </AnimatePresence>
+
+                {sharedModals}
             </div>
         );
     }
@@ -1416,6 +2056,7 @@ export const LectioMode: React.FC = () => {
                                     <label className="text-[10px] font-black uppercase tracking-widest text-light-text-disabled">Plan Name</label>
                                     <input
                                         type="text"
+                                        data-testid="smart-paste-name-input"
                                         required
                                         value={planName}
                                         onChange={(e) => setPlanName(e.target.value)}
@@ -1460,6 +2101,7 @@ export const LectioMode: React.FC = () => {
                                         )}
                                     </div>
                                     <textarea
+                                        data-testid="smart-paste-textarea"
                                         required
                                         rows={8}
                                         value={pastedScheduleText}
@@ -1474,6 +2116,7 @@ export const LectioMode: React.FC = () => {
 
                                 <button
                                     type="submit"
+                                    data-testid="smart-paste-submit-btn"
                                     disabled={parsePastedCuratedText(pastedScheduleText).length === 0}
                                     className="w-full py-3 bg-primary text-white text-xs font-black uppercase tracking-widest rounded-xl hover:bg-primary-hover shadow-lg shadow-primary/25 active:scale-98 transition-all shrink-0 disabled:opacity-50"
                                 >
@@ -1502,6 +2145,8 @@ export const LectioMode: React.FC = () => {
                                     <span>Join Plan</span>
                                 </button>
                                 <button
+                                    type="button"
+                                    data-testid="lectio-add-plan-btn"
                                     onClick={() => setIsCreating(true)}
                                     className="flex items-center gap-1.5 px-4 py-2 bg-primary/10 text-primary text-xs font-black uppercase tracking-widest rounded-xl border border-primary/10 hover:bg-primary/20 transition-all"
                                 >
@@ -1560,14 +2205,21 @@ export const LectioMode: React.FC = () => {
                                                     </p>
                                                 </div>
 
-                                                {/* Active track states */}
+                                                {/* Active track states or Curated schedule badge */}
                                                 <div className="flex flex-wrap gap-2">
-                                                    {plan.tracks.map(track => (
-                                                        <div key={track.name} className="px-2.5 py-1 bg-light-background dark:bg-dark-background/60 rounded-lg border border-light-border/70 dark:border-dark-border/75 text-[10px] font-semibold text-light-text-secondary dark:text-dark-text-secondary flex items-center gap-1.5 shadow-sm">
-                                                            <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                                                            <span>{track.name}: <b>{track.currentBook} {track.currentChapter}</b> ({track.chaptersPerDay} ch/d)</span>
+                                                    {plan.curatedSchedule && plan.curatedSchedule.length > 0 ? (
+                                                        <div className="px-2.5 py-1 bg-primary/10 rounded-lg border border-primary/25 text-[10px] font-bold text-primary flex items-center gap-1.5 shadow-sm">
+                                                            <Sparkles size={11} />
+                                                            <span>{plan.curatedSchedule.length}-Day Curated Study Plan</span>
                                                         </div>
-                                                    ))}
+                                                    ) : (
+                                                        plan.tracks.map(track => (
+                                                            <div key={track.name} className="px-2.5 py-1 bg-light-background dark:bg-dark-background/60 rounded-lg border border-light-border/70 dark:border-dark-border/75 text-[10px] font-semibold text-light-text-secondary dark:text-dark-text-secondary flex items-center gap-1.5 shadow-sm">
+                                                                <span className="w-1.5 h-1.5 rounded-full bg-primary" />
+                                                                <span>{track.name}: <b>{track.currentBook} {track.currentChapter}</b> ({track.chaptersPerDay} ch/d)</span>
+                                                            </div>
+                                                        ))
+                                                    )}
                                                 </div>
 
                                                 {/* Progress Bar & Paper Trail Indicator */}
@@ -1588,21 +2240,25 @@ export const LectioMode: React.FC = () => {
                                             </div>
 
                                             {/* Card actions */}
-                                            <div className="flex items-center gap-2 shrink-0 w-full md:w-auto">
+                                            <div className="flex flex-wrap items-center gap-2 shrink-0 w-full md:w-auto">
                                                 <button
+                                                    type="button"
+                                                    data-testid={`lectio-plan-start-btn-${plan.id}`}
                                                     onClick={() => startDailySession(plan.id)}
-                                                    className="flex-1 md:flex-none flex items-center justify-center gap-1.5 px-5 py-2.5 bg-primary text-white text-xs font-black uppercase tracking-widest rounded-xl hover:bg-primary-hover shadow-lg shadow-primary/20 hover:scale-103 active:scale-97 transition-all"
+                                                    className="flex-1 md:flex-none flex items-center justify-center gap-1.5 px-5 py-2.5 min-h-[42px] bg-primary text-white text-xs font-black uppercase tracking-widest rounded-xl hover:bg-primary-hover shadow-lg shadow-primary/20 hover:scale-103 active:scale-97 transition-all"
                                                 >
                                                     <Play size={12} fill="white" />
                                                     <span>Study Session</span>
                                                 </button>
 
                                                 <button
+                                                    type="button"
+                                                    data-testid={`lectio-plan-history-btn-${plan.id}`}
                                                     onClick={() => {
                                                         setHistoryModalPlan(plan);
                                                         setIsHistoryModalOpen(true);
                                                     }}
-                                                    className="p-2.5 rounded-xl border border-light-border dark:border-dark-border text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background transition-colors group/btn relative"
+                                                    className="p-2.5 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-light-border dark:border-dark-border text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background transition-colors group/btn relative"
                                                     title="History & Calendar View"
                                                 >
                                                     <FileText size={16} />
@@ -1612,11 +2268,13 @@ export const LectioMode: React.FC = () => {
                                                 </button>
 
                                                 <button
+                                                    type="button"
+                                                    data-testid={`lectio-plan-ics-btn-${plan.id}`}
                                                     onClick={() => {
                                                         downloadPlanIcs(plan);
                                                         showToast(`Exported "${plan.name}" to Calendar (.ics)`, 'success');
                                                     }}
-                                                    className="p-2.5 rounded-xl border border-light-border dark:border-dark-border text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background transition-colors group/btn relative"
+                                                    className="p-2.5 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-light-border dark:border-dark-border text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background transition-colors group/btn relative"
                                                     title="Export to Calendar (.ics)"
                                                 >
                                                     <Calendar size={16} />
@@ -1626,12 +2284,14 @@ export const LectioMode: React.FC = () => {
                                                 </button>
 
                                                 <button
+                                                    type="button"
+                                                    data-testid={`lectio-plan-share-btn-${plan.id}`}
                                                     onClick={() => {
                                                         setSharingPlan(plan);
                                                         setIsSharingModalOpen(true);
                                                     }}
-                                                    className="p-2.5 rounded-xl border border-light-border dark:border-dark-border text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background transition-colors group/btn relative"
-                                                    title="Share Study Plan"
+                                                    className="p-2.5 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-light-border dark:border-dark-border text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background transition-colors group/btn relative"
+                                                    title="Share Study Plan & Church Schedule"
                                                 >
                                                     <Share2 size={16} />
                                                     <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2 py-1 rounded bg-gray-900 text-white text-[9px] font-bold uppercase tracking-widest opacity-0 group-hover/btn:opacity-100 pointer-events-none transition-opacity whitespace-nowrap z-50 shadow-md">
@@ -1639,31 +2299,26 @@ export const LectioMode: React.FC = () => {
                                                     </div>
                                                 </button>
 
-                                                <button
-                                                    onClick={() => {
-                                                        if (window.confirm('Grace recalculation redistributes unread chapters evenly across remaining days. Would you like to proceed?')) {
-                                                            recalculatePlanGrace(plan.id);
-                                                            showToast('Recalculated track metrics! Enjoy the Grace catch-up!', 'success');
-                                                        }
-                                                    }}
-                                                    className="p-2.5 rounded-xl border border-light-border dark:border-dark-border text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background transition-colors group/btn relative"
-                                                    title="Catch-Up Recalculation (Grace)"
-                                                >
-                                                    <RotateCcw size={16} />
-                                                    <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2 py-1 rounded bg-gray-900 text-white text-[9px] font-bold uppercase tracking-widest opacity-0 group-hover/btn:opacity-100 pointer-events-none transition-opacity whitespace-nowrap z-50 shadow-md">
-                                                        Grace Catch-up
-                                                    </div>
-                                                </button>
+                                                {!(plan.curatedSchedule && plan.curatedSchedule.length > 0) && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setGraceConfirmPlan(plan)}
+                                                        className="p-2.5 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-light-border dark:border-dark-border text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background transition-colors group/btn relative"
+                                                        title="Catch-Up Recalculation (Grace)"
+                                                    >
+                                                        <RotateCcw size={16} />
+                                                        <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2 py-1 rounded bg-gray-900 text-white text-[9px] font-bold uppercase tracking-widest opacity-0 group-hover/btn:opacity-100 pointer-events-none transition-opacity whitespace-nowrap z-50 shadow-md">
+                                                            Grace Catch-up
+                                                        </div>
+                                                    </button>
+                                                )}
 
                                                 <button
-                                                    onClick={() => {
-                                                        if (window.confirm(`Are you absolutely sure you want to delete "${plan.name}"? This will wipe all track completions and histories.`)) {
-                                                            deletePlan(plan.id);
-                                                            showToast('Plan deleted.', 'info');
-                                                        }
-                                                    }}
-                                                    className="p-2.5 rounded-xl border border-red-500/10 hover:bg-red-500/10 text-red-500 transition-colors"
-                                                    title="Delete Plan"
+                                                    type="button"
+                                                    data-testid={`lectio-plan-delete-btn-${plan.id}`}
+                                                    onClick={() => setDeletingPlan(plan)}
+                                                    className="p-2.5 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-red-500/15 hover:bg-red-500/10 text-red-500 transition-colors"
+                                                    title="Delete Plan (Keep or Trash Journal Notes)"
                                                 >
                                                     <Trash2 size={16} />
                                                 </button>
@@ -1677,18 +2332,7 @@ export const LectioMode: React.FC = () => {
                 )}
             </div>
 
-            <SharePlanModal
-                isOpen={isSharingModalOpen}
-                onClose={() => setIsSharingModalOpen(false)}
-                plan={sharingPlan}
-                onToast={showToast}
-            />
-
-            <PlanHistoryModal
-                isOpen={isHistoryModalOpen}
-                onClose={() => setIsHistoryModalOpen(false)}
-                plan={historyModalPlan}
-            />
+            {sharedModals}
         </div>
     );
 };
@@ -1800,6 +2444,8 @@ export const SharePlanModal: React.FC<SharePlanModalProps> = ({ isOpen, onClose,
 
     // Cryptographically Secure Salt derived or generated
     const [planSalt, setPlanSalt] = useState('');
+    const [icsReminderTime, setIcsReminderTime] = useState('07:00');
+    const [copiedSchedule, setCopiedSchedule] = useState(false);
 
     React.useEffect(() => {
         if (isOpen && plan) {
@@ -1824,10 +2470,10 @@ export const SharePlanModal: React.FC<SharePlanModalProps> = ({ isOpen, onClose,
         : '';
 
     const getBaseOrigin = () => {
-        if (typeof window === 'undefined') return 'https://parchments.app';
+        if (typeof window === 'undefined') return 'https://parchments-rust.vercel.app';
         const origin = window.location.origin;
         if (!origin || origin.startsWith('tauri://') || origin.startsWith('capacitor://') || origin.startsWith('file://') || origin.includes('localhost') || origin.includes('127.0.0.1')) {
-            return 'https://parchments.app';
+            return 'https://parchments-rust.vercel.app';
         }
         return origin;
     };
@@ -1922,8 +2568,9 @@ export const SharePlanModal: React.FC<SharePlanModalProps> = ({ isOpen, onClose,
 
     return (
         <AnimatePresence>
-            <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200" onClick={onClose}>
+            <div className="fixed inset-0 z-[170] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200" onClick={onClose}>
                 <motion.div
+                    data-testid="share-plan-modal"
                     initial={{ opacity: 0, scale: 0.95, y: 20 }}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.95, y: 20 }}
@@ -2005,17 +2652,70 @@ export const SharePlanModal: React.FC<SharePlanModalProps> = ({ isOpen, onClose,
                                     Copy this secure cryptographic link or scan the QR code. Open it on your other device to synchronize your tracks, completions, and all sibling journal notes recursively.
                                 </p>
 
-                                {/* Offline Export */}
-                                <button
-                                    onClick={() => {
-                                        exportPlanToJsonFile(plan);
-                                        onToast(`Exported "${plan.name}" as .plan.json file!`, 'success');
-                                    }}
-                                    className="w-full py-2.5 px-4 bg-light-background dark:bg-dark-background border border-light-border dark:border-dark-border hover:bg-light-sidebar dark:hover:bg-dark-sidebar rounded-xl text-light-text-secondary dark:text-dark-text-secondary text-[10px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2"
-                                >
-                                    <Download size={14} />
-                                    <span>Export Offline .plan.json File</span>
-                                </button>
+                                {/* Church & Calendar Sharing Pack (.ics Reminder + WhatsApp Schedule + .plan.json) */}
+                                <div className="p-3.5 rounded-2xl bg-light-background/80 dark:bg-dark-background/60 border border-light-border dark:border-dark-border space-y-2.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-[10px] font-black uppercase tracking-wider text-light-text-disabled">
+                                            Church &amp; Calendar Export
+                                        </span>
+                                        <select
+                                            value={icsReminderTime}
+                                            onChange={(e) => setIcsReminderTime(e.target.value)}
+                                            aria-label="Daily reminder time"
+                                            className="px-2 py-1 rounded-lg bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border text-[11px] font-bold text-light-text-primary dark:text-dark-text-primary"
+                                        >
+                                            <option value="06:00">6:00 AM Reminder</option>
+                                            <option value="07:00">7:00 AM Reminder</option>
+                                            <option value="08:00">8:00 AM Reminder</option>
+                                            <option value="20:00">8:00 PM Reminder</option>
+                                            <option value="all-day">All-Day Event</option>
+                                        </select>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                        <button
+                                            type="button"
+                                            data-testid="share-download-ics-btn"
+                                            onClick={() => {
+                                                void downloadPlanIcs(plan, { reminderTime: icsReminderTime });
+                                                onToast(`Exported "${plan.name}" Calendar (.ics)`, 'success');
+                                            }}
+                                            className="py-2.5 px-3 min-h-[40px] bg-primary/15 hover:bg-primary/25 text-primary border border-primary/25 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5"
+                                        >
+                                            <Calendar size={14} />
+                                            <span>Download Calendar (.ics)</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            data-testid="share-copy-whatsapp-schedule-btn"
+                                            onClick={async () => {
+                                                const text = formatPlanScheduleText(plan);
+                                                await navigator.clipboard.writeText(text);
+                                                setCopiedSchedule(true);
+                                                onToast('Copied Church/WhatsApp reading schedule!', 'success');
+                                                setTimeout(() => setCopiedSchedule(false), 2000);
+                                            }}
+                                            className={`py-2.5 px-3 min-h-[40px] rounded-xl text-[10px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 border ${
+                                                copiedSchedule
+                                                    ? 'bg-emerald-500 text-white border-emerald-500'
+                                                    : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/25'
+                                            }`}
+                                        >
+                                            {copiedSchedule ? <Check size={14} /> : <MessageSquare size={14} />}
+                                            <span>{copiedSchedule ? 'Schedule Copied!' : 'Copy WhatsApp Schedule'}</span>
+                                        </button>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            exportPlanToJsonFile(plan);
+                                            onToast(`Exported "${plan.name}" as .plan.json file!`, 'success');
+                                        }}
+                                        className="w-full py-2.5 px-4 min-h-[38px] bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border hover:bg-light-sidebar dark:hover:bg-dark-sidebar rounded-xl text-light-text-secondary dark:text-dark-text-secondary text-[10px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2"
+                                    >
+                                        <Download size={14} />
+                                        <span>Export Offline .plan.json File</span>
+                                    </button>
+                                </div>
                             </div>
                         )}
 

@@ -11,15 +11,17 @@ interface ParallelVerseRowProps {
     verseNum: number;
     versions: string[];
     versesByVersion: Record<string, BibleVerse>;
+    onPinSelection?: () => void;
 }
 
 export const ParallelVerseRow: React.FC<ParallelVerseRowProps> = ({
     verseNum,
     versions,
-    versesByVersion
+    versesByVersion,
+    onPinSelection
 }) => {
-    const { interlinearEnabled, selectionRange, setSelectionRange, bibleFocus } = useBibleStore();
-    const { selectedVerseId, setSelectedVerseId } = useUIStore();
+    const { interlinearEnabled, selectedVerses, toggleVerseSelection, bibleFocus } = useBibleStore();
+    const { selectedVerseId, setSelectedVerseId, isMobile, bibleFontSize } = useUIStore();
     const { pinItem, unpinItem, isItemPinned } = useResearchStore();
 
     // Base verse ID (book-chapter-verse) from any available verse
@@ -52,31 +54,23 @@ export const ParallelVerseRow: React.FC<ParallelVerseRowProps> = ({
         )
     );
 
-    const isSelected = isFocused || (selectionRange && verseNum >= Math.min(selectionRange.start, selectionRange.end) && verseNum <= Math.max(selectionRange.start, selectionRange.end));
+    const isExplicitlySelected = selectedVerses.includes(verseNum);
+    const isSelected = isFocused || isExplicitlySelected;
 
-    const { isMobile, bibleFontSize } = useUIStore();
+    const handleVerseClick = (e: React.MouseEvent) => {
+        toggleVerseSelection(verseNum, {
+            shiftKey: e.shiftKey,
+            ctrlOrMetaKey: e.ctrlKey || e.metaKey,
+        });
+        if (verseId) setSelectedVerseId(verseId);
+    };
 
     return (
         <div
             id={`verse-${verseNum}`}
-            onClick={(e) => {
-                if (e.shiftKey && selectionRange) {
-                    setSelectionRange({ ...selectionRange, end: verseNum });
-                } else if (selectionRange) {
-                    if (selectionRange.start === verseNum && selectionRange.end === verseNum) {
-                        setSelectionRange(null);
-                    } else if (selectionRange.start === selectionRange.end) {
-                        setSelectionRange({ start: selectionRange.start, end: verseNum });
-                    } else if (selectionRange.end === verseNum) {
-                        setSelectionRange({ start: selectionRange.start, end: selectionRange.start });
-                    } else {
-                        setSelectionRange({ ...selectionRange, end: verseNum });
-                    }
-                } else {
-                    setSelectionRange({ start: verseNum, end: verseNum });
-                    if (verseId) setSelectedVerseId(verseId);
-                }
-            }}
+            data-testid={`bible-verse-row-${verseNum}`}
+            data-selected={isExplicitlySelected ? 'true' : 'false'}
+            onClick={handleVerseClick}
             className={`${isMobile ? 'flex flex-col gap-6' : 'grid gap-8'} py-4 border-b border-light-border/30 dark:border-dark-border/30 last:border-0 hover:bg-light-background/40 dark:hover:bg-dark-background/20 transition-all cursor-pointer select-none group/row ${selectedVerseId === verseId ? 'bg-primary/5' : ''} ${isSelected ? 'bg-primary/10 border-l-4 border-l-primary -ml-4 pl-4' : ''}`}
             style={{ gridTemplateColumns: !isMobile ? `repeat(${versions.length}, minmax(0, 1fr))` : undefined }}
         >
@@ -87,13 +81,8 @@ export const ParallelVerseRow: React.FC<ParallelVerseRowProps> = ({
                         {/* Verse Number & Ref Indicator */}
                         <button
                             onClick={(e) => {
-                                e.stopPropagation(); // Prevent row click from firing
-                                if (e.shiftKey && selectionRange) {
-                                    setSelectionRange({ ...selectionRange, end: verseNum });
-                                } else {
-                                    setSelectionRange({ start: verseNum, end: verseNum });
-                                    if (verseId) setSelectedVerseId(verseId);
-                                }
+                                e.stopPropagation(); // Prevent double toggle
+                                handleVerseClick(e);
                             }}
                             className="inline-flex items-center gap-1 mr-2 select-none group/num"
                         >
@@ -124,6 +113,10 @@ export const ParallelVerseRow: React.FC<ParallelVerseRowProps> = ({
                         <button
                             onClick={(e) => {
                                 e.stopPropagation();
+                                if (selectedVerses.length > 1 && isExplicitlySelected && onPinSelection) {
+                                    onPinSelection();
+                                    return;
+                                }
                                 const id = `${vid}-${verseId}`;
                                 if (isItemPinned(id)) {
                                     unpinItem(id);
@@ -134,12 +127,18 @@ export const ParallelVerseRow: React.FC<ParallelVerseRowProps> = ({
                                         title: `${vid.toUpperCase()} - ${v.book} ${v.chapter}:${v.verse}`,
                                         content: v.text,
                                         reference: `${v.book} ${v.chapter}:${v.verse} (${vid.toUpperCase()})`,
-                                        metadata: { versionId: vid, verseId }
+                                        metadata: {
+                                            book: v.book,
+                                            chapter: Number(v.chapter),
+                                            verse: Number(v.verse),
+                                            versionId: vid,
+                                            verseId
+                                        }
                                     });
                                 }
                             }}
-                            className={`inline-flex items-center justify-center p-1.5 min-w-[26px] min-h-[26px] rounded transition-all mr-2 ${isItemPinned(`${vid}-${verseId}`) || isSelected ? 'opacity-100' : 'opacity-40 hover:opacity-100 group-hover/verse:opacity-100'} ${isItemPinned(`${vid}-${verseId}`) ? 'text-primary bg-primary/10' : 'text-light-text-disabled hover:text-primary hover:bg-primary/5'}`}
-                            title="Pin to Research"
+                            className={`inline-flex items-center justify-center p-1.5 min-w-[28px] min-h-[28px] rounded transition-all mr-2 ${isItemPinned(`${vid}-${verseId}`) || isSelected ? 'opacity-100' : 'opacity-45 hover:opacity-100 group-hover/verse:opacity-100'} ${isItemPinned(`${vid}-${verseId}`) ? 'text-primary bg-primary/10' : 'text-light-text-disabled hover:text-primary hover:bg-primary/5'}`}
+                            title={selectedVerses.length > 1 && isExplicitlySelected ? `Pin all ${selectedVerses.length} selected verses` : 'Pin to Research'}
                         >
                             <Pin size={12} />
                         </button>

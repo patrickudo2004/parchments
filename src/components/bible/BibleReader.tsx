@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useUIStore } from '@/stores/uiStore';
 import { useBibleStore } from '@/stores/bibleStore';
-import { ChevronRight, ChevronLeft, Plus, X as CloseIcon, ExternalLink, Maximize2, Minimize2, AlignLeft, Search, SlidersHorizontal } from 'lucide-react';
+import { ChevronRight, ChevronLeft, Plus, X as CloseIcon, ExternalLink, Maximize2, Minimize2, AlignLeft, Search, SlidersHorizontal, CheckSquare, Sparkles } from 'lucide-react';
 import { db } from '@/lib/db';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { BibleVerse, BibleVersion } from '@/types/database';
@@ -14,6 +14,14 @@ import { useResearchStore } from '@/stores/researchStore';
 import { motion, AnimatePresence } from 'framer-motion';
 import { popoutService } from '@/lib/utils/popoutService';
 import { BibleSearchOverlay } from './BibleSearchOverlay';
+import { fetchSelectedVerses } from '@/lib/bible/bibleProvider';
+import {
+    buildVerseSegmentsFromNumbers,
+    extendSelectionByOne,
+    formatVerseSelectionRef,
+    joinSelectedVersesHtml,
+    joinSelectedVersesPlain,
+} from '@/lib/bible/verseSelection';
 
 interface BibleReaderProps {
     isIndependent?: boolean;
@@ -31,8 +39,12 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
         setBibleFocus,
         interlinearEnabled,
         toggleInterlinear,
-        selectionRange,
-        setSelectionRange,
+        selectedVerses,
+        isMultiSelectMode,
+        toggleVerseSelection,
+        setSelectedVerses,
+        setMultiSelectMode,
+        clearVerseSelection,
         isSearchOpen,
         setSearchOpen
     } = useBibleStore();
@@ -106,6 +118,18 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
         }
     }, [bibleFocus, isIndependent]);
 
+    // Clear selection on Escape key
+    useEffect(() => {
+        if (selectedVerses.length === 0) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                clearVerseSelection();
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [selectedVerses.length, clearVerseSelection]);
+
     const handleNavigation = (direction: 'next' | 'prev') => {
         const currentBookIndex = BIBLE_BOOKS.findIndex(b => b.name === book);
         const currentBookData = BIBLE_BOOKS[currentBookIndex];
@@ -131,6 +155,7 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
         }
 
         if (newBook !== book || newChapter !== chapter) {
+            clearVerseSelection();
             setBook(newBook);
             setChapter(newChapter);
             if (!isIndependent) {
@@ -141,6 +166,7 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
     };
 
     const handlePickerSelect = (newBook: string, newChapter: number) => {
+        clearVerseSelection();
         setBook(newBook);
         setChapter(newChapter);
         if (!isIndependent) {
@@ -150,30 +176,33 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
         contentRef.current?.scrollTo({ top: 0, behavior: 'instant' });
     };
 
+    const handleExtendSelection = () => {
+        const next = extendSelectionByOne(selectedVerses, sortedVerseNums);
+        if (next.length !== selectedVerses.length) {
+            setSelectedVerses(next);
+        }
+    };
+
     const handlePinSelection = async () => {
-        if (!selectionRange) return;
-        const start = Math.min(selectionRange.start, selectionRange.end);
-        const end = Math.max(selectionRange.start, selectionRange.end);
+        if (selectedVerses.length === 0) return;
 
-        // Fetch direct from DB to ensure we have all verses in the range
-        // regardless of local state/loading
-        const rangeVerses = await db.bibleVerses
-            .where('[versionId+book+chapter]')
-            .equals([mainVersion, book, chapter])
-            .and(v => v.verse >= start && v.verse <= end)
-            .sortBy('verse');
+        const { verses: decryptedVerses, resolvedVersionId } = await fetchSelectedVerses(
+            mainVersion,
+            book,
+            chapter,
+            selectedVerses
+        );
 
-        if (rangeVerses.length === 0) {
+        if (decryptedVerses.length === 0) {
             showToast('No verses found in selection', 'error');
             return;
         }
 
-        const { decryptVerses } = await import('@/lib/bible/bibleCryptoService');
-        const decryptedVerses = await decryptVerses(rangeVerses);
-
-        const combinedText = decryptedVerses.map(v => `<sup class="text-[10px] opacity-50 mr-1">${v.verse}</sup>${v.text}`).join(' ');
-        const ref = `${book} ${chapter}:${start}${start !== end ? `-${end}` : ''} (${mainVersion.toUpperCase()})`;
-        const id = `range-${book}-${chapter}-${start}-${end}-${mainVersion}`;
+        const actualNums = decryptedVerses.map(v => v.verse);
+        const segments = buildVerseSegmentsFromNumbers(actualNums);
+        const combinedText = joinSelectedVersesHtml(decryptedVerses);
+        const ref = formatVerseSelectionRef(book, chapter, actualNums, resolvedVersionId);
+        const id = `sel-${book}-${chapter}-${actualNums.join('_')}-${resolvedVersionId}`;
 
         pinItem({
             id,
@@ -184,35 +213,34 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
             metadata: {
                 book,
                 chapter: Number(chapter),
-                verse: Number(start),
-                verseEnd: end !== start ? Number(end) : undefined,
-                versionId: mainVersion
+                verse: Number(actualNums[0]),
+                verseEnd: segments.length === 1 && actualNums.length > 1 ? Number(actualNums[actualNums.length - 1]) : undefined,
+                segments,
+                versionId: resolvedVersionId
             },
-            sourceIds: rangeVerses.map(v => v.id)
+            sourceIds: decryptedVerses.map(v => v.id)
         });
 
-        showToast(`Pinned ${rangeVerses.length} verses!`, 'success');
-        setSelectionRange(null);
+        showToast(`Pinned ${decryptedVerses.length === 1 ? ref : `${decryptedVerses.length} verses (${ref})`}!`, 'success');
+        clearVerseSelection();
     };
 
     const handleCopyCitation = async (style: 'standard' | 'sbl' | 'chicago' = 'standard') => {
-        if (!selectionRange) return;
-        const start = Math.min(selectionRange.start, selectionRange.end);
-        const end = Math.max(selectionRange.start, selectionRange.end);
+        if (selectedVerses.length === 0) return;
 
-        const rangeVerses = await db.bibleVerses
-            .where('[versionId+book+chapter]')
-            .equals([mainVersion, book, chapter])
-            .and(v => v.verse >= start && v.verse <= end)
-            .sortBy('verse');
+        const { verses: decryptedVerses, resolvedVersionId } = await fetchSelectedVerses(
+            mainVersion,
+            book,
+            chapter,
+            selectedVerses
+        );
 
-        if (rangeVerses.length === 0) return;
+        if (decryptedVerses.length === 0) return;
 
-        const { decryptVerses } = await import('@/lib/bible/bibleCryptoService');
-        const decryptedVerses = await decryptVerses(rangeVerses);
-        const plainText = decryptedVerses.map(v => `${v.verse} ${v.text}`).join(' ');
-        const refRange = `${book} ${chapter}:${start}${start !== end ? `–${end}` : ''}`;
-        const verTag = mainVersion.toUpperCase();
+        const actualNums = decryptedVerses.map(v => v.verse);
+        const plainText = joinSelectedVersesPlain(decryptedVerses);
+        const refRange = formatVerseSelectionRef(book, chapter, actualNums);
+        const verTag = resolvedVersionId.toUpperCase();
 
         let formattedText = '';
         if (style === 'sbl') {
@@ -225,26 +253,25 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
 
         await navigator.clipboard.writeText(formattedText);
         showToast(`Copied ${refRange} (${style.toUpperCase()}) to clipboard`, 'success');
-        setSelectionRange(null);
+        clearVerseSelection();
     };
 
     const handleInsertIntoNote = async () => {
-        if (!selectionRange) return;
+        if (selectedVerses.length === 0) return;
         const { activeEditor } = useUIStore.getState();
-        const start = Math.min(selectionRange.start, selectionRange.end);
-        const end = Math.max(selectionRange.start, selectionRange.end);
 
-        const rangeVerses = await db.bibleVerses
-            .where('[versionId+book+chapter]')
-            .equals([mainVersion, book, chapter])
-            .and(v => v.verse >= start && v.verse <= end)
-            .sortBy('verse');
+        const { verses: decryptedVerses, resolvedVersionId } = await fetchSelectedVerses(
+            mainVersion,
+            book,
+            chapter,
+            selectedVerses
+        );
 
-        if (rangeVerses.length === 0) return;
+        if (decryptedVerses.length === 0) return;
 
-        const { decryptVerses } = await import('@/lib/bible/bibleCryptoService');
-        const decryptedVerses = await decryptVerses(rangeVerses);
-        const quoteHtml = `<blockquote><p>${decryptedVerses.map(v => `<sup>${v.verse}</sup> ${v.text}`).join(' ')}</p><p>— <em>${book} ${chapter}:${start}${start !== end ? `–${end}` : ''} (${mainVersion.toUpperCase()})</em></p></blockquote>`;
+        const actualNums = decryptedVerses.map(v => v.verse);
+        const refWithVer = formatVerseSelectionRef(book, chapter, actualNums, resolvedVersionId);
+        const quoteHtml = `<blockquote><p>${joinSelectedVersesHtml(decryptedVerses)}</p><p>— <em>${refWithVer}</em></p></blockquote>`;
 
         if (activeEditor) {
             activeEditor.commands.insertContent(quoteHtml);
@@ -253,7 +280,7 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
             await navigator.clipboard.writeText(quoteHtml);
             showToast('Copied HTML quote to clipboard', 'info');
         }
-        setSelectionRange(null);
+        clearVerseSelection();
     };
 
     if (installedVersions.length === 0) {
@@ -528,6 +555,7 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                             </button>
                             <button
                                 type="button"
+                                data-testid="bible-paragraph-flow-toggle"
                                 onClick={() => setReadingFlowMode(prev => prev === 'study' ? 'paragraph' : 'study')}
                                 className={`min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg transition-colors ${readingFlowMode === 'paragraph' ? 'bg-primary/15 text-primary' : 'hover:bg-light-background dark:hover:bg-dark-background text-light-text-secondary dark:text-dark-text-secondary hover:text-primary'}`}
                                 title={readingFlowMode === 'paragraph' ? 'Switch to Verse Study Grid' : 'Switch to Continuous Paragraph Flow'}
@@ -614,16 +642,24 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                         );
                     })}
                     {installedVersions.length <= activeVersions.length && (
-                        <div className="p-4 text-center">
-                            <p className="text-xs text-light-text-disabled italic mb-2">No other bibles found.</p>
-                            <button
-                                onClick={() => showToast('Go to Settings to download more versions', 'info')}
-                                className="text-[10px] font-black text-primary uppercase"
-                            >
-                                Download Bibles
-                            </button>
+                        <div className="p-3 text-center">
+                            <p className="text-xs text-light-text-disabled italic">All installed Bibles are currently shown.</p>
                         </div>
                     )}
+                    <div className="pt-1.5 mt-1.5 border-t border-light-border dark:border-dark-border">
+                        <button
+                            type="button"
+                            data-testid="bible-get-more-versions-btn"
+                            onClick={() => {
+                                setIsAddParallelOpen(false);
+                                useUIStore.setState({ isSettingsModalOpen: true, settingsTab: 'bible' });
+                            }}
+                            className="w-full px-3 py-2.5 min-h-[38px] rounded-xl bg-primary/10 hover:bg-primary/20 text-primary text-[11px] font-black transition-colors flex items-center justify-center gap-1.5"
+                        >
+                            <Sparkles size={13} />
+                            <span>Get BSB &amp; 1,500+ Free Translations</span>
+                        </button>
+                    </div>
                 </div>
             )}
 
@@ -657,18 +693,19 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                             {sortedVerseNums.map((vNum) => {
                                 const v = groupedVerses[vNum]?.[mainVersion];
                                 if (!v) return null;
-                                const isSelected = selectionRange && vNum >= Math.min(selectionRange.start, selectionRange.end) && vNum <= Math.max(selectionRange.start, selectionRange.end);
+                                const isSelected = selectedVerses.includes(vNum);
                                 return (
                                     <span
                                         key={vNum}
+                                        data-testid={`bible-paragraph-verse-${vNum}`}
+                                        data-selected={isSelected ? 'true' : 'false'}
                                         onClick={(e) => {
-                                            if (e.shiftKey && selectionRange) {
-                                                setSelectionRange({ ...selectionRange, end: vNum });
-                                            } else {
-                                                setSelectionRange({ start: vNum, end: vNum });
-                                                const vId = `${v.book.toLowerCase()}-${v.chapter}-${v.verse}`;
-                                                setSelectedVerseId(vId);
-                                            }
+                                            toggleVerseSelection(vNum, {
+                                                shiftKey: e.shiftKey,
+                                                ctrlOrMetaKey: e.ctrlKey || e.metaKey
+                                            });
+                                            const vId = `${v.book.toLowerCase()}-${v.chapter}-${v.verse}`;
+                                            setSelectedVerseId(vId);
                                         }}
                                         className={`inline cursor-pointer transition-colors hover:text-primary rounded px-0.5 ${isSelected ? 'bg-primary/20 text-primary font-medium' : ''}`}
                                     >
@@ -687,6 +724,7 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                                         verseNum={vNum}
                                         versions={activeVersions}
                                         versesByVersion={groupedVerses[vNum]}
+                                        onPinSelection={handlePinSelection}
                                     />
                                 ))
                             ) : (
@@ -717,6 +755,145 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                 </div>
             </div>
 
+            {/* Docked Bottom Selection Bar (never covers verses in narrow sidebars, Mini Bible, or 360px phones) */}
+            <AnimatePresence>
+                {selectedVerses.length > 0 && (
+                    <motion.div
+                        data-testid="bible-selection-bar"
+                        initial={{ y: 24, opacity: 0 }}
+                        animate={{ y: 0, opacity: 1 }}
+                        exit={{ y: 24, opacity: 0 }}
+                        transition={{ duration: 0.16 }}
+                        className="shrink-0 z-30 bg-dark-surface border-t border-primary/30 shadow-2xl px-2.5 sm:px-3.5 py-2 flex flex-col gap-2 text-white"
+                    >
+                        {/* Row 1: Reference summary + Touch Multi-Select Controls + Clear */}
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                                <div className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center text-slate-900 font-black shrink-0">
+                                    <Pin size={14} />
+                                </div>
+                                <div className="flex flex-col min-w-0">
+                                    <span
+                                        data-testid="bible-selection-ref"
+                                        className="text-[11px] font-black uppercase tracking-wider leading-tight truncate"
+                                        title={formatVerseSelectionRef(book, chapter, selectedVerses)}
+                                    >
+                                        {formatVerseSelectionRef(book, chapter, selectedVerses)}
+                                    </span>
+                                    <span className="text-[9px] text-neutral-400 font-medium truncate">
+                                        {selectedVerses.length === 1 ? '1 verse' : `${selectedVerses.length} verses`}
+                                        {isMultiSelectMode ? ' • Tap verses to add' : ''}
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                    type="button"
+                                    data-testid="bible-multi-select-toggle"
+                                    aria-pressed={isMultiSelectMode}
+                                    onClick={() => setMultiSelectMode(!isMultiSelectMode)}
+                                    className={`px-2 py-1 min-h-[32px] rounded-lg text-[10px] font-bold transition-all flex items-center gap-1 active:scale-95 ${
+                                        isMultiSelectMode
+                                            ? 'bg-amber-400 text-slate-900 shadow-sm'
+                                            : 'bg-white/10 hover:bg-white/20 text-white'
+                                    }`}
+                                    title="Toggle multi-select mode (tap additional verses to add or remove; desktop also supports Shift+Click and Ctrl+Click)"
+                                >
+                                    <CheckSquare size={11} />
+                                    <span>{isMultiSelectMode ? 'Done' : '+ Select More'}</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    data-testid="bible-extend-verse-btn"
+                                    onClick={handleExtendSelection}
+                                    disabled={sortedVerseNums.length === 0 || Math.max(...selectedVerses) >= sortedVerseNums[sortedVerseNums.length - 1]}
+                                    className="px-2 py-1 min-h-[32px] bg-white/10 hover:bg-white/20 disabled:opacity-30 rounded-lg text-[10px] font-black transition-all active:scale-95"
+                                    title="Extend selection by 1 next verse"
+                                >
+                                    +1v
+                                </button>
+                                <button
+                                    type="button"
+                                    data-testid="bible-clear-selection-btn"
+                                    onClick={clearVerseSelection}
+                                    className="p-1 min-w-[32px] min-h-[32px] flex items-center justify-center hover:bg-white/10 rounded-lg transition-colors opacity-75 hover:opacity-100"
+                                    title="Clear Selection (Esc)"
+                                >
+                                    <X size={14} />
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Row 2: Actions (Pin, Copy/SBL/Chicago, Quote, TSK) */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                                type="button"
+                                data-testid="bible-pin-selection-btn"
+                                onClick={handlePinSelection}
+                                className="px-3 py-1 min-h-[32px] bg-primary hover:bg-primary-hover text-slate-900 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all active:scale-95 shadow-sm"
+                                title="Pin selected verses to Research Board"
+                            >
+                                {selectedVerses.length > 1 ? `Pin (${selectedVerses.length})` : 'Pin Verse'}
+                            </button>
+
+                            <div className="flex items-center bg-white/10 rounded-lg p-0.5 text-[10px] font-bold">
+                                <button
+                                    type="button"
+                                    data-testid="bible-copy-standard-btn"
+                                    onClick={() => handleCopyCitation('standard')}
+                                    className="px-2 py-1 min-h-[28px] rounded-md hover:bg-white/10 transition-colors flex items-center gap-1"
+                                    title="Copy citation: &quot;Verse Text&quot; — Ref (Version)"
+                                >
+                                    <Copy size={10} /> Copy
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => handleCopyCitation('sbl')}
+                                    className="px-1.5 py-1 min-h-[28px] rounded-md hover:bg-white/10 transition-colors text-[9px] opacity-80 hover:opacity-100"
+                                    title="Copy in SBL Academic Style"
+                                >
+                                    SBL
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => handleCopyCitation('chicago')}
+                                    className="px-1.5 py-1 min-h-[28px] rounded-md hover:bg-white/10 transition-colors text-[9px] opacity-80 hover:opacity-100"
+                                    title="Copy in Chicago Turabian Footnote Style"
+                                >
+                                    Chicago
+                                </button>
+                            </div>
+
+                            <button
+                                type="button"
+                                data-testid="bible-insert-quote-btn"
+                                onClick={handleInsertIntoNote}
+                                className="px-2.5 py-1 min-h-[32px] bg-white/10 hover:bg-white/20 rounded-lg text-[10px] font-bold transition-all flex items-center gap-1 active:scale-95"
+                                title="Insert scripture blockquote directly into active note"
+                            >
+                                <Quote size={11} className="text-primary" />
+                                <span>Quote</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const firstVerse = selectedVerses[0];
+                                    const vId = selectedVerseId || `${book.toLowerCase()}-${chapter}-${firstVerse}`;
+                                    openCrossRefs(vId);
+                                }}
+                                className="px-2.5 py-1 min-h-[32px] bg-white/10 hover:bg-white/20 rounded-lg text-[10px] font-bold transition-all flex items-center gap-1 active:scale-95"
+                                title="Open TSK Cross-References in sidebar"
+                            >
+                                <GitBranch size={11} className="text-primary" />
+                                <span>TSK</span>
+                            </button>
+                        </div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+
             {/* Footer Navigation */}
             <div className="h-10 border-t border-light-border dark:border-dark-border bg-light-background/20 dark:bg-dark-background/10 flex items-center justify-between px-6 shrink-0 text-[9px] font-black uppercase tracking-widest text-light-text-disabled select-none">
                 <button onClick={() => handleNavigation('prev')} className="flex items-center hover:text-primary transition-colors hover:scale-105 transform"><ChevronLeft size={16} className="mr-1" /> Previous</button>
@@ -730,105 +907,13 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                 <button onClick={() => handleNavigation('next')} className="flex items-center hover:text-primary transition-colors hover:scale-105 transform">Next <ChevronRight size={16} className="ml-1" /></button>
             </div>
 
-            {/* Floating Selection Bar */}
-            <AnimatePresence>
-                {selectionRange && (
-                    <motion.div
-                        initial={{ y: 100, opacity: 0 }}
-                        animate={{ y: 0, opacity: 1 }}
-                        exit={{ y: 100, opacity: 0 }}
-                        className="absolute bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-16 left-1/2 -translate-x-1/2 z-[100] bg-dark-surface border border-white/10 shadow-2xl rounded-2xl p-2 px-3 sm:px-4 flex flex-wrap items-center gap-2 sm:gap-3 text-white max-w-[95vw]"
-                    >
-                        <div className="flex items-center gap-2">
-                            <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-slate-900 font-black">
-                                <Pin size={16} />
-                            </div>
-                            <div className="flex flex-col">
-                                <span className="text-[10px] font-black uppercase tracking-widest leading-none">
-                                    {book} {chapter}:{Math.min(selectionRange.start, selectionRange.end)}{selectionRange.start !== selectionRange.end ? `–${Math.max(selectionRange.start, selectionRange.end)}` : ''}
-                                </span>
-                                <span className="text-[9px] text-neutral-400 font-medium">
-                                    {selectionRange.start === selectionRange.end ? '1 verse' : `${Math.abs(selectionRange.end - selectionRange.start) + 1} verses`}
-                                </span>
-                            </div>
-                        </div>
-
-                        <div className="hidden sm:block w-[1px] h-6 bg-white/10" />
-
-                        {/* Pin Range */}
-                        <button
-                            onClick={handlePinSelection}
-                            className="px-3 py-1.5 bg-primary hover:bg-primary-hover text-slate-900 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all hover:scale-105 active:scale-95 shadow-sm"
-                            title="Pin selected verses to Research Board"
-                        >
-                            Pin Range
-                        </button>
-
-                        {/* Copy Options */}
-                        <div className="flex items-center bg-white/10 rounded-xl p-0.5 text-[10px] font-bold">
-                            <button
-                                onClick={() => handleCopyCitation('standard')}
-                                className="px-2 py-1 rounded-lg hover:bg-white/10 transition-colors flex items-center gap-1"
-                                title="Copy citation: &quot;Verse Text&quot; — Ref (Version)"
-                            >
-                                <Copy size={11} /> Copy
-                            </button>
-                            <button
-                                onClick={() => handleCopyCitation('sbl')}
-                                className="px-2 py-1 rounded-lg hover:bg-white/10 transition-colors text-[9px] opacity-80 hover:opacity-100"
-                                title="Copy in SBL Academic Style"
-                            >
-                                SBL
-                            </button>
-                            <button
-                                onClick={() => handleCopyCitation('chicago')}
-                                className="px-2 py-1 rounded-lg hover:bg-white/10 transition-colors text-[9px] opacity-80 hover:opacity-100"
-                                title="Copy in Chicago Turabian Footnote Style"
-                            >
-                                Chicago
-                            </button>
-                        </div>
-
-                        {/* Insert into Note */}
-                        <button
-                            onClick={handleInsertIntoNote}
-                            className="px-2.5 py-1.5 bg-white/10 hover:bg-white/20 rounded-xl text-[10px] font-bold transition-all flex items-center gap-1 active:scale-95"
-                            title="Insert scripture blockquote directly into active note"
-                        >
-                            <Quote size={11} className="text-primary" />
-                            <span className="text-[10px] font-bold">Quote</span>
-                        </button>
-
-                        {/* Optional TSK References */}
-                        <button
-                            onClick={() => {
-                                const vId = selectedVerseId || `${book.toLowerCase()}-${chapter}-${selectionRange.start}`;
-                                openCrossRefs(vId);
-                            }}
-                            className="px-2.5 py-1.5 bg-white/10 hover:bg-white/20 rounded-xl text-[10px] font-bold transition-all flex items-center gap-1 active:scale-95"
-                            title="Open TSK Cross-References in sidebar"
-                        >
-                            <GitBranch size={11} className="text-primary" />
-                            <span className="text-[10px] font-bold">TSK</span>
-                        </button>
-
-                        <button
-                            onClick={() => setSelectionRange(null)}
-                            className="p-1.5 hover:bg-white/10 rounded-lg transition-colors opacity-70 hover:opacity-100"
-                            title="Clear Selection (Esc)"
-                        >
-                            <X size={15} />
-                        </button>
-                    </motion.div>
-                )}
-            </AnimatePresence>
-
             {/* Search Overlay */}
             <AnimatePresence>
                 {isSearchOpen && (
                     <BibleSearchOverlay
                         key="search-overlay"
                         onSelectVerse={(target) => {
+                            clearVerseSelection();
                             setBook(target.book);
                             setChapter(target.chapter);
                             setTimeout(() => {

@@ -14,11 +14,13 @@ import { BrowserRouter } from 'react-router-dom'
 import { useNoteStore } from './stores/noteStore'
 import { useUIStore } from './stores/uiStore'
 import { useBibleStore } from './stores/bibleStore'
+import { useReadingPlanStore } from './stores/readingPlanStore'
 
 if (typeof window !== 'undefined') {
     (window as any).useNoteStore = useNoteStore;
     (window as any).useUIStore = useUIStore;
     (window as any).useBibleStore = useBibleStore;
+    (window as any).useReadingPlanStore = useReadingPlanStore;
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

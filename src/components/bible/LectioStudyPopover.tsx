@@ -1,9 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { X, Pin, Copy, Check, BookOpen, GitBranch, Loader2 } from 'lucide-react';
-import { db, dbHelpers } from '@/lib/db';
+import { X, Pin, Copy, Check, BookOpen, GitBranch, Loader2, ExternalLink } from 'lucide-react';
+import { db } from '@/lib/db';
 import type { StrongsEntry, TSKReferenceItem } from '@/types/database';
 import { useUIStore } from '@/stores/uiStore';
+import { useBibleStore } from '@/stores/bibleStore';
+import { parseScriptureReference } from '@/lib/scriptureParser';
+import { fetchSelectedVerses } from '@/lib/bible/bibleProvider';
+import { joinSelectedVersesPlain } from '@/lib/bible/verseSelection';
+import { referenceDataService } from '@/lib/bible/ReferenceDataService';
 
 interface LectioStudyPopoverProps {
     verse: { book: string; chapter: number; verse: number; text: string };
@@ -29,9 +34,63 @@ export const LectioStudyPopover: React.FC<LectioStudyPopoverProps> = ({
     const [tskRefs, setTskRefs] = useState<TSKReferenceItem[]>([]);
     const [loadingTsk, setLoadingTsk] = useState(false);
     const [copied, setCopied] = useState(false);
+    const [selectedCrossRef, setSelectedCrossRef] = useState<{
+        displayRef: string;
+        book: string;
+        chapter: number;
+        verse: number;
+        text: string;
+        resolvedVersion: string;
+    } | null>(null);
+    const [loadingCrossRefPreview, setLoadingCrossRefPreview] = useState(false);
+
+    useEffect(() => {
+        setActiveTab(strongsId ? 'strongs' : 'crossrefs');
+        setSelectedCrossRef(null);
+    }, [strongsId, verse.book, verse.chapter, verse.verse]);
+
+    const handlePreviewCrossRef = async (refItem: TSKReferenceItem) => {
+        const parsed = parseScriptureReference(refItem.displayRef);
+        if (!parsed) {
+            onPinVerse(`(Cross-reference to ${refItem.displayRef})`, verseRef);
+            showToast(`Pinned cross-reference ${refItem.displayRef} to journal!`, 'success');
+            return;
+        }
+        setLoadingCrossRefPreview(true);
+        try {
+            const startV = parsed.verse || 1;
+            const endV = parsed.verseEnd && parsed.verseEnd >= startV ? Math.min(parsed.verseEnd, startV + 4) : startV;
+            const nums: number[] = [];
+            for (let n = startV; n <= endV; n++) nums.push(n);
+
+            const { verses: fetched, resolvedVersionId } = await fetchSelectedVerses(
+                versionId,
+                parsed.book,
+                parsed.chapter,
+                nums
+            );
+            const plain = fetched.length > 0
+                ? joinSelectedVersesPlain(fetched)
+                : 'Verse text unavailable offline for this reference.';
+
+            setSelectedCrossRef({
+                displayRef: refItem.displayRef,
+                book: parsed.book,
+                chapter: parsed.chapter,
+                verse: startV,
+                text: plain,
+                resolvedVersion: resolvedVersionId.toUpperCase(),
+            });
+        } catch (err) {
+            console.error('Failed to preview cross-ref:', err);
+            showToast('Could not load cross-reference preview.', 'error');
+        } finally {
+            setLoadingCrossRefPreview(false);
+        }
+    };
 
     const verseRef = `${verse.book} ${verse.chapter}:${verse.verse}`;
-    const verseKey = `${verse.book.toLowerCase().replace(/\s+/g, '-')}-${verse.chapter}-${verse.verse}`;
+    const verseKey = `${verse.book.toLowerCase()}-${verse.chapter}-${verse.verse}`;
 
     // 1. Fetch Strong's Entry if specified
     useEffect(() => {
@@ -50,17 +109,36 @@ export const LectioStudyPopover: React.FC<LectioStudyPopoverProps> = ({
         });
     }, [strongsId]);
 
-    // 2. Fetch TSK Cross References
+    // 2. Fetch TSK Cross References (auto-installing offline TSK dataset if not yet ingested)
     useEffect(() => {
+        let cancelled = false;
         setLoadingTsk(true);
-        dbHelpers.getTSKRefs(verseKey).then(refs => {
-            setTskRefs(refs.slice(0, 12)); // Top 12 refs
-            setLoadingTsk(false);
-        }).catch(err => {
-            console.error('Failed to load TSK refs:', err);
-            setLoadingTsk(false);
-        });
-    }, [verseKey]);
+        const loadTsk = async () => {
+            try {
+                const installed = await referenceDataService.isTSKInstalled();
+                if (!installed) {
+                    await referenceDataService.installTSK();
+                }
+                let refs = await referenceDataService.getTSKRefs(verseKey);
+                if (refs.length === 0 && verse.book.includes(' ')) {
+                    refs = await referenceDataService.getTSKRefs(
+                        `${verse.book.toLowerCase().replace(/\s+/g, '-')}-${verse.chapter}-${verse.verse}`
+                    );
+                }
+                if (!cancelled) {
+                    setTskRefs(refs.slice(0, 12));
+                }
+            } catch (err) {
+                console.error('Failed to load TSK refs:', err);
+            } finally {
+                if (!cancelled) setLoadingTsk(false);
+            }
+        };
+        void loadTsk();
+        return () => {
+            cancelled = true;
+        };
+    }, [verseKey, verse.book, verse.chapter, verse.verse]);
 
     const handleCopy = () => {
         navigator.clipboard.writeText(`"${verse.text}" — ${verseRef}`);
@@ -237,27 +315,90 @@ export const LectioStudyPopover: React.FC<LectioStudyPopoverProps> = ({
                                     <p className="text-xs">Finding cross-references...</p>
                                 </div>
                             ) : tskRefs.length > 0 ? (
-                                <div className="space-y-2">
-                                    <p className="text-[10px] uppercase font-black tracking-wider text-light-text-disabled mb-2">
-                                        Treasury of Scripture Knowledge Connections
+                                <div className="space-y-3">
+                                    <p className="text-[10px] uppercase font-black tracking-wider text-light-text-disabled">
+                                        Treasury of Scripture Knowledge — Tap any chip to read
                                     </p>
                                     <div className="grid grid-cols-2 gap-2">
-                                        {tskRefs.map((ref, idx) => (
-                                            <div
-                                                key={idx}
-                                                onClick={() => {
-                                                    onPinVerse(`(Cross-reference to ${ref.displayRef})`, verseRef);
-                                                    showToast(`Pinned cross-reference ${ref.displayRef} to journal!`, 'success');
-                                                }}
-                                                className="p-2.5 rounded-xl bg-light-background hover:bg-light-sidebar dark:bg-dark-background/50 dark:hover:bg-dark-elevated border border-light-border dark:border-dark-border cursor-pointer transition-all flex items-center justify-between group"
-                                            >
-                                                <span className="text-xs font-bold text-light-text-primary dark:text-dark-text-primary group-hover:text-primary transition-colors">
-                                                    {ref.displayRef}
-                                                </span>
-                                                <Pin size={12} className="opacity-0 group-hover:opacity-100 text-primary transition-opacity" />
-                                            </div>
-                                        ))}
+                                        {tskRefs.map((ref, idx) => {
+                                            const isPreviewing = selectedCrossRef?.displayRef === ref.displayRef;
+                                            return (
+                                                <button
+                                                    type="button"
+                                                    key={idx}
+                                                    data-testid={`lectio-tsk-chip-${idx}`}
+                                                    onClick={() => void handlePreviewCrossRef(ref)}
+                                                    className={`p-2.5 min-h-[40px] rounded-xl border cursor-pointer transition-all flex items-center justify-between text-left group ${
+                                                        isPreviewing
+                                                            ? 'bg-primary/15 border-primary text-primary shadow-sm'
+                                                            : 'bg-light-background hover:bg-light-sidebar dark:bg-dark-background/50 dark:hover:bg-dark-elevated border-light-border dark:border-dark-border'
+                                                    }`}
+                                                >
+                                                    <span className={`text-xs font-bold truncate ${isPreviewing ? 'text-primary' : 'text-light-text-primary dark:text-dark-text-primary group-hover:text-primary'}`}>
+                                                        {ref.displayRef}
+                                                    </span>
+                                                    <BookOpen size={12} className={isPreviewing ? 'text-primary shrink-0' : 'opacity-50 group-hover:opacity-100 text-primary shrink-0'} />
+                                                </button>
+                                            );
+                                        })}
                                     </div>
+
+                                    {loadingCrossRefPreview && (
+                                        <div className="p-3 rounded-xl bg-light-background dark:bg-dark-background/60 border border-light-border dark:border-dark-border flex items-center gap-2 text-xs text-light-text-secondary">
+                                            <Loader2 size={14} className="animate-spin text-primary" />
+                                            <span>Loading decrypted verse preview...</span>
+                                        </div>
+                                    )}
+
+                                    {selectedCrossRef && !loadingCrossRefPreview && (
+                                        <div
+                                            data-testid="lectio-tsk-preview"
+                                            className="p-3.5 rounded-2xl bg-primary/5 border border-primary/25 space-y-2.5"
+                                        >
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="text-xs font-black text-primary">
+                                                    {selectedCrossRef.displayRef}
+                                                </span>
+                                                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-primary/15 text-primary">
+                                                    {selectedCrossRef.resolvedVersion}
+                                                </span>
+                                            </div>
+                                            <p className="text-xs font-serif leading-relaxed text-light-text-primary dark:text-dark-text-primary">
+                                                "{selectedCrossRef.text}"
+                                            </p>
+                                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                                                <button
+                                                    type="button"
+                                                    data-testid="lectio-tsk-pin-quote-btn"
+                                                    onClick={() => {
+                                                        onPinVerse(selectedCrossRef.text, `${selectedCrossRef.displayRef} (${selectedCrossRef.resolvedVersion})`);
+                                                        showToast(`Quoted ${selectedCrossRef.displayRef} in journal!`, 'success');
+                                                    }}
+                                                    className="flex-1 min-h-[36px] px-3 py-1.5 rounded-xl bg-primary text-slate-900 font-black text-[11px] flex items-center justify-center gap-1.5 active:scale-95 transition-transform"
+                                                >
+                                                    <Pin size={12} />
+                                                    <span>Quote in Journal</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    data-testid="lectio-tsk-open-mini-bible-btn"
+                                                    onClick={() => {
+                                                        useBibleStore.getState().setBibleFocus({
+                                                            book: selectedCrossRef.book,
+                                                            chapter: selectedCrossRef.chapter,
+                                                            verse: selectedCrossRef.verse,
+                                                        });
+                                                        onClose();
+                                                        useUIStore.setState({ isBibleModalOpen: true });
+                                                    }}
+                                                    className="min-h-[36px] px-3 py-1.5 rounded-xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface text-[11px] font-bold text-light-text-primary dark:text-dark-text-primary hover:border-primary/40 hover:text-primary flex items-center gap-1.5 transition-colors"
+                                                >
+                                                    <ExternalLink size={12} />
+                                                    <span>Mini Bible</span>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
                                 </div>
                             ) : (
                                 <div className="text-center py-8 text-light-text-disabled text-xs space-y-1">

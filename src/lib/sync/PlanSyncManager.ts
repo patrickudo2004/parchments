@@ -22,11 +22,10 @@ export class PlanSyncManager {
         const doc = new Y.Doc();
         this.docs.set(roomHash, doc);
 
-        const signalingServers = [
-            'wss://parchments-signaling.patrickudo2004.deno.net',
-            'wss://signaling.yjs.dev',
-            'wss://y-webrtc.fly.dev',
-        ];
+        // NOTE: External Deno/Fly.dev/yjs.dev signaling servers have been retired
+        // (matching YjsService.ts). Keeping an empty signaling list prevents dead WebSocket
+        // ERR_NAME_NOT_RESOLVED console errors while preserving local/BroadcastChannel sync.
+        const signalingServers: string[] = [];
 
         const provider = new WebrtcProvider(`parchment-v1-${roomHash}`, doc, {
             signaling: signalingServers

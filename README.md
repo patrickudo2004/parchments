@@ -30,9 +30,9 @@ Parchments is a premium, offline-first Bible study and sermon composition worksp
 
 ---
 
-## 📥 Download & Install (`v0.2.20`)
+## 📥 Download & Install (`v0.2.22`)
 
-To get started with **Parchments v0.2.20**, download the native installer for your platform or launch instantly in your browser:
+To get started with **Parchments v0.2.22**, download the native installer for your platform or launch instantly in your browser:
 
 | Platform | Download Link | File Type |
 | :--- | :--- | :--- |

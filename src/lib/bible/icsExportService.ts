@@ -1,6 +1,5 @@
 import type { ReadingPlan } from '@/types/database';
 import { getDailySegments, advanceChapters } from '@/stores/readingPlanStore';
-import { BIBLE_BOOKS } from '@/lib/bible/BibleData';
 
 export interface CalendarDayEntry {
     date: Date;
@@ -8,6 +7,11 @@ export interface CalendarDayEntry {
     title: string;
     passagesSummary: string;
     description: string;
+}
+
+export interface IcsExportOptions {
+    /** Local reminder time in 24h "HH:MM" format (default "07:00"), or "all-day" for date-only events */
+    reminderTime?: string;
 }
 
 /**
@@ -114,11 +118,8 @@ export const generatePlanCalendarEntries = (plan: ReadingPlan): CalendarDayEntry
                 track.simulatedBook = nextPos.book;
                 track.simulatedChapter = nextPos.chapter;
 
-                if (track.endBook && nextPos.book === track.endBook) {
-                    const endBookData = BIBLE_BOOKS.find(b => b.name === track.endBook);
-                    if (endBookData && nextPos.chapter > endBookData.chapters) {
-                        track.isFinished = true;
-                    }
+                if (nextPos.isCompleted) {
+                    track.isFinished = true;
                 }
             }
         });
@@ -139,43 +140,82 @@ export const generatePlanCalendarEntries = (plan: ReadingPlan): CalendarDayEntry
 };
 
 /**
- * Builds RFC 5545 standard .ics file content
+ * Formats a Date as local floating iCalendar DateTime (YYYYMMDDTHHMMSS)
  */
-export const buildIcsString = (plan: ReadingPlan): string => {
+const formatIcsLocalDateTime = (date: Date, hours: number, minutes: number): string => {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    const hh = String(hours).padStart(2, '0');
+    const mm = String(minutes).padStart(2, '0');
+    return `${y}${m}${d}T${hh}${mm}00`;
+};
+
+/**
+ * Builds RFC 5545 standard .ics file content with configurable morning reminder time
+ * (default 07:00 local time so alerts never fire at 11:45 PM the night before).
+ */
+export const buildIcsString = (plan: ReadingPlan, options: IcsExportOptions = {}): string => {
     const entries = generatePlanCalendarEntries(plan);
     const now = formatIcsDateTime(new Date());
+    const reminderTime = options.reminderTime ?? '07:00';
+    const timeMatch = reminderTime !== 'all-day' ? reminderTime.match(/^(\d{1,2}):(\d{2})$/) : null;
 
-    let ics = [
+    const ics = [
         'BEGIN:VCALENDAR',
         'VERSION:2.0',
         'PRODID:-//Parchments App//Lectio Bible Reading Plan//EN',
         'CALSCALE:GREGORIAN',
         'METHOD:PUBLISH',
         `X-WR-CALNAME:${escapeIcsText(`Parchments - ${plan.name}`)}`,
-        'X-WR-TIMEZONE:UTC'
     ];
 
     entries.forEach((entry, idx) => {
-        // Schedule event at 07:00 AM local time or date-only
-        const dStart = formatIcsDate(entry.date);
         const uid = `lectio-${plan.id}-day-${entry.dayNumber}-${idx}@parchments.app`;
 
-        ics.push(
-            'BEGIN:VEVENT',
-            `UID:${uid}`,
-            `DTSTAMP:${now}`,
-            `DTSTART;VALUE=DATE:${dStart}`,
-            `SUMMARY:${escapeIcsText(`📖 ${entry.title}`)}`,
-            `DESCRIPTION:${escapeIcsText(entry.description)}`,
-            'STATUS:CONFIRMED',
-            'TRANSP:TRANSPARENT',
-            'BEGIN:VALARM',
-            'ACTION:DISPLAY',
-            'DESCRIPTION:Daily Bible Reading Reminder',
-            'TRIGGER:-PT15M',
-            'END:VALARM',
-            'END:VEVENT'
-        );
+        if (timeMatch) {
+            const startHour = Math.min(23, Math.max(0, parseInt(timeMatch[1], 10)));
+            const startMin = Math.min(59, Math.max(0, parseInt(timeMatch[2], 10)));
+            const totalEndMins = startHour * 60 + startMin + 15;
+            const endHour = Math.min(23, Math.floor(totalEndMins / 60));
+            const endMin = totalEndMins >= 24 * 60 ? 59 : totalEndMins % 60;
+
+            ics.push(
+                'BEGIN:VEVENT',
+                `UID:${uid}`,
+                `DTSTAMP:${now}`,
+                `DTSTART:${formatIcsLocalDateTime(entry.date, startHour, startMin)}`,
+                `DTEND:${formatIcsLocalDateTime(entry.date, endHour, endMin)}`,
+                `SUMMARY:${escapeIcsText(`📖 ${entry.title}`)}`,
+                `DESCRIPTION:${escapeIcsText(entry.description)}`,
+                'STATUS:CONFIRMED',
+                'TRANSP:TRANSPARENT',
+                'BEGIN:VALARM',
+                'ACTION:DISPLAY',
+                'DESCRIPTION:Daily Bible Reading Reminder',
+                'TRIGGER:-PT10M',
+                'END:VALARM',
+                'END:VEVENT'
+            );
+        } else {
+            const dStart = formatIcsDate(entry.date);
+            ics.push(
+                'BEGIN:VEVENT',
+                `UID:${uid}`,
+                `DTSTAMP:${now}`,
+                `DTSTART;VALUE=DATE:${dStart}`,
+                `SUMMARY:${escapeIcsText(`📖 ${entry.title}`)}`,
+                `DESCRIPTION:${escapeIcsText(entry.description)}`,
+                'STATUS:CONFIRMED',
+                'TRANSP:TRANSPARENT',
+                'BEGIN:VALARM',
+                'ACTION:DISPLAY',
+                'DESCRIPTION:Daily Bible Reading Reminder',
+                'TRIGGER;VALUE=DURATION:PT7H',
+                'END:VALARM',
+                'END:VEVENT'
+            );
+        }
     });
 
     ics.push('END:VCALENDAR');
@@ -183,10 +223,30 @@ export const buildIcsString = (plan: ReadingPlan): string => {
 };
 
 /**
+ * Formats a clean, church-group / WhatsApp-ready plain-text schedule for any Lectio plan.
+ */
+export const formatPlanScheduleText = (plan: ReadingPlan): string => {
+    const entries = generatePlanCalendarEntries(plan);
+    const lines: string[] = [
+        `📖 *${plan.name}*`,
+        `🗓️ ${entries.length}-Day Bible Reading Plan`,
+        '',
+    ];
+
+    entries.forEach((entry) => {
+        const dateLabel = entry.date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+        lines.push(`• *Day ${entry.dayNumber}* (${dateLabel}): ${entry.passagesSummary}`);
+    });
+
+    lines.push('', 'Study & journal together in Parchments: https://parchments-rust.vercel.app');
+    return lines.join('\n');
+};
+
+/**
  * Triggers universal cross-platform download of the .ics file
  */
-export const downloadPlanIcs = async (plan: ReadingPlan): Promise<void> => {
-    const icsContent = buildIcsString(plan);
+export const downloadPlanIcs = async (plan: ReadingPlan, options: IcsExportOptions = {}): Promise<void> => {
+    const icsContent = buildIcsString(plan, options);
     const fileName = `${plan.name.toLowerCase().replace(/[^a-z0-9]/g, '-')}-reading-plan.ics`;
 
     // 1. Try Web Share API with file if supported (iOS / Android Web)

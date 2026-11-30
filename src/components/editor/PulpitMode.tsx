@@ -35,44 +35,84 @@ interface PulpitModeProps {
 }
 
 export const PulpitMode: React.FC<PulpitModeProps> = ({ editor, title, onExit }) => {
-    const { currentNote, notes, localFiles, isLocalMode } = useNoteStore();
+    const { currentNote, notes, localFiles, isLocalMode, openTabIds, pinnedTabIds } = useNoteStore();
     const displayTitle = currentNote?.title || (currentNote as any)?.name || title || 'Untitled Sermon';
 
     const [scriptureTarget, setScriptureTarget] = useState<PulpitScriptureTarget | null>(null);
     const [isNoteSwitcherOpen, setIsNoteSwitcherOpen] = useState(false);
 
-    // Sunday Pulpit Deck: Quick-switch chips for multi-part sermons & announcements
+    // Sunday Pulpit Deck: Populated directly from Pinned & Open Document Tabs (#1-#4), falling back to recent notes
     const pulpitDeckNotes = useMemo(() => {
         const deck: any[] = [];
         const seen = new Set<string>();
-        if (currentNote) {
-            seen.add(String(currentNote.id));
-            deck.push(currentNote);
-        }
-        if (isLocalMode) {
-            localFiles
-                .filter(f => f.kind === 'file' && !seen.has(String(f.id)))
-                .slice(0, 3)
-                .forEach(f => {
-                    seen.add(String(f.id));
-                    deck.push({
+
+        const resolveItemById = (id: string) => {
+            if (currentNote && String(currentNote.id) === String(id)) return currentNote;
+            if (isLocalMode) {
+                const f = localFiles.find(item => item.kind === 'file' && String(item.id) === String(id));
+                if (f) {
+                    return {
                         id: f.id,
                         title: f.name.replace(/\.(md|html|txt)$/i, ''),
                         name: f.name,
                         kind: 'file',
-                        handle: f.handle
+                        handle: f.handle,
+                    };
+                }
+            }
+            return notes.find(n => String(n.id) === String(id)) || null;
+        };
+
+        // 1. Pinned tabs first, then remaining open tabs in exact tab bar order
+        const orderedTabIds = [
+            ...pinnedTabIds,
+            ...openTabIds.filter(id => !pinnedTabIds.includes(id)),
+        ];
+
+        for (const tabId of orderedTabIds) {
+            if (deck.length >= 4) break;
+            if (seen.has(String(tabId))) continue;
+            const resolved = resolveItemById(tabId);
+            if (resolved) {
+                seen.add(String(resolved.id));
+                deck.push(resolved);
+            }
+        }
+
+        // Ensure active note is always present in the 4-slot Sunday Deck
+        if (currentNote && !seen.has(String(currentNote.id))) {
+            if (deck.length >= 4) deck.pop();
+            seen.add(String(currentNote.id));
+            deck.unshift(currentNote);
+        }
+
+        // 2. Fallback to recent notes / local files when fewer than 2 tabs are open
+        if (deck.length < 4 && openTabIds.length < 2) {
+            if (isLocalMode) {
+                localFiles
+                    .filter(f => f.kind === 'file' && !seen.has(String(f.id)))
+                    .slice(0, 4 - deck.length)
+                    .forEach(f => {
+                        seen.add(String(f.id));
+                        deck.push({
+                            id: f.id,
+                            title: f.name.replace(/\.(md|html|txt)$/i, ''),
+                            name: f.name,
+                            kind: 'file',
+                            handle: f.handle
+                        });
                     });
+            }
+            notes
+                .filter(n => !seen.has(String(n.id)))
+                .slice(0, 4 - deck.length)
+                .forEach(n => {
+                    seen.add(String(n.id));
+                    deck.push(n);
                 });
         }
-        notes
-            .filter(n => !seen.has(String(n.id)))
-            .slice(0, 4 - deck.length)
-            .forEach(n => {
-                seen.add(String(n.id));
-                deck.push(n);
-            });
         return deck;
-    }, [currentNote, isLocalMode, localFiles, notes]);
+    }, [currentNote, isLocalMode, localFiles, notes, openTabIds, pinnedTabIds]);
 
     const {
         pulpitModeType,
@@ -1044,7 +1084,10 @@ export const PulpitMode: React.FC<PulpitModeProps> = ({ editor, title, onExit })
 
                         {/* Sunday Pulpit Deck: Quick-switch pinned sermon note chips */}
                         {pulpitDeckNotes.length > 1 && (
-                            <div className="flex items-center gap-1.5 px-3 sm:px-4 py-1.5 bg-black/10 dark:bg-white/5 border-t border-inherit overflow-x-auto no-scrollbar">
+                            <div
+                                data-testid="pulpit-deck-strip"
+                                className="flex items-center gap-1.5 px-3 sm:px-4 py-1.5 bg-black/10 dark:bg-white/5 border-t border-inherit overflow-x-auto no-scrollbar"
+                            >
                                 <span className="text-[9px] font-black uppercase tracking-widest opacity-60 shrink-0 mr-1 flex items-center gap-1">
                                     <FileText size={11} className="text-primary" /> Pulpit Deck:
                                 </span>
@@ -1054,6 +1097,7 @@ export const PulpitMode: React.FC<PulpitModeProps> = ({ editor, title, onExit })
                                     return (
                                         <button
                                             key={dn.id}
+                                            data-testid={`pulpit-deck-chip-${idx}`}
                                             onClick={() => handleSelectNoteFromSwitcher(dn)}
                                             className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-all shrink-0 active:scale-95 touch-manipulation min-h-[28px] ${isActive
                                                 ? isContrast ? 'bg-amber-400 text-black font-black' : 'bg-primary text-slate-900 font-extrabold shadow-sm'

@@ -479,8 +479,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                 {/* Status Bar */}
                 {!isFocusMode && !pulpitMode && !isMobile && <StatusBar />}
 
-                {/* Floating Modals Container */}
-                <div className="fixed inset-0 pointer-events-none z-[150]">
+                {/* Floating Modals Container (z-[175] renders cleanly above LectioMode z-[150]) */}
+                <div className="fixed inset-0 pointer-events-none z-[175]">
                     <div className="absolute inset-0 pointer-events-none">
                         <AnimatePresence>
                             {isBibleModalOpen && (

@@ -7,6 +7,11 @@ import {
     type BookMatchCount,
     type BibleSearchResponse
 } from '@/lib/search/bibleSearchEngine';
+import {
+    applyVerseSelectionClick,
+    normalizeVerseNumbers,
+    type VerseClickModifiers
+} from '@/lib/bible/verseSelection';
 
 interface BibleFocus {
     book: string;
@@ -40,6 +45,9 @@ interface BibleStore {
     interlinearEnabled: boolean;
     verseHoverPreviews: boolean;
     selectionRange: { start: number; end: number } | null;
+    selectedVerses: number[];
+    selectionAnchor: number | null;
+    isMultiSelectMode: boolean;
     isSearchOpen: boolean;
     searchQuery: string;
     searchResults: BibleVerse[];
@@ -66,6 +74,10 @@ interface BibleStore {
     toggleInterlinear: () => void;
     toggleVerseHoverPreviews: () => void;
     setSelectionRange: (range: { start: number; end: number } | null) => void;
+    toggleVerseSelection: (verseNum: number, opts?: VerseClickModifiers) => void;
+    setSelectedVerses: (verses: number[], anchor?: number | null) => void;
+    setMultiSelectMode: (enabled: boolean) => void;
+    clearVerseSelection: () => void;
     setSearchOpen: (open: boolean) => void;
     setSearchQuery: (query: string) => void;
     setSearchTestamentFilter: (testament: 'all' | 'ot' | 'nt') => void;
@@ -88,6 +100,9 @@ export const useBibleStore = create<BibleStore>()(
             bibleFocus: { book: 'John', chapter: 1, verse: null },
             interlinearEnabled: false,
             selectionRange: null,
+            selectedVerses: [],
+            selectionAnchor: null,
+            isMultiSelectMode: false,
             isSearchOpen: false,
             searchQuery: '',
             searchResults: [],
@@ -125,12 +140,85 @@ export const useBibleStore = create<BibleStore>()(
                 parallelVersions: state.parallelVersions.filter((v) => v !== version.toLowerCase())
             })),
 
-            setBibleFocus: (focus) => set({ bibleFocus: focus }),
+            setBibleFocus: (focus) => set((state) => {
+                const chapterChanged =
+                    !focus ||
+                    !state.bibleFocus ||
+                    focus.book !== state.bibleFocus.book ||
+                    focus.chapter !== state.bibleFocus.chapter;
+                return {
+                    bibleFocus: focus,
+                    ...(chapterChanged
+                        ? {
+                              selectionRange: null,
+                              selectedVerses: [],
+                              selectionAnchor: null,
+                              isMultiSelectMode: false,
+                          }
+                        : {})
+                };
+            }),
 
             toggleInterlinear: () => set((state) => ({ interlinearEnabled: !state.interlinearEnabled })),
 
             toggleVerseHoverPreviews: () => set((state) => ({ verseHoverPreviews: !state.verseHoverPreviews })),
-            setSelectionRange: (range) => set({ selectionRange: range }),
+
+            setSelectionRange: (range) => {
+                if (!range) {
+                    set({ selectionRange: null, selectedVerses: [], selectionAnchor: null, isMultiSelectMode: false });
+                    return;
+                }
+                const start = Math.min(range.start, range.end);
+                const end = Math.max(range.start, range.end);
+                const nums: number[] = [];
+                for (let v = start; v <= end; v++) nums.push(v);
+                set({ selectionRange: range, selectedVerses: nums, selectionAnchor: range.start });
+            },
+
+            toggleVerseSelection: (verseNum, opts = {}) => {
+                const state = get();
+                const res = applyVerseSelectionClick(
+                    state.selectedVerses,
+                    state.selectionAnchor,
+                    verseNum,
+                    {
+                        shiftKey: opts.shiftKey,
+                        ctrlOrMetaKey: opts.ctrlOrMetaKey,
+                        touchMultiMode: opts.touchMultiMode ?? state.isMultiSelectMode,
+                    }
+                );
+                const nextRange = res.selectedVerses.length > 0
+                    ? { start: res.selectedVerses[0], end: res.selectedVerses[res.selectedVerses.length - 1] }
+                    : null;
+                set({
+                    selectedVerses: res.selectedVerses,
+                    selectionAnchor: res.anchor,
+                    selectionRange: nextRange,
+                    ...(res.selectedVerses.length === 0 ? { isMultiSelectMode: false } : {})
+                });
+            },
+
+            setSelectedVerses: (verses, anchor) => {
+                const normalized = normalizeVerseNumbers(verses);
+                const nextRange = normalized.length > 0
+                    ? { start: normalized[0], end: normalized[normalized.length - 1] }
+                    : null;
+                set({
+                    selectedVerses: normalized,
+                    selectionAnchor: anchor !== undefined ? anchor : (normalized.length > 0 ? normalized[normalized.length - 1] : null),
+                    selectionRange: nextRange,
+                    ...(normalized.length === 0 ? { isMultiSelectMode: false } : {})
+                });
+            },
+
+            setMultiSelectMode: (enabled) => set({ isMultiSelectMode: enabled }),
+
+            clearVerseSelection: () => set({
+                selectedVerses: [],
+                selectionAnchor: null,
+                selectionRange: null,
+                isMultiSelectMode: false,
+            }),
 
             setSearchOpen: (open) => set({
                 isSearchOpen: open,

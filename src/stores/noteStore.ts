@@ -271,6 +271,19 @@ interface NoteStore {
     selectedFolderId: string | null;
     setSelectedFolderId: (id: string | null) => void;
 
+    // Multi-Document Tab State (IDE / Obsidian-style workspace tabs)
+    openTabIds: string[];
+    pinnedTabIds: string[];
+    tabScrollPositions: Record<string, number>;
+    openNoteTab: (noteId: string) => Promise<void>;
+    closeNoteTab: (noteId: string) => Promise<void>;
+    closeOtherTabs: (keepNoteId: string) => void;
+    closeAllTabs: () => void;
+    togglePinTab: (noteId: string) => void;
+    reorderTabs: (fromId: string, toId: string) => void;
+    saveTabScrollPosition: (noteId: string, scrollTop: number) => void;
+    pruneRemovedTabs: (removedIds: string[]) => Promise<void>;
+
     // Sync Actions
     broadcastFolderChange: (folderId: string | null) => Promise<void>;
     broadcastNoteDeletion: (folderId: string | null, noteId: string) => Promise<void>;
@@ -317,6 +330,60 @@ const autoSandboxInit = checkIsAutoSandbox();
 const savedStorageFoundation = typeof window !== 'undefined' ? (localStorage.getItem('parchments-storage-foundation') as 'local' | 'browser' | null) : null;
 const savedLastFolderName = typeof window !== 'undefined' ? localStorage.getItem('parchments-last-folder-name') : null;
 
+const TAB_STORAGE_KEY_PREFIX = 'parchments-doc-tabs-v1';
+
+interface PersistedTabsState {
+    openTabIds: string[];
+    pinnedTabIds: string[];
+    activeTabId: string | null;
+}
+
+function getTabStorageKey(isLocal: boolean): string {
+    return `${TAB_STORAGE_KEY_PREFIX}:${isLocal ? 'local' : 'browser'}`;
+}
+
+function loadPersistedTabs(isLocal: boolean): PersistedTabsState {
+    if (typeof window === 'undefined') return { openTabIds: [], pinnedTabIds: [], activeTabId: null };
+    try {
+        const raw = localStorage.getItem(getTabStorageKey(isLocal));
+        if (!raw) return { openTabIds: [], pinnedTabIds: [], activeTabId: null };
+        const parsed = JSON.parse(raw);
+        const rawOpen: string[] = Array.isArray(parsed?.openTabIds)
+            ? parsed.openTabIds.filter((id: unknown): id is string => typeof id === 'string')
+            : [];
+        const openTabIds: string[] = Array.from(new Set(rawOpen));
+        const rawPinned: string[] = Array.isArray(parsed?.pinnedTabIds)
+            ? parsed.pinnedTabIds.filter((id: unknown): id is string => typeof id === 'string' && openTabIds.includes(id))
+            : [];
+        const pinnedTabIds: string[] = Array.from(new Set(rawPinned));
+        const activeTabId = typeof parsed?.activeTabId === 'string' && openTabIds.includes(parsed.activeTabId)
+            ? parsed.activeTabId
+            : null;
+        return { openTabIds, pinnedTabIds, activeTabId };
+    } catch {
+        return { openTabIds: [], pinnedTabIds: [], activeTabId: null };
+    }
+}
+
+function persistTabs(isLocal: boolean, openTabIds: string[], pinnedTabIds: string[], activeTabId: string | null): void {
+    if (typeof window === 'undefined') return;
+    try {
+        localStorage.setItem(getTabStorageKey(isLocal), JSON.stringify({ openTabIds, pinnedTabIds, activeTabId }));
+    } catch {
+        // Ignore storage quota errors
+    }
+}
+
+function orderTabsPinnedFirst(openTabIds: string[], pinnedTabIds: string[]): string[] {
+    const pinnedSet = new Set(pinnedTabIds);
+    const pinned = openTabIds.filter((id) => pinnedSet.has(id));
+    const unpinned = openTabIds.filter((id) => !pinnedSet.has(id));
+    return [...pinned, ...unpinned];
+}
+
+const initialIsLocalMode = savedStorageFoundation === 'local' ? !autoSandboxInit : false;
+const initialPersistedTabs = loadPersistedTabs(initialIsLocalMode);
+
 export const useNoteStore = create<NoteStore>((set, get) => ({
     currentNote: null,
     notes: [],
@@ -325,6 +392,9 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
     isLoading: false,
     selectedFolderId: null,
     setSelectedFolderId: (id) => set({ selectedFolderId: id }),
+    openTabIds: initialPersistedTabs.openTabIds,
+    pinnedTabIds: initialPersistedTabs.pinnedTabIds,
+    tabScrollPositions: {},
     storageFoundation: savedStorageFoundation,
     lastLocalFolderName: savedLastFolderName,
     pendingLocalRawHandle: null,
@@ -332,7 +402,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
     isMigrationModalOpen: false,
     pendingMigrationCount: 0,
     setIsMigrationModalOpen: (open) => set({ isMigrationModalOpen: open }),
-    isLocalMode: savedStorageFoundation === 'local' ? !autoSandboxInit : false,
+    isLocalMode: initialIsLocalMode,
     localDirectoryHandle: null,
     localFiles: [],
     currentFileHandle: null,
@@ -410,6 +480,33 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
     loadNotes: async () => {
         set({ isLoading: true });
         const notes = await db.notes.toArray();
+        const { isLocalMode, currentNote } = get();
+        if (!isLocalMode) {
+            const persisted = loadPersistedTabs(false);
+            const existingIds = new Set(notes.map((n) => n.id));
+            const validOpen = orderTabsPinnedFirst(
+                (get().openTabIds.length > 0 ? get().openTabIds : persisted.openTabIds).filter((id) => existingIds.has(id)),
+                (get().pinnedTabIds.length > 0 ? get().pinnedTabIds : persisted.pinnedTabIds).filter((id) => existingIds.has(id))
+            );
+            const validPinned = (get().pinnedTabIds.length > 0 ? get().pinnedTabIds : persisted.pinnedTabIds).filter((id) => validOpen.includes(id));
+
+            let nextCurrent = currentNote;
+            if (!nextCurrent && persisted.activeTabId && existingIds.has(persisted.activeTabId)) {
+                nextCurrent = notes.find((n) => n.id === persisted.activeTabId) || null;
+            }
+            if (nextCurrent && !validOpen.includes(nextCurrent.id)) {
+                validOpen.push(nextCurrent.id);
+            }
+            persistTabs(false, validOpen, validPinned, nextCurrent?.id || null);
+            set({
+                notes,
+                isLoading: false,
+                openTabIds: validOpen,
+                pinnedTabIds: validPinned,
+                currentNote: nextCurrent,
+            });
+            return;
+        }
         set({ notes, isLoading: false });
     },
 
@@ -508,8 +605,10 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
             tags: [],
             type: 'text',
         }, forceId);
-        const { notes, broadcastFolderChange } = get();
-        set({ notes: [...notes, note], currentNote: note });
+        const { notes, broadcastFolderChange, openTabIds, pinnedTabIds } = get();
+        const nextTabs = openTabIds.includes(note.id) ? openTabIds : [...openTabIds, note.id];
+        persistTabs(false, nextTabs, pinnedTabIds, note.id);
+        set({ notes: [...notes, note], currentNote: note, openTabIds: nextTabs });
         broadcastFolderChange(targetFolderId);
         return note;
     },
@@ -546,8 +645,10 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
             tags: [],
             type: 'text',
         });
-        const { notes, broadcastFolderChange } = get();
-        set({ notes: [...notes, note], currentNote: note });
+        const { notes, broadcastFolderChange, openTabIds, pinnedTabIds } = get();
+        const nextTabs = openTabIds.includes(note.id) ? openTabIds : [...openTabIds, note.id];
+        persistTabs(false, nextTabs, pinnedTabIds, note.id);
+        set({ notes: [...notes, note], currentNote: note, openTabIds: nextTabs });
         broadcastFolderChange(targetFolderId);
         return note;
     },
@@ -586,8 +687,10 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
             duration,
             transcript: transcript || '',
         });
-        const { notes, broadcastFolderChange } = get();
-        set({ notes: [...notes, note], currentNote: note });
+        const { notes, broadcastFolderChange, openTabIds, pinnedTabIds } = get();
+        const nextTabs = openTabIds.includes(note.id) ? openTabIds : [...openTabIds, note.id];
+        persistTabs(false, nextTabs, pinnedTabIds, note.id);
+        set({ notes: [...notes, note], currentNote: note, openTabIds: nextTabs });
         useUIStore.getState().activeEditor?.commands.setContent(initialHtml);
         broadcastFolderChange(targetFolderId);
 
@@ -721,10 +824,8 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                         console.warn('[deleteNote] Note audio cleanup notice:', audioErr);
                     }
 
-                    if (currentNote?.id === id) {
-                        set({ currentNote: null, currentFileHandle: null });
-                    }
                     await get().refreshLocalFiles(true);
+                    await get().pruneRemovedTabs([id]);
 
                     get().broadcastFolderChange(item.parentId);
                 } catch (error) {
@@ -740,6 +841,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                 notes: notes.filter((n) => n.id !== id),
                 currentNote: currentNote?.id === id ? null : currentNote,
             });
+            await get().pruneRemovedTabs([id]);
             get().broadcastNoteDeletion(folderId, id);
         }
     },
@@ -766,7 +868,13 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                     if (currentNote?.folderId === id || (normId && normalizeFsPath(currentNote?.folderId)?.startsWith(normId))) {
                         set({ currentNote: null, currentFileHandle: null });
                     }
+                    const removedLocalIds = localFiles
+                        .filter(f => f.kind === 'file' && (f.parentId === id || (normId && normalizeFsPath(f.parentId)?.startsWith(normId))))
+                        .map(f => f.id);
                     await get().refreshLocalFiles(true);
+                    if (removedLocalIds.length > 0) {
+                        await get().pruneRemovedTabs(removedLocalIds);
+                    }
 
                     if (item.parentId) {
                         get().broadcastNoteDeletion(item.parentId, item.id);
@@ -806,6 +914,9 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                 selectedFolderId: get().selectedFolderId && descendantFolderIds.has(get().selectedFolderId!) ? null : get().selectedFolderId,
                 currentNote: currentNote && deletedNoteIds.has(currentNote.id) ? null : currentNote,
             });
+            if (deletedNoteIds.size > 0) {
+                await get().pruneRemovedTabs(Array.from(deletedNoteIds));
+            }
             useUIStore.getState().showToast(`Permanently deleted "${targetFolder?.name || 'Folder'}"`, 'info');
         }
     },
@@ -924,6 +1035,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                     set({ currentNote: null, currentFileHandle: null });
                 }
                 await get().refreshLocalFiles(true);
+                await get().pruneRemovedTabs([id]);
                 await get().loadTrash();
                 useUIStore.getState().showToast(`Moved "${item.name}" to Trash`, 'info');
             } catch (err) {
@@ -954,6 +1066,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
             notes: notes.filter(n => n.id !== id),
             currentNote: currentNote?.id === id ? null : currentNote,
         });
+        await get().pruneRemovedTabs([id]);
         await get().loadTrash();
         useUIStore.getState().showToast(`Moved "${record.name}" to Trash`, 'info');
     },
@@ -1002,7 +1115,13 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                 if (currentNote?.folderId === id || (normId && normalizeFsPath(currentNote?.folderId)?.startsWith(normId))) {
                     set({ currentNote: null, currentFileHandle: null });
                 }
+                const removedLocalIds = localFiles
+                    .filter(f => f.kind === 'file' && (f.parentId === id || (normId && normalizeFsPath(f.parentId)?.startsWith(normId))))
+                    .map(f => f.id);
                 await get().refreshLocalFiles(true);
+                if (removedLocalIds.length > 0) {
+                    await get().pruneRemovedTabs(removedLocalIds);
+                }
                 await get().loadTrash();
                 useUIStore.getState().showToast(`Moved folder "${item.name}" to Trash`, 'info');
             } catch (err) {
@@ -1058,6 +1177,9 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
             selectedFolderId: get().selectedFolderId && descFolderIds.has(get().selectedFolderId!) ? null : get().selectedFolderId,
             currentNote: currentNote && deletedNoteIds.has(currentNote.id) ? null : currentNote,
         });
+        if (deletedNoteIds.size > 0) {
+            await get().pruneRemovedTabs(Array.from(deletedNoteIds));
+        }
         await get().loadTrash();
         useUIStore.getState().showToast(`Moved folder "${targetFolder.name}" to Trash`, 'info');
     },
@@ -1431,8 +1553,199 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
         useUIStore.getState().showToast(`Moved folder "${currentFolder.name}"`, 'success');
     },
 
+    openNoteTab: async (noteId: string) => {
+        const { isLocalMode, notes, localFiles, openTabIds, pinnedTabIds } = get();
+        if (isLocalMode) {
+            const file = localFiles.find(f => f.id === noteId && f.kind === 'file');
+            if (file) {
+                await get().openLocalFile(file);
+            }
+            return;
+        }
+        const target = notes.find(n => n.id === noteId) || (await db.notes.get(noteId));
+        if (!target) {
+            // Prune stale tab id
+            await get().pruneRemovedTabs([noteId]);
+            return;
+        }
+        const nextTabs = openTabIds.includes(target.id) ? openTabIds : [...openTabIds, target.id];
+        persistTabs(false, nextTabs, pinnedTabIds, target.id);
+        set({ openTabIds: nextTabs });
+        get().setCurrentNote(target);
+    },
+
+    closeNoteTab: async (noteId: string) => {
+        const { isLocalMode, openTabIds, pinnedTabIds, tabScrollPositions, currentNote, notes, localFiles } = get();
+        const idx = openTabIds.indexOf(noteId);
+        if (idx === -1 && currentNote?.id !== noteId) return;
+
+        const nextTabs = openTabIds.filter(id => id !== noteId);
+        const nextPinned = pinnedTabIds.filter(id => id !== noteId);
+        const nextScroll = { ...tabScrollPositions };
+        delete nextScroll[noteId];
+
+        let nextActiveId: string | null = currentNote?.id || null;
+        if (currentNote?.id === noteId) {
+            // Pick right neighbor, or left neighbor, or null
+            nextActiveId = nextTabs[idx] || nextTabs[idx - 1] || null;
+        }
+
+        persistTabs(isLocalMode, nextTabs, nextPinned, nextActiveId);
+        set({
+            openTabIds: nextTabs,
+            pinnedTabIds: nextPinned,
+            tabScrollPositions: nextScroll,
+        });
+
+        if (currentNote?.id === noteId) {
+            if (!nextActiveId) {
+                set({ currentNote: null, currentFileHandle: null });
+            } else if (isLocalMode) {
+                const file = localFiles.find(f => f.id === nextActiveId && f.kind === 'file');
+                if (file) {
+                    await get().openLocalFile(file);
+                } else {
+                    set({ currentNote: null, currentFileHandle: null });
+                }
+            } else {
+                const target = notes.find(n => n.id === nextActiveId) || (await db.notes.get(nextActiveId));
+                if (target) {
+                    get().setCurrentNote(target);
+                } else {
+                    set({ currentNote: null });
+                }
+            }
+        }
+    },
+
+    closeOtherTabs: (keepNoteId: string) => {
+        const { isLocalMode, openTabIds, pinnedTabIds, tabScrollPositions } = get();
+        const keepSet = new Set([...pinnedTabIds, keepNoteId]);
+        const nextTabs = orderTabsPinnedFirst(
+            openTabIds.filter(id => keepSet.has(id)),
+            pinnedTabIds
+        );
+        if (!nextTabs.includes(keepNoteId)) {
+            nextTabs.push(keepNoteId);
+        }
+        const nextPinned = pinnedTabIds.filter(id => nextTabs.includes(id));
+        const nextScroll: Record<string, number> = {};
+        for (const id of nextTabs) {
+            if (tabScrollPositions[id] !== undefined) nextScroll[id] = tabScrollPositions[id];
+        }
+        persistTabs(isLocalMode, nextTabs, nextPinned, keepNoteId);
+        set({ openTabIds: nextTabs, pinnedTabIds: nextPinned, tabScrollPositions: nextScroll });
+        if (get().currentNote?.id !== keepNoteId) {
+            void get().openNoteTab(keepNoteId);
+        }
+    },
+
+    closeAllTabs: () => {
+        const { isLocalMode } = get();
+        persistTabs(isLocalMode, [], [], null);
+        set({
+            openTabIds: [],
+            pinnedTabIds: [],
+            tabScrollPositions: {},
+            currentNote: null,
+            currentFileHandle: null,
+        });
+    },
+
+    togglePinTab: (noteId: string) => {
+        const { isLocalMode, openTabIds, pinnedTabIds, currentNote } = get();
+        const isPinned = pinnedTabIds.includes(noteId);
+        const nextPinned = isPinned
+            ? pinnedTabIds.filter(id => id !== noteId)
+            : [...pinnedTabIds, noteId];
+        const baseTabs = openTabIds.includes(noteId) ? openTabIds : [...openTabIds, noteId];
+        const nextTabs = orderTabsPinnedFirst(baseTabs, nextPinned);
+        persistTabs(isLocalMode, nextTabs, nextPinned, currentNote?.id || null);
+        set({ openTabIds: nextTabs, pinnedTabIds: nextPinned });
+    },
+
+    reorderTabs: (fromId: string, toId: string) => {
+        if (fromId === toId) return;
+        const { isLocalMode, openTabIds, pinnedTabIds, currentNote } = get();
+        const fromIdx = openTabIds.indexOf(fromId);
+        const toIdx = openTabIds.indexOf(toId);
+        if (fromIdx === -1 || toIdx === -1) return;
+
+        // Keep pinned tabs in the pinned zone and unpinned in the unpinned zone
+        const fromPinned = pinnedTabIds.includes(fromId);
+        const toPinned = pinnedTabIds.includes(toId);
+        if (fromPinned !== toPinned) return;
+
+        const nextTabs = [...openTabIds];
+        const [moved] = nextTabs.splice(fromIdx, 1);
+        nextTabs.splice(toIdx, 0, moved);
+
+        const nextPinned = fromPinned
+            ? nextTabs.filter(id => pinnedTabIds.includes(id))
+            : pinnedTabIds;
+
+        persistTabs(isLocalMode, nextTabs, nextPinned, currentNote?.id || null);
+        set({ openTabIds: nextTabs, pinnedTabIds: nextPinned });
+    },
+
+    saveTabScrollPosition: (noteId: string, scrollTop: number) => {
+        set((state) => ({
+            tabScrollPositions: {
+                ...state.tabScrollPositions,
+                [noteId]: Math.max(0, Math.round(scrollTop)),
+            },
+        }));
+    },
+
+    pruneRemovedTabs: async (removedIds: string[]) => {
+        if (removedIds.length === 0) return;
+        const removedSet = new Set(removedIds);
+        const { isLocalMode, openTabIds, pinnedTabIds, tabScrollPositions, currentNote, notes, localFiles } = get();
+        const hadRemoved = openTabIds.some(id => removedSet.has(id)) || pinnedTabIds.some(id => removedSet.has(id));
+        if (!hadRemoved && (!currentNote || !removedSet.has(currentNote.id))) return;
+
+        // Determine nearest surviving tab if the active tab was removed
+        const activeWasRemoved = !currentNote || removedSet.has(currentNote.id);
+        const oldActiveIdx = currentNote ? openTabIds.indexOf(currentNote.id) : -1;
+
+        const nextTabs = openTabIds.filter(id => !removedSet.has(id));
+        const nextPinned = pinnedTabIds.filter(id => !removedSet.has(id));
+        const nextScroll = { ...tabScrollPositions };
+        for (const id of removedIds) delete nextScroll[id];
+
+        let fallbackId: string | null = currentNote && !removedSet.has(currentNote.id) ? currentNote.id : null;
+        if (activeWasRemoved && nextTabs.length > 0 && oldActiveIdx !== -1) {
+            fallbackId = nextTabs[Math.min(oldActiveIdx, nextTabs.length - 1)] || null;
+        }
+
+        persistTabs(isLocalMode, nextTabs, nextPinned, fallbackId);
+        set({
+            openTabIds: nextTabs,
+            pinnedTabIds: nextPinned,
+            tabScrollPositions: nextScroll,
+        });
+
+        if (activeWasRemoved && fallbackId) {
+            if (isLocalMode) {
+                const file = localFiles.find(f => f.id === fallbackId && f.kind === 'file');
+                if (file) await get().openLocalFile(file);
+            } else {
+                const target = notes.find(n => n.id === fallbackId) || (await db.notes.get(fallbackId));
+                if (target) get().setCurrentNote(target);
+            }
+        }
+    },
+
     setCurrentNote: (note) => {
-        set({ currentNote: note });
+        const { isLocalMode, openTabIds, pinnedTabIds } = get();
+        if (note) {
+            const nextTabs = openTabIds.includes(note.id) ? openTabIds : [...openTabIds, note.id];
+            persistTabs(isLocalMode, nextTabs, pinnedTabIds, note.id);
+            set({ currentNote: note, openTabIds: nextTabs });
+        } else {
+            persistTabs(isLocalMode, openTabIds, pinnedTabIds, null);
+            set({ currentNote: null });
+        }
         if (note && note.content) {
             // Check for plan progress in metadata
             const metaMatch = note.content.match(/<!--\s*parchments-meta:\s*(.*?)\s*-->/);
@@ -1506,6 +1819,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
             const dbNotesCount = await db.notes.count();
             const shouldPromptMigration = dbNotesCount > 0;
 
+            const localTabs = loadPersistedTabs(true);
             set({
                 isLocalMode: true,
                 storageFoundation: 'local',
@@ -1517,6 +1831,8 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                 currentNote: null,
                 currentFileHandle: null,
                 selectedFolderId: null,
+                openTabIds: localTabs.openTabIds,
+                pinnedTabIds: localTabs.pinnedTabIds,
                 pendingMigrationCount: dbNotesCount,
                 isMigrationModalOpen: shouldPromptMigration
             });
@@ -1554,6 +1870,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
     selectStorageFoundation: async (type: 'local' | 'browser') => {
         if (type === 'browser') {
             localStorage.setItem('parchments-storage-foundation', 'browser');
+            const browserTabs = loadPersistedTabs(false);
             set({
                 storageFoundation: 'browser',
                 isLocalMode: false,
@@ -1561,7 +1878,9 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                 hasStudyspace: true,
                 currentNote: null,
                 currentFileHandle: null,
-                selectedFolderId: null
+                selectedFolderId: null,
+                openTabIds: browserTabs.openTabIds,
+                pinnedTabIds: browserTabs.pinnedTabIds,
             });
             await get().loadFolders();
             await get().loadNotes();
@@ -2276,10 +2595,14 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                 updatedAt: Date.now(),
                 ...(Object.keys(parsedFrontmatter).length > 0 ? { metadata: parsedFrontmatter } : {}),
             };
+            const { openTabIds, pinnedTabIds } = get();
+            const nextTabs = openTabIds.includes(tempNote.id) ? openTabIds : [...openTabIds, tempNote.id];
+            persistTabs(true, nextTabs, pinnedTabIds, tempNote.id);
             set({ 
                 currentNote: tempNote, 
                 currentFileHandle: targetHandle,
-                selectedFolderId: item.parentId ?? null 
+                selectedFolderId: item.parentId ?? null,
+                openTabIds: nextTabs,
             });
         } catch (error) {
             console.error('Failed to read file:', error);
@@ -2454,6 +2777,13 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
 
         // If targetNoteId is specified and differs from current active note (e.g. background flush on note switch or close)
         if (targetNoteId && (!currentNote || currentNote.id !== targetNoteId)) {
+            const nowTs = Date.now();
+            // Optimistically update in-memory notes immediately so rapid tab switching never reads stale content
+            set((state) => ({
+                notes: state.notes.map(n =>
+                    n.id === targetNoteId ? { ...n, title, content, updatedAt: nowTs } : n
+                ),
+            }));
             try {
                 const localTarget = localFiles.find(f => f.id === targetNoteId && f.kind === 'file');
                 if (isLocalMode && localTarget?.handle) {
@@ -2480,13 +2810,9 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                     await db.notes.update(targetNoteId, {
                         title,
                         content,
-                        updatedAt: Date.now()
+                        updatedAt: nowTs
                     });
                 }
-                const updatedNotes = notes.map(n =>
-                    n.id === targetNoteId ? { ...n, title, content, updatedAt: Date.now() } : n
-                );
-                set({ notes: updatedNotes });
             } catch (err) {
                 console.error('[NoteStore] Failed targeted note save:', err);
             }

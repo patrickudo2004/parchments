@@ -43,8 +43,10 @@ interface RichTextEditorProps {
 }
 
 export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, identity, shouldSync }) => {
-    const { currentNote, saveCurrentNote, saveLocalAsset, updateCurrentNoteMetadata, updateNoteTranscript } = useNoteStore();
+    const { currentNote, saveCurrentNote, saveLocalAsset, updateCurrentNoteMetadata, updateNoteTranscript, saveTabScrollPosition } = useNoteStore();
     const titleRef = React.useRef<HTMLTextAreaElement>(null);
+    const editorScrollRef = React.useRef<HTMLDivElement>(null);
+    const latestScrollTopRef = React.useRef<number>(0);
     const {
         writingLayout,
         editorFontFamily,
@@ -203,9 +205,28 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
         activeNoteIdRef.current = currentId;
     }, [currentNote?.id, saveCurrentNote]);
 
-    // On unmount, flush any remaining pending save
+    // Restore saved scroll position when opening/switching to a tab
+    useEffect(() => {
+        const noteId = currentNote?.id;
+        if (!noteId) return;
+        const savedScroll = useNoteStore.getState().tabScrollPositions[noteId];
+        if (typeof savedScroll === 'number' && savedScroll > 0) {
+            const raf = requestAnimationFrame(() => {
+                if (editorScrollRef.current) {
+                    editorScrollRef.current.scrollTop = savedScroll;
+                    latestScrollTopRef.current = savedScroll;
+                }
+            });
+            return () => cancelAnimationFrame(raf);
+        }
+    }, [currentNote?.id]);
+
+    // On unmount, flush any remaining pending save and persist scroll position
     useEffect(() => {
         return () => {
+            if (activeNoteIdRef.current) {
+                saveTabScrollPosition(activeNoteIdRef.current, latestScrollTopRef.current);
+            }
             if (saveTimeoutRef.current) {
                 clearTimeout(saveTimeoutRef.current);
                 saveTimeoutRef.current = null;
@@ -216,7 +237,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                 saveCurrentNote(t, c, nid);
             }
         };
-    }, [saveCurrentNote]);
+    }, [saveCurrentNote, saveTabScrollPosition]);
 
     // Unified Save Logic via Store
     const saveToDB = async (newTitle: string, newContent: string, targetId?: string) => {
@@ -628,7 +649,18 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                     </button>
                 </div>
             )}
-            <div className="flex-1 overflow-y-auto custom-scrollbar">
+            <div
+                ref={editorScrollRef}
+                data-testid="editor-scroll-container"
+                onScroll={(e) => {
+                    const top = e.currentTarget.scrollTop;
+                    latestScrollTopRef.current = top;
+                    if (activeNoteIdRef.current) {
+                        saveTabScrollPosition(activeNoteIdRef.current, top);
+                    }
+                }}
+                className="flex-1 overflow-y-auto custom-scrollbar"
+            >
                 <div
                     className={`mx-auto py-8 px-4 md:py-16 md:px-8 min-h-full transition-all duration-500 ${writingLayout === 'centered' ? 'max-w-4xl shadow-sm bg-light-surface dark:bg-dark-background/30' : 'max-w-none'
                         }`}

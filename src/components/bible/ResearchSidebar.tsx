@@ -50,10 +50,13 @@ export const ResearchSidebar: React.FC<{ isIndependent?: boolean }> = ({ isIndep
     const handleInsertToEditor = (pin: PinItem, refOnly = false) => {
         let content = '';
         if (refOnly) {
-            const { book, chapter, verse, verseEnd } = pin.metadata || {};
+            const { book, chapter, verse, verseEnd, segments } = pin.metadata || {};
             if (book && chapter && verse) {
+                const segAttr = Array.isArray(segments) && segments.length > 0
+                    ? ` data-segments="${segments.map((s: any) => s.verseEnd ? `${s.verse}-${s.verseEnd}` : `${s.verse}`).join(', ')}"`
+                    : '';
                 // We use structured HTML that TipTap's ScriptureExtension will recognize
-                content = `<span data-book="${book}" data-chapter="${chapter}" data-verse="${verse}" ${verseEnd ? `data-verse-end="${verseEnd}"` : ''}>${pin.reference}</span>`;
+                content = `<span class="scripture-ref" data-book="${book}" data-chapter="${chapter}" data-verse="${verse}"${verseEnd ? ` data-verse-end="${verseEnd}"` : ''}${segAttr}>${pin.reference}</span>`;
             } else {
                 content = `<span class="font-bold text-primary">${pin.reference}</span>`;
             }
@@ -225,25 +228,28 @@ export const ResearchSidebar: React.FC<{ isIndependent?: boolean }> = ({ isIndep
                                                 {pin.reference}
                                             </span>
                                         </div>
-                                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                        <div className="flex items-center gap-1 opacity-90 md:opacity-60 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity shrink-0">
                                             <button
                                                 onClick={() => handleInsertToEditor(pin, true)}
-                                                className="p-1.5 rounded-lg hover:bg-primary/10 text-primary transition-colors"
+                                                className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-primary/10 text-primary transition-colors touch-manipulation"
                                                 title="Insert Reference Only"
+                                                data-testid="pin-insert-ref-btn"
                                             >
                                                 {copiedId === pin.id + '-ref' ? <Check size={14} /> : <LinkIcon size={14} />}
                                             </button>
                                             <button
                                                 onClick={() => handleInsertToEditor(pin)}
-                                                className="p-1.5 rounded-lg hover:bg-primary/10 text-primary transition-colors"
+                                                className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-primary/10 text-primary transition-colors touch-manipulation"
                                                 title="Insert Full Citation"
+                                                data-testid="pin-insert-quote-btn"
                                             >
                                                 {copiedId === pin.id ? <Check size={14} /> : <Copy size={14} />}
                                             </button>
                                             <button
                                                 onClick={() => unpinItem(pin.id)}
-                                                className="p-1.5 rounded-lg hover:bg-red-500/10 text-light-text-disabled hover:text-red-500 transition-colors"
+                                                className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-red-500/10 text-light-text-disabled hover:text-red-500 transition-colors touch-manipulation"
                                                 title="Remove"
+                                                data-testid="pin-remove-btn"
                                             >
                                                 <Trash2 size={14} />
                                             </button>

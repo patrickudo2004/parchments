@@ -13,19 +13,46 @@ async fn start_sync_server(
     app_handle: tauri::AppHandle,
     note_id: String,
     note_title: String,
+    initial_html: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    let (port, token, code) =
-        sync_server::start_server(state.inner().clone(), note_id, note_title, app_handle).await?;
+    let (port, token, host_secret, code) = sync_server::start_server(
+        state.inner().clone(),
+        note_id,
+        note_title,
+        initial_html.unwrap_or_default(),
+        app_handle,
+    )
+    .await?;
 
     let ip = sync_server::get_local_ip().unwrap_or_else(|| "127.0.0.1".to_string());
 
     Ok(serde_json::json!({
         "port": port,
         "token": token,
+        "hostSecret": host_secret,
         "code": code,
         "ip": ip,
-        "wsUrl": format!("ws://{}:{}?token={}", ip, port, token)
+        "wsUrl": format!("ws://{}:{}?token={}", ip, port, token),
+        "viewerUrl": format!("http://{}:{}/#token={}", ip, port, token)
     }))
+}
+
+#[tauri::command]
+async fn kick_connection(
+    state: tauri::State<'_, SharedSyncState>,
+    addr: String,
+) -> Result<bool, String> {
+    Ok(sync_server::kick_peer(state.inner(), &addr))
+}
+
+#[tauri::command]
+async fn update_sync_snapshot(
+    state: tauri::State<'_, SharedSyncState>,
+    title: String,
+    html: String,
+) -> Result<(), String> {
+    sync_server::update_snapshot(state.inner(), title, html);
+    Ok(())
 }
 
 #[tauri::command]
@@ -270,6 +297,8 @@ pub fn run() {
             get_pending_connection_requests,
             approve_connection,
             deny_connection,
+            kick_connection,
+            update_sync_snapshot,
             get_sync_session,
             get_system_engine_info,
             fast_text_search_native,

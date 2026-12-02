@@ -25,7 +25,6 @@ import { useUIStore } from '@/stores/uiStore';
 import { useNoteStore } from '@/stores/noteStore';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useReadingPlanStore } from '@/stores/readingPlanStore';
-import { ShareNoteModal } from '@/components/editor/ShareNoteModal';
 
 export const MobileNav: React.FC = () => {
     const {
@@ -39,6 +38,7 @@ export const MobileNav: React.FC = () => {
         toggleTemplateModal,
         toggleNoFolderModal,
         openExportModal,
+        openShareModal,
         mobileBibleState,
         cycleMobileBibleState,
         toggleUserGuide,
@@ -49,7 +49,6 @@ export const MobileNav: React.FC = () => {
     const { hasStudyspace, currentNote, createNote } = useNoteStore();
 
     const [isMenuOpen, setIsMenuOpen] = useState(false);
-    const [isShareModalOpen, setIsShareModalOpen] = useState(false);
 
     const handleNewStudy = () => {
         setIsMenuOpen(false);
@@ -157,7 +156,7 @@ export const MobileNav: React.FC = () => {
                                 <button
                                     onClick={() => {
                                         setIsMenuOpen(false);
-                                        setIsShareModalOpen(true);
+                                        openShareModal(currentNote?.id || null, 'menu');
                                     }}
                                     className="flex items-center gap-2.5 p-2.5 min-h-[44px] bg-light-background dark:bg-dark-background hover:opacity-80 rounded-2xl transition-all font-bold text-xs text-left touch-manipulation"
                                 >
@@ -336,12 +335,6 @@ export const MobileNav: React.FC = () => {
                     <span className="text-[9px] font-bold uppercase tracking-wider">Settings</span>
                 </button>
             </nav>
-
-            <ShareNoteModal
-                isOpen={isShareModalOpen}
-                onClose={() => setIsShareModalOpen(false)}
-                noteId={currentNote?.id}
-            />
         </>
     );
 };

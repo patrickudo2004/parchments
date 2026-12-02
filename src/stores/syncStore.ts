@@ -21,13 +21,19 @@ interface SyncState {
 
     // ---- Local Wi-Fi sync session ----
     isLocalSyncActive: boolean;
+    localSyncRole: 'host' | 'guest' | null;
+    localSyncMode: 'editor' | 'follower';
+    localSyncNoteId: string | null;
+    localSyncNoteTitle: string | null;
     localSyncIp: string | null;
     localSyncPort: number | null;
     localSyncToken: string | null;
     localSyncCode: string | null;
     localSyncWsUrl: string | null;
+    localSyncViewerUrl: string | null;
     localSyncPeers: import('@/lib/sync/LocalSyncService').SyncPeer[];
-    localSyncStatus: 'idle' | 'hosting' | 'joining' | 'connected' | 'reconnecting' | 'disconnected';
+    localSyncStatus: 'idle' | 'hosting' | 'joining' | 'waiting_approval' | 'connected' | 'reconnecting' | 'disconnected';
+    localSyncError: string | null;
     pendingConnectionRequests: import('@/lib/sync/LocalSyncService').PendingPeer[];
 
     // Actions
@@ -43,8 +49,18 @@ interface SyncState {
     updateDeviceName: (name: string) => void;
 
     // Local sync actions
-    setLocalSyncSession: (info: import('@/lib/sync/LocalSyncService').SyncServerInfo) => void;
-    setLocalSyncStatus: (status: SyncState['localSyncStatus']) => void;
+    setLocalSyncSession: (
+        info: import('@/lib/sync/LocalSyncService').SyncServerInfo,
+        noteId?: string | null,
+        noteTitle?: string | null
+    ) => void;
+    setLocalSyncGuestSession: (params: {
+        wsUrl: string;
+        noteId: string;
+        noteTitle: string;
+        mode: 'editor' | 'follower';
+    }) => void;
+    setLocalSyncStatus: (status: SyncState['localSyncStatus'], error?: string | null) => void;
     addLocalPeer: (peer: import('@/lib/sync/LocalSyncService').SyncPeer) => void;
     removeLocalPeer: (addr: string) => void;
     addPendingRequest: (peer: import('@/lib/sync/LocalSyncService').PendingPeer) => void;
@@ -78,13 +94,19 @@ export const useSyncStore = create<SyncState>()(
 
             // Local Wi-Fi sync
             isLocalSyncActive: false,
+            localSyncRole: null,
+            localSyncMode: 'editor',
+            localSyncNoteId: null,
+            localSyncNoteTitle: null,
             localSyncIp: null,
             localSyncPort: null,
             localSyncToken: null,
             localSyncCode: null,
             localSyncWsUrl: null,
+            localSyncViewerUrl: null,
             localSyncPeers: [],
             localSyncStatus: 'idle',
+            localSyncError: null,
             pendingConnectionRequests: [],
 
             initializeIdentity: async () => {
@@ -171,19 +193,40 @@ export const useSyncStore = create<SyncState>()(
             updateDeviceName: (name) => set({ deviceName: name }),
 
             // ---- Local sync actions ----
-            setLocalSyncSession: (info) => set({
+            setLocalSyncSession: (info, noteId = null, noteTitle = null) => set({
                 isLocalSyncActive: true,
+                localSyncRole: 'host',
+                localSyncMode: 'editor',
+                localSyncNoteId: noteId,
+                localSyncNoteTitle: noteTitle,
                 localSyncIp: info.ip,
                 localSyncPort: info.port,
                 localSyncToken: info.token,
                 localSyncCode: info.code,
                 localSyncWsUrl: info.wsUrl,
+                localSyncViewerUrl: info.viewerUrl || null,
                 localSyncStatus: 'hosting',
+                localSyncError: null,
                 localSyncPeers: [],
                 pendingConnectionRequests: [],
             }),
 
-            setLocalSyncStatus: (status) => set({ localSyncStatus: status }),
+            setLocalSyncGuestSession: ({ wsUrl, noteId, noteTitle, mode }) => set({
+                isLocalSyncActive: true,
+                localSyncRole: 'guest',
+                localSyncMode: mode,
+                localSyncNoteId: noteId,
+                localSyncNoteTitle: noteTitle,
+                localSyncWsUrl: wsUrl,
+                localSyncViewerUrl: null,
+                localSyncStatus: 'connected',
+                localSyncError: null,
+            }),
+
+            setLocalSyncStatus: (status, error = null) => set({
+                localSyncStatus: status,
+                localSyncError: error ?? null,
+            }),
 
             addLocalPeer: (peer) => set((state) => ({
                 localSyncPeers: [...state.localSyncPeers.filter(p => p.addr !== peer.addr), peer],
@@ -206,13 +249,19 @@ export const useSyncStore = create<SyncState>()(
 
             clearLocalSyncSession: () => set({
                 isLocalSyncActive: false,
+                localSyncRole: null,
+                localSyncMode: 'editor',
+                localSyncNoteId: null,
+                localSyncNoteTitle: null,
                 localSyncIp: null,
                 localSyncPort: null,
                 localSyncToken: null,
                 localSyncCode: null,
                 localSyncWsUrl: null,
+                localSyncViewerUrl: null,
                 localSyncPeers: [],
                 localSyncStatus: 'idle',
+                localSyncError: null,
                 pendingConnectionRequests: [],
             }),
         }),

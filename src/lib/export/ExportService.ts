@@ -1,4 +1,3 @@
-import { saveAs } from 'file-saver';
 import { saveExportedFile } from '@/lib/bridge/exportBridge';
 // @ts-ignore
 import html2pdf from 'html2pdf.js/src/index.js';
@@ -78,7 +77,7 @@ export class ExportService {
 
             // Ensure data is a Blob (it might be a Node Buffer due to polyfills)
             const blob = new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
-            saveAs(blob, `${title}.docx`);
+            await saveExportedFile(`${title}.docx`, blob, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', { defaultPath: `${title}.docx`, filters: [{ name: 'Word Document', extensions: ['docx'] }] });
         } catch (error) {
             console.error('DoCX Export Failed:', error);
             throw error;

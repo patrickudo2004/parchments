@@ -8,7 +8,6 @@ import { PenTool, Search, Moon, Sun, Settings, Download, Share2, BookOpen, HelpC
 import { AlertModal } from '@/components/ui/AlertModal';
 import { useSyncStore } from '@/stores/syncStore';
 import { CollaborationList } from '@/components/editor/CollaborationList';
-import { ShareNoteModal } from '@/components/editor/ShareNoteModal';
 import { useReadingPlanStore } from '@/stores/readingPlanStore';
 
 export const TopBar: React.FC = () => {
@@ -16,13 +15,12 @@ export const TopBar: React.FC = () => {
     const {
         theme, toggleTheme, toggleSettingsModal, toggleSearchModal,
         isExportModalOpen, exportFormat, closeExportModal, openExportModal,
-        toggleTemplateModal, toggleNoFolderModal, toggleUserGuide
+        toggleTemplateModal, toggleNoFolderModal, toggleUserGuide, openShareModal
     } = useUIStore();
     const { identity } = useSyncStore();
     const [showExportMenu, setShowExportMenu] = useState(false);
     const [isAlertOpen, setIsAlertOpen] = useState(false);
     const [alertMessage, setAlertMessage] = useState('');
-    const [isShareModalOpen, setIsShareModalOpen] = useState(false);
 
     const handleFormatSelect = (format: 'pdf' | 'docx' | 'md' | 'html' | 'txt') => {
         openExportModal(format);
@@ -179,7 +177,8 @@ export const TopBar: React.FC = () => {
 
                 {/* Collaborate / Share Button (ALWAYS VISIBLE!) */}
                 <button
-                    onClick={() => setIsShareModalOpen(true)}
+                    data-testid="topbar-share-btn"
+                    onClick={() => openShareModal(currentNote?.id || null, 'menu')}
                     className="p-2 rounded-full hover:bg-light-background dark:hover:bg-dark-background transition-colors text-primary active:scale-95"
                     title={currentNote ? "Share / Collaborate on Note" : "Join a Shared Note"}
                 >
@@ -227,11 +226,6 @@ export const TopBar: React.FC = () => {
                 onClose={() => setIsAlertOpen(false)}
             />
 
-            <ShareNoteModal
-                isOpen={isShareModalOpen}
-                onClose={() => setIsShareModalOpen(false)}
-                noteId={currentNote?.id}
-            />
         </header>
     );
 };

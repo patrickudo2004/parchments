@@ -5,29 +5,33 @@ import { useReadingPlanStore } from '@/stores/readingPlanStore';
 import { RichTextEditor } from './RichTextEditor';
 import { DocumentTabBar } from './DocumentTabBar';
 import { EmptyState } from './EmptyState';
+import { LiveSessionBar } from '@/components/sync/LiveSessionBar';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { AlertCircle } from 'lucide-react';
 
 export const EditorContainer: React.FC = () => {
     const { currentNote, isLocalMode, setCurrentNote } = useNoteStore();
-    const { identity, activeRoom, isLocalSyncActive } = useSyncStore();
+    const { identity, activeRoom, isLocalSyncActive, localSyncNoteId } = useSyncStore();
     const { isLectioModeActive, activePlanId } = useReadingPlanStore();
     const isLectioEditorOwningNote = isLectioModeActive && Boolean(activePlanId);
 
+    const isNoteInLocalSync = isLocalSyncActive && (!localSyncNoteId || localSyncNoteId === currentNote?.id);
+
     // Force key change on room/mode switch to guarantee clean Tiptap mount
     const editorKey = currentNote
-        ? `${currentNote.id}-${isLocalMode}-${!!activeRoom || isLocalSyncActive}-${identity?.publicKey?.slice(0, 10)}`
+        ? `${currentNote.id}-${isLocalMode}-${!!activeRoom || isNoteInLocalSync}-${identity?.publicKey?.slice(0, 10)}`
         : 'empty';
 
     // Only use Yjs sync when:
     // 1. In DB mode (not local mode), OR
     // 2. Actively in a single-note collaboration room, OR
-    // 3. Actively hosting/joined in a Local Wi-Fi sync session
-    const shouldSync = !isLocalMode || !!activeRoom || isLocalSyncActive;
+    // 3. Actively hosting/joined in a Local Wi-Fi sync session for this note (including Local Folder guests!)
+    const shouldSync = !isLocalMode || !!activeRoom || isNoteInLocalSync;
 
     return (
         <div className="h-full flex flex-col bg-light-background dark:bg-dark-background relative overflow-hidden">
             <DocumentTabBar />
+            <LiveSessionBar />
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
                 <ErrorBoundary
                     key={editorKey}

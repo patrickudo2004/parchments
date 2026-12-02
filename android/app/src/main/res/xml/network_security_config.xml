@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Allow local RFC1918 Wi-Fi / hotspot WebSocket connections (ws://192.168.x.x, 10.x.x.x, 172.20.10.x)
+         because Android domain-config does not support private IP subnet wildcards -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- Enforce strict HTTPS-only on all external internet domains Parchments communicates with -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">vercel.app</domain>
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+        <domain includeSubdomains="true">helloao.org</domain>
+        <domain includeSubdomains="true">youversion.com</domain>
+        <domain includeSubdomains="true">bible.com</domain>
+    </domain-config>
+</network-security-config>

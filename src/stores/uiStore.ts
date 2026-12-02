@@ -60,6 +60,9 @@ interface UIStore {
     isNoFolderModalOpen: boolean;
     isPairingModalOpen: boolean;
     pairingMode: 'host' | 'client' | null;
+    isShareModalOpen: boolean;
+    shareModalNoteId: string | null;
+    shareModalInitialSheet: 'menu' | 'host' | 'join' | 'airgap';
 
     // Versioning
     versionStatus: 'up-to-date' | 'outdated' | 'obsolete';
@@ -91,6 +94,8 @@ interface UIStore {
     closeExportModal: () => void;
     toggleNoFolderModal: (isOpen?: boolean) => void;
     togglePairingModal: (mode?: 'host' | 'client' | null) => void;
+    openShareModal: (noteId?: string | null, sheet?: 'menu' | 'host' | 'join' | 'airgap') => void;
+    closeShareModal: () => void;
     toggleLeftSidebar: (content?: 'files' | 'outline' | 'voice') => void;
     openLeftSidebar: (content?: 'files' | 'outline' | 'voice') => void;
     closeLeftSidebar: () => void;
@@ -185,6 +190,9 @@ export const useUIStore = create<UIStore>()(
             isNoFolderModalOpen: false,
             isPairingModalOpen: false,
             pairingMode: null,
+            isShareModalOpen: false,
+            shareModalNoteId: null,
+            shareModalInitialSheet: 'menu',
 
             wordCount: 0,
             characterCount: 0,
@@ -248,6 +256,16 @@ export const useUIStore = create<UIStore>()(
                     return { isPairingModalOpen: !!mode, pairingMode: mode };
                 }
                 return { isPairingModalOpen: !state.isPairingModalOpen };
+            }),
+            openShareModal: (noteId = null, sheet = 'menu') => set({
+                isShareModalOpen: true,
+                shareModalNoteId: noteId,
+                shareModalInitialSheet: sheet,
+            }),
+            closeShareModal: () => set({
+                isShareModalOpen: false,
+                shareModalNoteId: null,
+                shareModalInitialSheet: 'menu',
             }),
             toggleFocusMode: () => set((state) => ({ isFocusMode: !state.isFocusMode })),
             togglePulpitMode: () => set((state) => ({ pulpitMode: !state.pulpitMode })),

@@ -2791,7 +2791,7 @@ export const SharePlanModal: React.FC<SharePlanModalProps> = ({ isOpen, onClose,
                                 </div>
 
                                 <p className="text-[9px] text-light-text-disabled uppercase font-black leading-relaxed">
-                                    Copy this secure cryptographic link or scan the QR code. Open it on your other device to synchronize your tracks, completions, and all sibling journal notes recursively.
+                                    Same-browser room hash (external cloud relays are disabled for privacy). To share a reading plan across devices with zero third-party servers, use the offline .plan.json export, .ics calendar file, or shareable schedule below.
                                 </p>
 
                                 {/* Church & Calendar Sharing Pack (.ics Reminder + WhatsApp Schedule + .plan.json) */}

@@ -103,6 +103,21 @@ export class YjsService {
         return doc;
     }
 
+    /**
+     * Adopts an already-connected Y.Doc (e.g., after a Guest passes host approval) under `id`
+     * without destroying the live WebSocket sync stream or losing early SyncStep2 frames.
+     */
+    static adoptDoc(id: string, doc: Y.Doc): Y.Doc {
+        if (this.docs.has(id) && this.docs.get(id) !== doc) {
+            this.destroyDoc(id);
+        }
+        this.docs.set(id, doc);
+        const persistence = new IndexeddbPersistence(`note-${id}`, doc);
+        const existing = this.providers.get(id) || [];
+        this.providers.set(id, [persistence, ...existing.filter((p) => !(p instanceof IndexeddbPersistence))]);
+        return doc;
+    }
+
 
     /**
      * Returns the webrtc provider for a specific note.

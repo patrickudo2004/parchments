@@ -34,7 +34,6 @@ import { VoiceRecorder } from '@/components/voice/VoiceRecorder';
 import { useNoteStore, UNTITLED_NOTE } from '@/stores/noteStore';
 import { useUIStore } from '@/stores/uiStore';
 import { useResearchStore } from '@/stores/researchStore';
-import { ShareNoteModal } from '@/components/editor/ShareNoteModal';
 import { useReadingPlanStore } from '@/stores/readingPlanStore';
 import { checkIsTauri, checkIsCapacitor, isWebFileSystemSupported } from '@/lib/filesystem/FileSystemService';
 
@@ -289,13 +288,11 @@ export const FilesSidebar: React.FC = () => {
         );
     };
 
-    const { toggleTemplateModal, toggleNoFolderModal, isMobile, toggleLeftSidebar, isLeftSidebarFloating } = useUIStore();
+    const { toggleTemplateModal, toggleNoFolderModal, isMobile, toggleLeftSidebar, isLeftSidebarFloating, openShareModal } = useUIStore();
     const { pinItem, unpinItem, isItemPinned } = useResearchStore();
     const [showRecorder, setShowRecorder] = useState(false);
     const [recordingFolderId, setRecordingFolderId] = useState<string | null>(null);
     const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
-    const [shareNoteId, setShareNoteId] = useState<string | null>(null);
-    const [isShareModalOpen, setIsShareModalOpen] = useState(false);
     const [isTrashOpen, setIsTrashOpen] = useState(false);
 
     // Drag-and-Drop State (Desktop HTML5 + Touch Pointer)
@@ -531,8 +528,8 @@ export const FilesSidebar: React.FC = () => {
     };
 
     const handleJoinRoom = () => {
-        setShareNoteId(null);
-        setIsShareModalOpen(true);
+        if (isMobile) toggleLeftSidebar();
+        openShareModal(null, 'join');
     };
 
     const handleDeleteClick = (e: React.MouseEvent, item: any) => {
@@ -754,8 +751,8 @@ export const FilesSidebar: React.FC = () => {
                                 <button
                                     onClick={(e) => {
                                         e.stopPropagation();
-                                        setShareNoteId(item.id);
-                                        setIsShareModalOpen(true);
+                                        if (isMobile) toggleLeftSidebar();
+                                        openShareModal(item.id, 'menu');
                                     }}
                                     className="p-1 min-w-[22px] min-h-[22px] flex items-center justify-center rounded text-light-text-disabled hover:text-primary transition-all"
                                     title="Share Note"
@@ -1124,8 +1121,8 @@ export const FilesSidebar: React.FC = () => {
                                                     <button
                                                         onClick={(e) => {
                                                             e.stopPropagation();
-                                                            setShareNoteId(note.id);
-                                                            setIsShareModalOpen(true);
+                                                            if (isMobile) toggleLeftSidebar();
+                                                            openShareModal(note.id, 'menu');
                                                         }}
                                                         className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-light-text-disabled hover:text-primary transition-colors touch-manipulation"
                                                         title="Share Note"
@@ -1253,15 +1250,6 @@ export const FilesSidebar: React.FC = () => {
                     defaultValue={promptConfig.defaultValue}
                     onConfirm={promptConfig.onConfirm}
                     onCancel={() => setPromptConfig(prev => ({ ...prev, isOpen: false }))}
-                />
-
-                <ShareNoteModal
-                    isOpen={isShareModalOpen}
-                    onClose={() => {
-                        setIsShareModalOpen(false);
-                        setShareNoteId(null);
-                    }}
-                    noteId={shareNoteId}
                 />
 
                 <MoveNoteModal
@@ -1547,15 +1535,6 @@ export const FilesSidebar: React.FC = () => {
                 defaultValue={promptConfig.defaultValue}
                 onConfirm={promptConfig.onConfirm}
                 onCancel={() => setPromptConfig(prev => ({ ...prev, isOpen: false }))}
-            />
-
-            <ShareNoteModal
-                isOpen={isShareModalOpen}
-                onClose={() => {
-                    setIsShareModalOpen(false);
-                    setShareNoteId(null);
-                }}
-                noteId={shareNoteId}
             />
 
             <MoveNoteModal

@@ -38,6 +38,7 @@ import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { UpdateBanner, VersionLockModal } from './VersioningUI';
 import { LectioMode } from '@/components/bible/LectioMode';
 import { HostApprovalToast } from '@/components/sync/HostApprovalToast';
+import { ShareNoteModal } from '@/components/editor/ShareNoteModal';
 import { MigrationModal } from '@/components/notes/MigrationModal';
 
 
@@ -53,6 +54,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         isTemplateModalOpen,
         isSettingsModalOpen,
         toggleSettingsModal,
+        isShareModalOpen,
+        shareModalNoteId,
+        shareModalInitialSheet,
+        closeShareModal,
         isShortcutModalOpen,
         toggleShortcutModal,
         isUserGuideOpen,
@@ -97,6 +102,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
             isTemplateModalOpen: state.isTemplateModalOpen,
             isSettingsModalOpen: state.isSettingsModalOpen,
             toggleSettingsModal: state.toggleSettingsModal,
+            isShareModalOpen: state.isShareModalOpen,
+            shareModalNoteId: state.shareModalNoteId,
+            shareModalInitialSheet: state.shareModalInitialSheet,
+            closeShareModal: state.closeShareModal,
             isShortcutModalOpen: state.isShortcutModalOpen,
             toggleShortcutModal: state.toggleShortcutModal,
             isUserGuideOpen: state.isUserGuideOpen,
@@ -524,6 +533,12 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
             {/* Global Modals */}
             <LectioMode />
             <HostApprovalToast />
+            <ShareNoteModal
+                isOpen={isShareModalOpen}
+                onClose={closeShareModal}
+                noteId={shareModalNoteId}
+                initialSheet={shareModalInitialSheet}
+            />
             <MigrationModal />
             <CommandPalette
                 isOpen={isSearchModalOpen}

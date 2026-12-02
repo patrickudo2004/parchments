@@ -291,7 +291,7 @@ export const dbHelpers = {
         const crossReferences = await db.crossReferences.toArray();
         const users = await db.users.toArray();
         const bibleStorage = localStorage.getItem('bible-storage');
-        const syncStorage = localStorage.getItem('sync-storage');
+        const syncStorage = localStorage.getItem('parchments-sync');
         const settings = localStorage.getItem('parchments-ui');
 
         return {

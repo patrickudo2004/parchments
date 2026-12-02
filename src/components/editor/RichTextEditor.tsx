@@ -32,7 +32,6 @@ import Image from '@tiptap/extension-image';
 import { YjsService } from '@/lib/sync/YjsService';
 import { ImageResizer } from './extensions/ImageResizer';
 import { useSyncStore } from '@/stores/syncStore';
-import { ShareNoteModal } from './ShareNoteModal';
 import { PulpitMode } from './PulpitMode';
 import { FrontmatterPanel } from './FrontmatterPanel';
 
@@ -70,10 +69,9 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
     // Guards against double-seeding race: ensures IndexedDB has finished loading
     // before we seed Yjs with local content.
     const [isPersistenceSynced, setIsPersistenceSynced] = useState(false);
-    const [isShareModalOpen, setIsShareModalOpen] = useState(false);
     const [isSaveToFolderDialogOpen, setIsSaveToFolderDialogOpen] = useState(false);
     const { folders } = useNoteStore();
-    const { showToast } = useUIStore();
+    const { showToast, openShareModal } = useUIStore();
 
 
     // 1. Initialize Yjs Doc for this note
@@ -158,7 +156,25 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
         return () => metadata.unobserve(observer);
     }, [shouldSync, ydoc, currentNote?.id, currentNote?.content, saveCurrentNote, title]);
 
-    const { updateRoomTitle, joinedRooms, isConnected, leaveRoom, isLocalSyncActive, initializeIdentity } = useSyncStore();
+    const {
+        updateRoomTitle,
+        joinedRooms,
+        isConnected,
+        leaveRoom,
+        isLocalSyncActive,
+        localSyncRole,
+        localSyncMode,
+        localSyncNoteId,
+        localSyncStatus,
+        initializeIdentity,
+    } = useSyncStore();
+
+    // Enforce strict read-only when joined as a Presentation Follower on this note!
+    const isFollowerReadOnly =
+        isLocalSyncActive &&
+        localSyncRole === 'guest' &&
+        localSyncMode === 'follower' &&
+        (!localSyncNoteId || localSyncNoteId === currentNote?.id);
 
     // Title Discovery for Shared Rooms: Update sidebar title once data is synced
     // BUT: Only update if the activeRoom is a NOTE room, not a FOLDER room
@@ -333,7 +349,9 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
             }),
             Link.configure({
                 openOnClick: false,
-                HTMLAttributes: { class: 'text-primary underline cursor-pointer' },
+                protocols: ['http', 'https', 'mailto'],
+                validate: (href) => /^(?:https?:|mailto:)/i.test(href),
+                HTMLAttributes: { class: 'text-primary underline cursor-pointer', rel: 'noopener noreferrer nofollow' },
             }),
             Placeholder.configure({
                 placeholder: 'Begin your study or sermon notes here...',
@@ -549,12 +567,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
         }
     }, [focusedHeadingPos, editor]); // Removing editor instance as a trigger if possible, or being careful here.
 
-    // Sync Tiptap editability with pulpitMode
+    // Sync Tiptap editability with pulpitMode AND Presentation Follower read-only lock!
     useEffect(() => {
         if (editor) {
-            editor.setEditable(!pulpitMode);
+            editor.setEditable(!pulpitMode && !isFollowerReadOnly);
         }
-    }, [editor, pulpitMode]);
+    }, [editor, pulpitMode, isFollowerReadOnly]);
 
     // Sync TipTap content when switching active note (e.g. in Pulpit Mode note switcher or Deck)
     useEffect(() => {
@@ -691,7 +709,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                         ref={titleRef}
                         value={title}
                         onChange={handleTitleChange}
-                        readOnly={pulpitMode}
+                        readOnly={pulpitMode || isFollowerReadOnly}
                         onKeyDown={(e) => {
                             if (e.key === 'Enter') {
                                 e.preventDefault();
@@ -716,15 +734,19 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                             {shouldSync && (isLocalSyncActive || !!activeRoom) && (
                                 <span
                                     className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider transition-all ${
-                                        isConnected
+                                        (isLocalSyncActive ? localSyncStatus === 'connected' || localSyncStatus === 'hosting' : isConnected)
                                             ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
                                             : 'bg-amber-400/10 text-amber-500 animate-pulse'
                                     }`}
                                 >
                                     <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
-                                        isConnected ? 'bg-emerald-500' : 'bg-amber-400'
+                                        (isLocalSyncActive ? localSyncStatus === 'connected' || localSyncStatus === 'hosting' : isConnected) ? 'bg-emerald-500' : 'bg-amber-400'
                                     }`} />
-                                    {isConnected ? 'Sync Connected' : 'Connecting...'}
+                                    {isLocalSyncActive
+                                        ? (localSyncStatus === 'connected' || localSyncStatus === 'hosting'
+                                            ? (isFollowerReadOnly ? 'Following Live' : 'Sync Connected')
+                                            : 'Connecting...')
+                                        : (isConnected ? 'Sync Connected' : 'Connecting...')}
                                 </span>
                             )}
                         </div>
@@ -732,13 +754,14 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                         <div className="flex flex-wrap items-center gap-2">
                             {/* Share Note Button */}
                             <button
+                                data-testid="editor-share-note-btn"
                                 onClick={async () => {
                                     if (!identity) {
                                         await initializeIdentity();
                                     }
-                                    setIsShareModalOpen(true);
+                                    openShareModal(currentNote?.id || null, 'menu');
                                 }}
-                                className="flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-white transition-all text-[10px] font-black uppercase tracking-wider"
+                                className="flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-white transition-all text-[10px] font-black uppercase tracking-wider cursor-pointer"
                                 title="Share Note"
                             >
                                 <Share2 size={12} />
@@ -835,15 +858,6 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                 </div>
             </div>
 
-
-            {/* Share Note Modal */}
-            {isShareModalOpen && currentNote && (
-                <ShareNoteModal
-                    isOpen={isShareModalOpen}
-                    onClose={() => setIsShareModalOpen(false)}
-                    noteId={currentNote.id}
-                />
-            )}
 
             {/* Save to Folder Dialog Overlay */}
             {isSaveToFolderDialogOpen && currentNote && (

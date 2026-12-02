@@ -24,6 +24,8 @@ import { motion } from 'framer-motion';
 import { useUIStore } from '@/stores/uiStore';
 import { isYouVersionId } from '@/lib/bible/youversionService';
 import { resolveBibleCopyright } from '@/lib/bible/bibleCopyrights';
+import { StrongsLinkedText } from './StrongsLinkedText';
+import { StrongsPronunciationControl } from './StrongsPronunciationControl';
 import {
     buildHighlightSegments,
     isOldTestamentBook,
@@ -710,53 +712,76 @@ export const BibleSearchOverlay: React.FC<BibleSearchOverlayProps> = ({ onSelect
 
                 {/* Strong's Concordance Lexicon Card */}
                 {searchStrongsEntry && (
-                    <div className="m-3 p-4 rounded-2xl bg-primary/5 border border-primary/20 space-y-3 shadow-xs">
+                    <div className="m-3 p-4 rounded-2xl bg-primary/8 border border-primary/25 space-y-3 shadow-xs">
                         <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 flex-wrap">
-                                <span className="px-2.5 py-0.5 rounded-full bg-primary text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-1">
+                                <span className="px-2.5 py-0.5 rounded-full bg-primary text-[#121212] text-[10px] font-black uppercase tracking-wider flex items-center gap-1">
                                     <Hash size={11} />
                                     <span>{searchStrongsEntry.id}</span>
                                 </span>
-                                <span className="font-serif text-lg font-bold text-light-text-primary dark:text-dark-text-primary">
+                                <span
+                                    dir={searchStrongsEntry.id.startsWith('H') ? 'rtl' : 'ltr'}
+                                    className="font-serif text-lg font-bold text-light-text-primary dark:text-dark-text-primary"
+                                >
                                     {searchStrongsEntry.lemma}
                                 </span>
-                                <span className="text-xs text-light-text-secondary dark:text-dark-text-secondary italic">
-                                    ({searchStrongsEntry.xlit})
-                                </span>
+                                {searchStrongsEntry.gloss && (
+                                    <span className="text-xs font-bold text-amber-800 dark:text-amber-300">
+                                        &ldquo;{searchStrongsEntry.gloss}&rdquo;
+                                    </span>
+                                )}
                             </div>
                             <button
                                 type="button"
                                 onClick={handleCopyStrongs}
-                                className="min-h-[30px] px-2.5 py-1 rounded-lg border border-primary/20 hover:bg-primary/10 active:scale-95 text-primary transition-all flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider shrink-0 touch-manipulation"
+                                className="min-h-[30px] px-2.5 py-1 rounded-lg border border-primary/30 hover:bg-primary/15 active:scale-95 text-amber-800 dark:text-amber-300 transition-all flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider shrink-0 touch-manipulation"
                                 title="Copy Strong's Definition"
                             >
-                                {copiedStrongs ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+                                {copiedStrongs ? <Check size={12} className="text-emerald-600 dark:text-emerald-400" /> : <Copy size={12} />}
                                 <span>{copiedStrongs ? 'Copied' : 'Copy'}</span>
                             </button>
                         </div>
 
-                        {searchStrongsEntry.pron && (
-                            <p className="text-[11px] font-mono text-light-text-disabled">
-                                Pronunciation:{' '}
-                                <span className="font-semibold text-light-text-secondary dark:text-dark-text-secondary">
-                                    {searchStrongsEntry.pron}
-                                </span>
-                            </p>
-                        )}
+                        <StrongsPronunciationControl entry={searchStrongsEntry} compact />
 
                         <div className="text-xs text-light-text-primary dark:text-dark-text-primary leading-relaxed space-y-1 font-serif">
-                            <p className="font-sans font-bold text-[10px] uppercase tracking-wider text-primary opacity-80">
-                                Strong's Definition:
+                            <p className="font-sans font-bold text-[10px] uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                                Lexicon Definition:
                             </p>
-                            <p className="opacity-95">{searchStrongsEntry.strongs_def}</p>
+                            <p className="whitespace-pre-line line-clamp-5">
+                                <StrongsLinkedText
+                                    text={searchStrongsEntry.strongs_def}
+                                    currentEntryId={searchStrongsEntry.id}
+                                    onSelectStrongsId={(id) => useUIStore.getState().openLexicon(id)}
+                                />
+                            </p>
                         </div>
+
+                        {searchStrongsEntry.derivation && (
+                            <div className="text-[11px] text-light-text-secondary dark:text-dark-text-secondary leading-relaxed italic">
+                                <span className="font-bold not-italic text-light-text-primary dark:text-dark-text-primary">
+                                    Derivation:{' '}
+                                </span>
+                                <StrongsLinkedText
+                                    text={searchStrongsEntry.derivation}
+                                    currentEntryId={searchStrongsEntry.id}
+                                    onSelectStrongsId={(id) => useUIStore.getState().openLexicon(id)}
+                                />
+                            </div>
+                        )}
 
                         {searchStrongsEntry.kjv_def && (
                             <div className="text-[11px] text-light-text-secondary dark:text-dark-text-secondary leading-relaxed pt-2 border-t border-light-border/40 dark:border-dark-border/40 font-sans">
                                 <span className="font-bold text-light-text-primary dark:text-dark-text-primary">
                                     KJV Translation Usage:{' '}
                                 </span>
-                                <span className="italic">{searchStrongsEntry.kjv_def}</span>
+                                <span className="italic">
+                                    <StrongsLinkedText
+                                        text={searchStrongsEntry.kjv_def}
+                                        currentEntryId={searchStrongsEntry.id}
+                                        onSelectStrongsId={(id) => useUIStore.getState().openLexicon(id)}
+                                    />
+                                </span>
                             </div>
                         )}
                     </div>

@@ -40,17 +40,14 @@ export const seedBibleData = async () => {
         console.info('[BibleDB] Encrypted KJV already exists. Skipping initial ingestion.');
     }
 
-    // Check for Strongs
+    // Check for Strongs (automatically upgrades legacy 1890 Strong's lacking STEPBible gloss & Greek pron)
     const strongsCount = await db.strongsEntries.count();
-    if (strongsCount < 14000) {
-        console.info('[BibleDB] Strongs lexicon missing. Triggering ingestion...');
+    const g2316 = strongsCount >= 14000 ? await db.strongsEntries.get('G2316') : null;
+    if (strongsCount < 14000 || !g2316 || !g2316.pron || !g2316.gloss) {
+        console.info('[BibleDB] Seeding / upgrading STEPBible Strongs lexicon...');
         await BibleIngestionService.ingestStrongs();
     }
 
-    // Check for Interlinear
-    const john1_1 = await db.bibleVerses.get('kjv-john-1-1');
-    if (john1_1 && (!john1_1.interlinear || john1_1.interlinear[0]?.number?.toLowerCase() !== 'g1722')) {
-        console.info('[BibleDB] Interlinear data missing for KJV. Triggering ingestion...');
-        await BibleIngestionService.ingestInterlinear();
-    }
+    // Note: Interlinear data (STEPBible TAHOT/TAGNT) is loaded instantaneously per book on demand
+    // via fetchChapterInterlinearMap() across ALL translations, eliminating the 23s cold-boot DB stall!
 };

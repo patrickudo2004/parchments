@@ -468,7 +468,7 @@ export const LectioMode: React.FC = () => {
                     const ck = `${sec.book}::${sec.chapter}`;
                     if (seenChapters.has(ck)) continue;
                     seenChapters.add(ck);
-                    const map = await fetchChapterInterlinearMap(sec.book, sec.chapter);
+                    const map = await fetchChapterInterlinearMap(sec.book, sec.chapter, versionId);
                     map.forEach((tokens, verseNum) => {
                         merged[`${sec.book}::${sec.chapter}::${verseNum}`] = tokens;
                     });
@@ -485,7 +485,7 @@ export const LectioMode: React.FC = () => {
         return () => {
             cancelled = true;
         };
-    }, [lectioInterlinearEnabled, isLectioModeActive, readingSections, readerStyle, activePageIndex]);
+    }, [lectioInterlinearEnabled, isLectioModeActive, readingSections, readerStyle, activePageIndex, versionId]);
 
     const clearLectioSelection = () => {
         setSelectedLectioVerses([]);

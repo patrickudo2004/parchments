@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Editor } from '@tiptap/react';
+import { normalizeStrongsId } from '@/lib/bible/strongsCrossRef';
 
 interface UIStore {
     theme: 'light' | 'dark' | 'system';
@@ -31,6 +32,9 @@ interface UIStore {
     isBibleModalOpen: boolean;
     isStrongsModalOpen: boolean;
     selectedStrongsId: string | null;
+    lexiconHistoryStack: string[];
+    lexiconHistoryIndex: number;
+    lexiconPreviousRightTab: 'bible' | 'search' | 'lexicon' | 'crossrefs' | 'pins' | 'connections' | 'assistant' | 'commentary' | 'dictionary' | null;
     selectedVerseId: string | null;
     selectedDictionaryTerm: string | null;
     isSettingsModalOpen: boolean;
@@ -101,6 +105,10 @@ interface UIStore {
     openRightSidebar: (content: 'bible' | 'search' | 'lexicon' | 'crossrefs' | 'pins' | 'connections' | 'assistant' | 'commentary' | 'dictionary') => void;
     closeRightSidebar: () => void;
     openLexicon: (id?: string) => void;
+    navigateLexicon: (id: string) => void;
+    lexiconGoBack: () => void;
+    lexiconGoForward: () => void;
+    lexiconJumpToHistoryIndex: (index: number) => void;
     openCrossRefs: (verseId?: string) => void;
     setSelectedVerseId: (id: string | null) => void;
     openCommentary: () => void;
@@ -149,6 +157,9 @@ export const useUIStore = create<UIStore>()(
             isBibleModalOpen: false,
             isStrongsModalOpen: false,
             selectedStrongsId: null,
+            lexiconHistoryStack: [],
+            lexiconHistoryIndex: -1,
+            lexiconPreviousRightTab: null,
             selectedVerseId: null,
             selectedDictionaryTerm: null,
             isSettingsModalOpen: false,
@@ -197,7 +208,21 @@ export const useUIStore = create<UIStore>()(
             toggleBibleModal: () => set((state) => ({ isBibleModalOpen: !state.isBibleModalOpen })),
             toggleStrongsModal: (id) => set((state) => {
                 if (id === null) return { isStrongsModalOpen: false, selectedStrongsId: null };
-                if (typeof id === 'string') return { isStrongsModalOpen: true, selectedStrongsId: id };
+                if (typeof id === 'string') {
+                    const norm = normalizeStrongsId(id);
+                    const cur = state.lexiconHistoryStack[state.lexiconHistoryIndex];
+                    if (norm && norm !== cur) {
+                        const base = state.lexiconHistoryStack.slice(0, state.lexiconHistoryIndex + 1);
+                        const nextStack = [...base, norm].slice(-30);
+                        return {
+                            isStrongsModalOpen: true,
+                            selectedStrongsId: norm,
+                            lexiconHistoryStack: nextStack,
+                            lexiconHistoryIndex: nextStack.length - 1,
+                        };
+                    }
+                    return { isStrongsModalOpen: true, selectedStrongsId: norm || state.selectedStrongsId };
+                }
 
                 return {
                     isStrongsModalOpen: !state.isStrongsModalOpen,
@@ -281,11 +306,78 @@ export const useUIStore = create<UIStore>()(
             toggleRightSidebarFloating: () => set((state) => ({ isRightSidebarFloating: !state.isRightSidebarFloating })),
             setRightSidebarDetached: (isDetached) => set({ isRightSidebarDetached: isDetached }),
 
-            openLexicon: (id) => set((state) => ({
-                rightSidebarOpen: true,
-                rightSidebarContent: 'lexicon',
-                selectedStrongsId: id || state.selectedStrongsId
-            })),
+            openLexicon: (id) => set((state) => {
+                const prevTab =
+                    state.rightSidebarContent && state.rightSidebarContent !== 'lexicon'
+                        ? state.rightSidebarContent
+                        : state.lexiconPreviousRightTab;
+                if (id) {
+                    const norm = normalizeStrongsId(id);
+                    const cur = state.lexiconHistoryStack[state.lexiconHistoryIndex];
+                    if (norm && norm !== cur) {
+                        const base = state.lexiconHistoryStack.slice(0, state.lexiconHistoryIndex + 1);
+                        const nextStack = [...base, norm].slice(-30);
+                        return {
+                            rightSidebarOpen: true,
+                            rightSidebarContent: 'lexicon',
+                            lexiconPreviousRightTab: prevTab,
+                            selectedStrongsId: norm,
+                            lexiconHistoryStack: nextStack,
+                            lexiconHistoryIndex: nextStack.length - 1,
+                        };
+                    }
+                    return {
+                        rightSidebarOpen: true,
+                        rightSidebarContent: 'lexicon',
+                        lexiconPreviousRightTab: prevTab,
+                        selectedStrongsId: norm || state.selectedStrongsId,
+                    };
+                }
+                return {
+                    rightSidebarOpen: true,
+                    rightSidebarContent: 'lexicon',
+                    lexiconPreviousRightTab: prevTab,
+                    selectedStrongsId: state.selectedStrongsId,
+                };
+            }),
+            navigateLexicon: (id) => set((state) => {
+                const norm = normalizeStrongsId(id);
+                if (!norm) return state;
+                const cur = state.lexiconHistoryStack[state.lexiconHistoryIndex];
+                if (norm === cur) {
+                    return { selectedStrongsId: norm };
+                }
+                const base = state.lexiconHistoryStack.slice(0, state.lexiconHistoryIndex + 1);
+                const nextStack = [...base, norm].slice(-30);
+                return {
+                    selectedStrongsId: norm,
+                    lexiconHistoryStack: nextStack,
+                    lexiconHistoryIndex: nextStack.length - 1,
+                };
+            }),
+            lexiconGoBack: () => set((state) => {
+                if (state.lexiconHistoryIndex <= 0) return state;
+                const nextIdx = state.lexiconHistoryIndex - 1;
+                return {
+                    lexiconHistoryIndex: nextIdx,
+                    selectedStrongsId: state.lexiconHistoryStack[nextIdx],
+                };
+            }),
+            lexiconGoForward: () => set((state) => {
+                if (state.lexiconHistoryIndex < 0 || state.lexiconHistoryIndex >= state.lexiconHistoryStack.length - 1) return state;
+                const nextIdx = state.lexiconHistoryIndex + 1;
+                return {
+                    lexiconHistoryIndex: nextIdx,
+                    selectedStrongsId: state.lexiconHistoryStack[nextIdx],
+                };
+            }),
+            lexiconJumpToHistoryIndex: (index) => set((state) => {
+                if (index < 0 || index >= state.lexiconHistoryStack.length) return state;
+                return {
+                    lexiconHistoryIndex: index,
+                    selectedStrongsId: state.lexiconHistoryStack[index],
+                };
+            }),
 
             setSelectedVerseId: (id) => set({ selectedVerseId: id }),
             openCrossRefs: (verseId) => set((state) => ({

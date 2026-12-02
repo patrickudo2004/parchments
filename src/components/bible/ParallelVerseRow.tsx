@@ -13,6 +13,8 @@ interface ParallelVerseRowProps {
     verseNum: number;
     versions: string[];
     versesByVersion: Record<string, BibleVerse>;
+    interlinearTokens?: NonNullable<BibleVerse['interlinear']>;
+    interlinearRtl?: boolean;
     onPinSelection?: () => void;
 }
 
@@ -20,6 +22,8 @@ export const ParallelVerseRow: React.FC<ParallelVerseRowProps> = ({
     verseNum,
     versions,
     versesByVersion,
+    interlinearTokens,
+    interlinearRtl = false,
     onPinSelection
 }) => {
     const { interlinearEnabled, selectedVerses, toggleVerseSelection, bibleFocus, enabledOnlineVersions } = useBibleStore();
@@ -172,15 +176,30 @@ export const ParallelVerseRow: React.FC<ParallelVerseRowProps> = ({
                                                             : 'Text not available'}
                                         </span>
                                     ) : (
-                                        interlinearEnabled && v.interlinear ? (
-                                            <div className="flex flex-wrap gap-x-4 gap-y-6 mt-2" dir="ltr">
-                                                {v.interlinear.map((word, idx) => (
-                                                    <InterlinearWord key={idx} word={word} />
-                                                ))}
-                                            </div>
-                                        ) : (
-                                            v.text
-                                        )
+                                        (() => {
+                                            const tokens = interlinearTokens && interlinearTokens.length > 0
+                                                ? interlinearTokens
+                                                : v.interlinear;
+                                            if (interlinearEnabled && tokens && tokens.length > 0) {
+                                                const isOtTokens = (tokens[0]?.n || tokens[0]?.number || '').toUpperCase().startsWith('H');
+                                                return (
+                                                    <div className="space-y-2.5">
+                                                        {/* Preserve the active translation's full readable verse text above the word-by-word interlinear */}
+                                                        <p className="leading-relaxed">{v.text}</p>
+                                                        <div
+                                                            data-testid={`interlinear-strip-${verseNum}`}
+                                                            className="flex flex-wrap gap-x-3 gap-y-3 pt-2 border-t border-light-border/40 dark:border-dark-border/40"
+                                                            dir={interlinearRtl && isOtTokens ? 'rtl' : 'ltr'}
+                                                        >
+                                                            {tokens.map((word, idx) => (
+                                                                <InterlinearWord key={`${verseNum}-${idx}-${word.n || word.number}`} word={word} />
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            }
+                                            return v.text;
+                                        })()
                                     )}
                                 </div>
                             );

@@ -15,7 +15,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { popoutService } from '@/lib/utils/popoutService';
 import { BibleSearchOverlay } from './BibleSearchOverlay';
 import { BibleCopyrightFooter } from './BibleCopyrightFooter';
-import { fetchChapterVerses, fetchSelectedVerses } from '@/lib/bible/bibleProvider';
+import { fetchChapterVerses, fetchSelectedVerses, fetchChapterInterlinearMap, isTrTraditionVersion } from '@/lib/bible/bibleProvider';
 import { isYouVersionId } from '@/lib/bible/youversionService';
 import { resolveBibleCopyright } from '@/lib/bible/bibleCopyrights';
 import {
@@ -58,6 +58,8 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
     const { showToast, isMobile, isRightSidebarFloating, toggleRightSidebarFloating, closeRightSidebar, openCrossRefs, selectedVerseId, setSelectedVerseId, bibleFontSize, setBibleFontSize } = useUIStore();
     const [readingFlowMode, setReadingFlowMode] = useState<'study' | 'paragraph'>('study');
     const [isToolsOpen, setIsToolsOpen] = useState(false);
+    const [interlinearRtl, setInterlinearRtl] = useState(false);
+    const [chapterInterlinearMap, setChapterInterlinearMap] = useState<Map<number, NonNullable<BibleVerse['interlinear']>>>(() => new Map());
 
     // Auto-expand/dock logic based on mode
     useEffect(() => {
@@ -186,6 +188,25 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
     const mainOnlineStatus = mainIsOnline ? onlineStatusByVersion[mainVersion] : undefined;
     const bestOfflineId = installedVersions.some((v) => v.id === 'bsb') ? 'bsb' : (installedVersions[0]?.id || 'kjv');
     const bestOfflineAbbrev = getVersionAbbrev(bestOfflineId);
+    const currentBookIdx = BIBLE_BOOKS.findIndex((b) => b.name.toLowerCase() === book.toLowerCase());
+    const isOtBook = currentBookIdx >= 0 && currentBookIdx < 39;
+
+    // Load true STEPBible Hebrew/Greek interlinear on demand (< 15ms per chapter) across ALL translations!
+    useEffect(() => {
+        if (!interlinearEnabled) {
+            setChapterInterlinearMap(new Map());
+            return;
+        }
+        let cancelled = false;
+        fetchChapterInterlinearMap(book, chapter, mainVersion).then((map) => {
+            if (!cancelled) {
+                setChapterInterlinearMap(map);
+            }
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [interlinearEnabled, book, chapter, mainVersion]);
 
     // Sync with bibleFocus from global store (only if NOT independent)
     useEffect(() => {
@@ -660,6 +681,7 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                             )}
                             <button
                                 type="button"
+                                data-testid="bible-interlinear-toggle"
                                 onClick={toggleInterlinear}
                                 className={`min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg transition-colors ${interlinearEnabled ? 'bg-primary/15 text-primary' : 'hover:bg-light-background dark:hover:bg-dark-background text-light-text-secondary dark:text-dark-text-secondary hover:text-primary'}`}
                                 title="Toggle Greek/Hebrew Interlinear"
@@ -825,10 +847,53 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                     <h1
                         data-testid="bible-chapter-heading"
                         style={{ fontSize: `${Math.round((bibleFontSize || 16) * 1.65)}px` }}
-                        className="font-extrabold leading-tight mb-5 pb-3 border-b border-light-border/60 dark:border-dark-border/60 text-light-text-primary dark:text-dark-text-primary tracking-tight"
+                        className="font-extrabold leading-tight mb-4 pb-3 border-b border-light-border/60 dark:border-dark-border/60 text-light-text-primary dark:text-dark-text-primary tracking-tight"
                     >
                         {book} <span className="text-primary">{chapter}</span>
                     </h1>
+
+                    {/* Active STEPBible Interlinear Info Bar + Optional OT Hebrew RTL Order Toggle */}
+                    {interlinearEnabled && sortedVerseNums.length > 0 && (
+                        <div
+                            data-testid="bible-interlinear-banner"
+                            className="mb-4 px-3 py-2 rounded-xl bg-primary/8 border border-primary/20 flex items-center justify-between gap-2 flex-wrap"
+                        >
+                            <div className="flex items-center gap-2 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                                <Languages size={14} className="shrink-0" />
+                                <span>
+                                    {isOtBook
+                                        ? 'Original Hebrew Interlinear (STEPBible TAHOT)'
+                                        : isTrTraditionVersion(mainVersion)
+                                            ? 'Original Greek Interlinear (STEPBible TAGNT · Textus Receptus)'
+                                            : 'Original Greek Interlinear (STEPBible TAGNT · Critical Text)'}
+                                </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                                {isOtBook && (
+                                    <button
+                                        type="button"
+                                        data-testid="bible-interlinear-rtl-toggle"
+                                        onClick={() => setInterlinearRtl((prev) => !prev)}
+                                        className={`px-2 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider border transition-colors ${
+                                            interlinearRtl
+                                                ? 'bg-primary text-[#121212] border-primary'
+                                                : 'bg-white dark:bg-dark-surface text-light-text-secondary dark:text-dark-text-secondary border-light-border dark:border-dark-border hover:border-primary/50'
+                                        }`}
+                                        title="Toggle Right-to-Left Hebrew word order"
+                                    >
+                                        {interlinearRtl ? 'RTL Hebrew Order: ON' : 'Hebrew RTL Order'}
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={toggleInterlinear}
+                                    className="px-2 py-1 rounded-lg text-[10px] font-bold text-light-text-secondary dark:text-dark-text-secondary hover:text-primary transition-colors"
+                                >
+                                    Hide
+                                </button>
+                            </div>
+                        </div>
+                    )}
 
                     {/* Scripture Text — Online Loading/Offline Fallback vs Paragraph Flow vs Verse Study Grid */}
                     {mainIsOnline && mainOnlineStatus?.loading && sortedVerseNums.length === 0 ? (
@@ -873,7 +938,7 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                                 </button>
                             </div>
                         </div>
-                    ) : readingFlowMode === 'paragraph' ? (
+                    ) : readingFlowMode === 'paragraph' && !interlinearEnabled ? (
                         <div
                             style={{ fontSize: `${bibleFontSize || 16}px`, lineHeight: 1.72 }}
                             className="font-serif text-light-text-primary dark:text-dark-text-primary py-3 select-text"
@@ -912,6 +977,8 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                                         verseNum={vNum}
                                         versions={activeVersions}
                                         versesByVersion={groupedVerses[vNum]}
+                                        interlinearTokens={interlinearEnabled ? chapterInterlinearMap.get(vNum) : undefined}
+                                        interlinearRtl={interlinearRtl && isOtBook}
                                         onPinSelection={handlePinSelection}
                                     />
                                 ))

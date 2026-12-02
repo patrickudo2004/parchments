@@ -2238,6 +2238,86 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                                                     </div>
                                                 </div>
 
+                                                {/* Data Sources & Open Licenses */}
+                                                <div data-testid="settings-data-licenses" className="space-y-3 pt-5 border-t border-light-border dark:border-dark-border">
+                                                    <h4 className="text-[10px] font-black uppercase tracking-wider text-light-text-secondary dark:text-dark-text-secondary">
+                                                        Data Sources &amp; Open Licenses
+                                                    </h4>
+                                                    <div className="p-4 bg-light-background dark:bg-dark-background border border-light-border dark:border-dark-border rounded-xl space-y-3 text-xs">
+                                                        <div className="space-y-1">
+                                                            <div className="flex items-center justify-between gap-2">
+                                                                <span className="font-bold text-light-text-primary dark:text-dark-text-primary">
+                                                                    STEPBible Interlinear, Morphology &amp; Lexicons
+                                                                </span>
+                                                                <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-primary/15 text-amber-800 dark:text-amber-300">
+                                                                    CC BY 4.0
+                                                                </span>
+                                                            </div>
+                                                            <p className="text-[11px] text-light-text-secondary dark:text-dark-text-secondary leading-relaxed">
+                                                                Hebrew OT (TAHOT), Greek NT (TAGNT), morphology codes, and Greek lexicon (TBESG) created by Tyndale House, Cambridge &amp;{' '}
+                                                                <a href="https://www.stepbible.org" target="_blank" rel="noreferrer" className="underline hover:text-primary">
+                                                                    STEPBible.org
+                                                                </a>{' '}
+                                                                (
+                                                                <a href="https://STEPBible.github.io/STEPBible-Data" target="_blank" rel="noreferrer" className="underline hover:text-primary">
+                                                                    STEPBible-Data
+                                                                </a>
+                                                                ).
+                                                            </p>
+                                                        </div>
+
+                                                        <div className="space-y-1 pt-2.5 border-t border-light-border/60 dark:border-dark-border/60">
+                                                            <div className="flex items-center justify-between gap-2">
+                                                                <span className="font-bold text-light-text-primary dark:text-dark-text-primary">
+                                                                    Open Scriptures Strong&apos;s Lexicon
+                                                                </span>
+                                                                <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-primary/15 text-amber-800 dark:text-amber-300">
+                                                                    CC-BY-SA
+                                                                </span>
+                                                            </div>
+                                                            <p className="text-[11px] text-light-text-secondary dark:text-dark-text-secondary leading-relaxed">
+                                                                Hebrew definitions, derivations &amp; pronunciations and Greek root derivations adapted from{' '}
+                                                                <a href="https://github.com/openscriptures/strongs" target="_blank" rel="noreferrer" className="underline hover:text-primary">
+                                                                    Open Scriptures
+                                                                </a>{' '}
+                                                                (Ulrik Petersen, David Instone-Brewer, David Troidl).
+                                                            </p>
+                                                        </div>
+
+                                                        <div className="space-y-1 pt-2.5 border-t border-light-border/60 dark:border-dark-border/60">
+                                                            <div className="flex items-center justify-between gap-2">
+                                                                <span className="font-bold text-light-text-primary dark:text-dark-text-primary">
+                                                                    OpenBible.info Cross-References (TSK)
+                                                                </span>
+                                                                <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-primary/15 text-amber-800 dark:text-amber-300">
+                                                                    CC BY 4.0
+                                                                </span>
+                                                            </div>
+                                                            <p className="text-[11px] text-light-text-secondary dark:text-dark-text-secondary leading-relaxed">
+                                                                Voted Scripture cross-references provided by{' '}
+                                                                <a href="https://www.openbible.info/labs/cross-references/" target="_blank" rel="noreferrer" className="underline hover:text-primary">
+                                                                    OpenBible.info
+                                                                </a>{' '}
+                                                                (expanding the Public Domain Treasury of Scripture Knowledge).
+                                                            </p>
+                                                        </div>
+
+                                                        <div className="space-y-1 pt-2.5 border-t border-light-border/60 dark:border-dark-border/60">
+                                                            <div className="flex items-center justify-between gap-2">
+                                                                <span className="font-bold text-light-text-primary dark:text-dark-text-primary">
+                                                                    Public Domain, CC0 &amp; Online Bibles
+                                                                </span>
+                                                                <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                                                                    CC0 / PD / YouVersion
+                                                                </span>
+                                                            </div>
+                                                            <p className="text-[11px] text-light-text-secondary dark:text-dark-text-secondary leading-relaxed">
+                                                                Berean Standard Bible (CC0 1.0 Public Domain), KJV/WEB/ASV/YLT/Darby/DRC/WLC/TR/LXX, Matthew Henry, JFB, Easton&apos;s &amp; Smith&apos;s Dictionaries, Nave&apos;s Topical Bible (Public Domain), plus optional online licensed translations streamed via YouVersion Platform.
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                </div>
+
                                                 {/* Links footer */}
                                                 <div className="space-y-3 pt-5 border-t border-light-border dark:border-dark-border">
                                                     <h4 className="text-[10px] font-black uppercase tracking-wider text-light-text-secondary dark:text-dark-text-secondary">Documentation & Links</h4>

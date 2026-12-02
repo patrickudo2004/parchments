@@ -129,7 +129,7 @@ export class BibleIngestionService {
     }
 
     static async ingestStrongs() {
-        console.info('[BibleIngestion] Starting Strongs Lexicon ingestion...');
+        console.info('[BibleIngestion] Starting STEPBible Strongs Lexicon ingestion...');
         try {
             const CHUNK_SIZE = 2500;
 
@@ -138,12 +138,15 @@ export class BibleIngestionService {
             const hData = await hRes.json();
             const hEntries: StrongsEntry[] = Object.entries(hData).map(([id, data]: [string, any]) => ({
                 id,
-                lemma: data.lemma,
-                xlit: data.xlit,
-                pron: data.pron,
-                derivation: data.derivation,
-                strongs_def: data.strongs_def,
-                kjv_def: data.kjv_def,
+                lemma: data.lemma || '',
+                xlit: data.xlit || '',
+                pron: data.pron || '',
+                derivation: data.derivation || '',
+                strongs_def: data.strongs_def || '',
+                kjv_def: data.kjv_def || '',
+                gloss: data.gloss,
+                morph: data.morph,
+                senses: data.senses,
             }));
             for (let i = 0; i < hEntries.length; i += CHUNK_SIZE) {
                 const chunk = hEntries.slice(i, i + CHUNK_SIZE);
@@ -157,12 +160,15 @@ export class BibleIngestionService {
             const gData = await gRes.json();
             const gEntries: StrongsEntry[] = Object.entries(gData).map(([id, data]: [string, any]) => ({
                 id,
-                lemma: data.lemma,
-                xlit: data.xlit || data.translit,
-                pron: data.pron,
-                derivation: data.derivation,
-                strongs_def: data.strongs_def,
-                kjv_def: data.kjv_def,
+                lemma: data.lemma || '',
+                xlit: data.xlit || data.translit || '',
+                pron: data.pron || '',
+                derivation: data.derivation || '',
+                strongs_def: data.strongs_def || '',
+                kjv_def: data.kjv_def || '',
+                gloss: data.gloss,
+                morph: data.morph,
+                senses: data.senses,
             }));
             for (let i = 0; i < gEntries.length; i += CHUNK_SIZE) {
                 const chunk = gEntries.slice(i, i + CHUNK_SIZE);
@@ -170,6 +176,11 @@ export class BibleIngestionService {
                 await new Promise(resolve => setTimeout(resolve, 0));
             }
             console.info(`[BibleIngestion] Ingested ${gEntries.length} Greek Strongs entries.`);
+
+            const { invalidateValidStrongsIdCache } = await import('./strongsCrossRef');
+            invalidateValidStrongsIdCache();
+            const { invalidateStrongsSearchCache } = await import('../search/bibleSearchEngine');
+            invalidateStrongsSearchCache();
 
             return true;
         } catch (error) {

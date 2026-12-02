@@ -512,6 +512,19 @@ export const CrossRefSidebar: React.FC<{ isIndependent?: boolean }> = ({ isIndep
                                 )}
                             </div>
                         </section>
+
+                        <p className="text-[10px] text-light-text-secondary dark:text-dark-text-secondary leading-relaxed pt-3 border-t border-light-border/50 dark:border-dark-border/50">
+                            Cross-references powered by{' '}
+                            <a
+                                href="https://www.openbible.info/labs/cross-references/"
+                                target="_blank"
+                                rel="noreferrer"
+                                className="underline hover:text-primary"
+                            >
+                                OpenBible.info
+                            </a>{' '}
+                            (CC BY 4.0) &amp; Treasury of Scripture Knowledge (Public Domain).
+                        </p>
             </div>
 
             <AlertModal

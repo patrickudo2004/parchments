@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { X, Pin, Copy, Check, BookOpen, GitBranch, Loader2, ExternalLink } from 'lucide-react';
+import { X, Pin, Copy, Check, BookOpen, GitBranch, Loader2, ExternalLink, ArrowLeft, Link2 } from 'lucide-react';
 import { db } from '@/lib/db';
 import type { StrongsEntry, TSKReferenceItem } from '@/types/database';
 import { useUIStore } from '@/stores/uiStore';
@@ -10,6 +10,10 @@ import { fetchSelectedVerses } from '@/lib/bible/bibleProvider';
 import { resolveBibleCopyright } from '@/lib/bible/bibleCopyrights';
 import { joinSelectedVersesPlain } from '@/lib/bible/verseSelection';
 import { referenceDataService } from '@/lib/bible/ReferenceDataService';
+import { normalizeStrongsId } from '@/lib/bible/strongsCrossRef';
+import { decodeMorphology } from '@/lib/bible/morphologyDecoder';
+import { StrongsLinkedText } from './StrongsLinkedText';
+import { StrongsPronunciationControl } from './StrongsPronunciationControl';
 
 interface LectioStudyPopoverProps {
     verse: { book: string; chapter: number; verse: number; text: string };
@@ -30,6 +34,7 @@ export const LectioStudyPopover: React.FC<LectioStudyPopoverProps> = ({
 }) => {
     const { isMobile, showToast } = useUIStore();
     const [activeTab, setActiveTab] = useState<'strongs' | 'crossrefs'>(strongsId ? 'strongs' : 'crossrefs');
+    const [strongsTrail, setStrongsTrail] = useState<string[]>(() => (strongsId ? [normalizeStrongsId(strongsId)] : []));
     const [strongsEntry, setStrongsEntry] = useState<StrongsEntry | null>(null);
     const [loadingStrongs, setLoadingStrongs] = useState(false);
     const [tskRefs, setTskRefs] = useState<TSKReferenceItem[]>([]);
@@ -47,8 +52,19 @@ export const LectioStudyPopover: React.FC<LectioStudyPopoverProps> = ({
 
     useEffect(() => {
         setActiveTab(strongsId ? 'strongs' : 'crossrefs');
+        setStrongsTrail(strongsId ? [normalizeStrongsId(strongsId)] : []);
         setSelectedCrossRef(null);
     }, [strongsId, verse.book, verse.chapter, verse.verse]);
+
+    const activeStrongsId = strongsTrail.length > 0 ? strongsTrail[strongsTrail.length - 1] : null;
+    const handleJumpStrongs = (targetId: string) => {
+        const norm = normalizeStrongsId(targetId);
+        if (!norm || norm === activeStrongsId) return;
+        setStrongsTrail((prev) => [...prev, norm]);
+    };
+    const handleBackStrongs = () => {
+        setStrongsTrail((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+    };
 
     const handlePreviewCrossRef = async (refItem: TSKReferenceItem) => {
         const parsed = parseScriptureReference(refItem.displayRef);
@@ -97,14 +113,14 @@ export const LectioStudyPopover: React.FC<LectioStudyPopoverProps> = ({
     const verseRef = `${verse.book} ${verse.chapter}:${verse.verse}`;
     const verseKey = `${verse.book.toLowerCase()}-${verse.chapter}-${verse.verse}`;
 
-    // 1. Fetch Strong's Entry if specified
+    // 1. Fetch Strong's Entry for active word in the popover's navigation trail
     useEffect(() => {
-        if (!strongsId) {
+        if (!activeStrongsId) {
             setStrongsEntry(null);
             return;
         }
         setLoadingStrongs(true);
-        const normId = strongsId.toUpperCase();
+        const normId = normalizeStrongsId(activeStrongsId);
         db.strongsEntries.get(normId).then(res => {
             setStrongsEntry(res || null);
             setLoadingStrongs(false);
@@ -112,7 +128,7 @@ export const LectioStudyPopover: React.FC<LectioStudyPopoverProps> = ({
             console.error('Failed to load Strongs entry:', err);
             setLoadingStrongs(false);
         });
-    }, [strongsId]);
+    }, [activeStrongsId]);
 
     // 2. Fetch TSK Cross References (auto-installing offline TSK dataset if not yet ingested)
     useEffect(() => {
@@ -231,17 +247,17 @@ export const LectioStudyPopover: React.FC<LectioStudyPopoverProps> = ({
 
                 {/* Tabs */}
                 <div className="flex border-b border-light-border dark:border-dark-border shrink-0 bg-light-surface dark:bg-dark-surface">
-                    {strongsId && (
+                    {activeStrongsId && (
                         <button
                             onClick={() => setActiveTab('strongs')}
                             className={`flex-1 py-2.5 text-xs font-bold transition-all border-b-2 flex items-center justify-center gap-1.5 ${
                                 activeTab === 'strongs'
                                     ? 'border-primary text-primary bg-primary/5'
-                                    : 'border-transparent text-light-text-disabled hover:text-light-text-secondary'
+                                    : 'border-transparent text-light-text-secondary hover:text-light-text-primary'
                             }`}
                         >
                             <BookOpen size={14} />
-                            <span>Strong's ({strongsId})</span>
+                            <span>Strong&apos;s ({activeStrongsId})</span>
                         </button>
                     )}
                     <button
@@ -259,54 +275,106 @@ export const LectioStudyPopover: React.FC<LectioStudyPopoverProps> = ({
 
                 {/* Body Content */}
                 <div className="p-4 overflow-y-auto custom-scrollbar flex-1 space-y-4">
-                    {activeTab === 'strongs' && strongsId && (
+                    {activeTab === 'strongs' && activeStrongsId && (
                         <div>
                             {loadingStrongs ? (
-                                <div className="py-8 flex flex-col items-center justify-center gap-2 text-light-text-disabled">
+                                <div className="py-8 flex flex-col items-center justify-center gap-2 text-light-text-secondary">
                                     <Loader2 className="animate-spin text-primary" size={24} />
                                     <p className="text-xs">Loading lexical entry...</p>
                                 </div>
                             ) : strongsEntry ? (
                                 <div className="space-y-3">
-                                    <div className="flex items-center justify-between">
-                                        <div>
-                                            <span className="text-xl font-bold font-serif text-primary">
-                                                {strongsEntry.lemma}
-                                            </span>
-                                            <span className="text-xs text-light-text-disabled ml-2 italic">
-                                                ({strongsEntry.xlit})
+                                    {/* Back Navigation Bar when following derivation cross-references */}
+                                    {strongsTrail.length > 1 && (
+                                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-light-border/60 dark:border-dark-border/60">
+                                            <button
+                                                type="button"
+                                                data-testid="lectio-strongs-back-btn"
+                                                onClick={handleBackStrongs}
+                                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-primary/10 text-amber-800 dark:text-amber-300 hover:bg-primary/20 text-[11px] font-bold transition-colors"
+                                            >
+                                                <ArrowLeft size={12} />
+                                                <span>Back to {strongsTrail[strongsTrail.length - 2]}</span>
+                                            </button>
+                                            <span className="text-[10px] font-mono text-light-text-secondary dark:text-dark-text-secondary truncate">
+                                                {strongsTrail.join(' › ')}
                                             </span>
                                         </div>
-                                        <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                                    )}
+
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div className="space-y-0.5 min-w-0">
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                                <span
+                                                    dir={strongsEntry.id.startsWith('H') ? 'rtl' : 'ltr'}
+                                                    className="text-2xl font-bold font-serif text-light-text-primary dark:text-dark-text-primary"
+                                                >
+                                                    {strongsEntry.lemma}
+                                                </span>
+                                                {strongsEntry.gloss && (
+                                                    <span className="text-xs font-bold text-amber-800 dark:text-amber-300">
+                                                        &ldquo;{strongsEntry.gloss}&rdquo;
+                                                    </span>
+                                                )}
+                                            </div>
+                                            {strongsEntry.morph && (
+                                                <span className="inline-block text-[10px] font-semibold text-light-text-secondary dark:text-dark-text-secondary">
+                                                    {decodeMorphology(strongsEntry.morph)?.fullLabel || strongsEntry.morph}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-primary/15 text-amber-800 dark:text-amber-300 border border-primary/25 shrink-0">
                                             {strongsEntry.id}
                                         </span>
                                     </div>
 
-                                    {strongsEntry.pron && (
-                                        <p className="text-xs text-light-text-disabled">
-                                            Pronunciation: <strong className="text-light-text-secondary dark:text-dark-text-secondary font-mono">{strongsEntry.pron}</strong>
-                                        </p>
-                                    )}
+                                    <StrongsPronunciationControl entry={strongsEntry} compact />
 
-                                    <div className="p-3 bg-light-background dark:bg-dark-background/60 rounded-xl border border-light-border dark:border-dark-border space-y-2">
-                                        <p className="text-[10px] uppercase font-black tracking-wider text-light-text-disabled">
-                                            Definition
+                                    <div className="p-3 bg-light-background dark:bg-dark-background/60 rounded-xl border border-light-border dark:border-dark-border space-y-1.5">
+                                        <p className="text-[10px] uppercase font-black tracking-wider text-light-text-secondary dark:text-dark-text-secondary">
+                                            Lexicon Definition
                                         </p>
-                                        <p className="text-xs text-light-text-primary dark:text-dark-text-primary font-serif leading-relaxed">
-                                            {strongsEntry.strongs_def}
-                                        </p>
+                                        <div className="text-xs text-light-text-primary dark:text-dark-text-primary font-serif leading-relaxed whitespace-pre-line">
+                                            <StrongsLinkedText
+                                                text={strongsEntry.strongs_def}
+                                                currentEntryId={strongsEntry.id}
+                                                onSelectStrongsId={handleJumpStrongs}
+                                            />
+                                        </div>
                                     </div>
+
+                                    {strongsEntry.derivation && (
+                                        <div className="p-3 bg-light-background/60 dark:bg-dark-background/40 rounded-xl border border-light-border/70 dark:border-dark-border/70 space-y-1">
+                                            <p className="text-[10px] uppercase font-black tracking-wider text-light-text-secondary dark:text-dark-text-secondary flex items-center gap-1">
+                                                <Link2 size={11} />
+                                                <span>Derivation &amp; Root Words</span>
+                                            </p>
+                                            <p className="text-xs italic text-light-text-main dark:text-dark-text-main leading-relaxed">
+                                                <StrongsLinkedText
+                                                    text={strongsEntry.derivation}
+                                                    currentEntryId={strongsEntry.id}
+                                                    onSelectStrongsId={handleJumpStrongs}
+                                                />
+                                            </p>
+                                        </div>
+                                    )}
 
                                     {strongsEntry.kjv_def && (
                                         <div className="text-[11px] text-light-text-secondary dark:text-dark-text-secondary leading-normal">
-                                            <strong className="text-light-text-disabled uppercase text-[9px] block mb-0.5">KJV Translation Usage:</strong>
-                                            {strongsEntry.kjv_def}
+                                            <strong className="text-light-text-primary dark:text-dark-text-primary uppercase text-[9px] block mb-0.5">
+                                                KJV Translation Usage:
+                                            </strong>
+                                            <StrongsLinkedText
+                                                text={strongsEntry.kjv_def}
+                                                currentEntryId={strongsEntry.id}
+                                                onSelectStrongsId={handleJumpStrongs}
+                                            />
                                         </div>
                                     )}
                                 </div>
                             ) : (
-                                <p className="text-xs text-center py-6 text-light-text-disabled italic">
-                                    No lexical definition found for {strongsId}.
+                                <p className="text-xs text-center py-6 text-light-text-secondary italic">
+                                    No lexical definition found for {activeStrongsId}.
                                 </p>
                             )}
                         </div>

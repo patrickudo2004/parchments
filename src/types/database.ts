@@ -84,18 +84,27 @@ export interface BibleVerse {
 }
 
 export interface InterlinearWord {
-    text: string;
-    number: string; // Strong's number, e.g., "h120"
+    text: string;        // Contextual English gloss (backward-compatible alias of t)
+    number: string;      // Normalized Strong's ID e.g. "H7225", "G2316" (backward-compatible alias of n)
+    w?: string;          // True inflected Hebrew/Aramaic/Greek surface word from STEPBible TAHOT/TAGNT
+    x?: string;          // Clean transliteration (e.g. "be·re·Shit", "edōken")
+    t?: string;          // Contextual English gloss
+    n?: string;          // Normalized Strong's ID
+    m?: string;          // STEPBible morphology code (e.g. "V-AAI-3S", "HVqp3ms")
+    v?: 'tr' | 'na';     // Optional NT textual tradition flag (tr = KJV/TR only, na = Critical Text only)
 }
 
 export interface StrongsEntry {
-    id: string; // e.g., "H430"
+    id: string; // e.g., "H430", "G2316"
     lemma: string;
     xlit: string;
     pron: string;
     derivation: string;
     strongs_def: string;
     kjv_def: string;
+    gloss?: string;      // Concise Tyndale/STEPBible scholar gloss (CC BY 4.0)
+    morph?: string;      // Lexical part-of-speech / morph code (e.g. "G:N-M/F", "H:V")
+    senses?: string[];   // Disambiguated Extended Strong's sub-senses when applicable
     usage?: string;
 }
 

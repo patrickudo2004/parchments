@@ -12,7 +12,8 @@ import {
     Check,
     Sparkles,
     AlertCircle,
-    RotateCcw
+    RotateCcw,
+    QrCode
 } from 'lucide-react';
 import { useNoteStore } from '@/stores/noteStore';
 import { VoiceRecorder } from '@/components/voice/VoiceRecorder';
@@ -34,7 +35,7 @@ export const EmptyState: React.FC = () => {
         reconnectLocalFolder
     } = useNoteStore();
 
-    const { openRightSidebar, isLeftSidebarOpen, closeLeftSidebar } = useUIStore();
+    const { openRightSidebar, isLeftSidebarOpen, closeLeftSidebar, openShareModal } = useUIStore();
     const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
     const didInitialCloseRef = useRef(false);
 
@@ -215,8 +216,16 @@ export const EmptyState: React.FC = () => {
                     {/* Quick Access Exploration Pills */}
                     <div className="flex flex-wrap items-center justify-center gap-3 mb-8">
                         <span className="text-[10px] font-bold text-light-text-secondary dark:text-white/40 uppercase tracking-widest mr-1">
-                            Or Explore Scripture:
+                            Or Jump Right In:
                         </span>
+                        <button
+                            data-testid="welcome-receive-note-btn"
+                            onClick={() => openShareModal(null, 'join')}
+                            className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-emerald-500/12 border border-emerald-500/30 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 hover:border-emerald-500/50 transition-all cursor-pointer touch-manipulation min-h-[44px]"
+                        >
+                            <QrCode size={15} className="text-emerald-500" />
+                            <span>Receive Shared Note</span>
+                        </button>
                         <button
                             onClick={() => openRightSidebar('bible')}
                             className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-light-surface dark:bg-white/[0.04] border border-light-border dark:border-white/10 text-xs font-bold text-light-text-primary dark:text-white/80 hover:text-primary hover:border-primary/40 transition-all cursor-pointer touch-manipulation min-h-[44px]"
@@ -248,49 +257,60 @@ export const EmptyState: React.FC = () => {
 
     // Default Canvas when Studyspace is Active
     return (
-        <div className="flex-1 flex flex-col items-center justify-center p-8 text-center animate-in fade-in duration-700">
-            <div className="mb-8 p-0 bg-transparent rounded-full overflow-hidden shadow-2xl ring-4 ring-primary/20">
-                <img src="/logo.png" alt="Parchments" className="w-24 h-24 object-contain" />
+        <div className="flex-1 flex flex-col items-center justify-center p-5 sm:p-8 text-center animate-in fade-in duration-700 overflow-y-auto">
+            <div className="mb-6 sm:mb-8 p-0 bg-transparent rounded-full overflow-hidden shadow-2xl ring-4 ring-primary/20">
+                <img src="/logo.png" alt="Parchments" className="w-20 h-20 sm:w-24 sm:h-24 object-contain" />
             </div>
 
-            <h2 className="text-2xl font-bold mb-2">Studyspace Ready</h2>
-            <p className="text-light-text-secondary dark:text-dark-text-secondary max-w-sm mb-8">
-                Create your first study note or select a file from the sidebar to begin.
+            <h2 className="text-xl sm:text-2xl font-bold mb-2">Studyspace Ready</h2>
+            <p className="text-xs sm:text-sm text-light-text-secondary dark:text-dark-text-secondary max-w-sm mb-6 sm:mb-8">
+                Create a study note, select a file from the sidebar, or receive a shared note to begin.
             </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 w-full max-w-2xl">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5 w-full max-w-3xl">
                 <button
                     onClick={() => createNote(null)}
-                    className="flex flex-col items-center gap-3 p-8 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-2xl hover:border-primary hover:shadow-lg transition-all group touch-manipulation cursor-pointer active:scale-95 min-h-[50px]"
+                    className="flex flex-col items-center gap-3 p-5 sm:p-7 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-2xl hover:border-primary hover:shadow-lg transition-all group touch-manipulation cursor-pointer active:scale-95 min-h-[50px]"
                 >
-                    <div className="p-4 bg-primary/10 text-primary rounded-xl group-hover:bg-primary group-hover:text-white transition-colors">
-                        <FilePlus size={24} />
+                    <div className="p-3.5 sm:p-4 bg-primary/10 text-primary rounded-xl group-hover:bg-primary group-hover:text-white transition-colors">
+                        <FilePlus size={22} />
                     </div>
-                    <div className="text-sm font-bold">New Text Note</div>
+                    <div className="text-xs sm:text-sm font-bold">New Text Note</div>
                 </button>
 
                 <button
                     onClick={() => setShowVoiceRecorder(true)}
-                    className="flex flex-col items-center gap-3 p-8 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-2xl hover:border-primary hover:shadow-lg transition-all group touch-manipulation cursor-pointer active:scale-95 min-h-[50px]"
+                    className="flex flex-col items-center gap-3 p-5 sm:p-7 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-2xl hover:border-primary hover:shadow-lg transition-all group touch-manipulation cursor-pointer active:scale-95 min-h-[50px]"
                 >
-                    <div className="p-4 bg-red-500/10 text-red-600 rounded-xl group-hover:bg-red-600 group-hover:text-white transition-colors">
-                        <Mic size={24} />
+                    <div className="p-3.5 sm:p-4 bg-red-500/10 text-red-600 rounded-xl group-hover:bg-red-600 group-hover:text-white transition-colors">
+                        <Mic size={22} />
                     </div>
-                    <div className="text-sm font-bold">New Voice Note</div>
+                    <div className="text-xs sm:text-sm font-bold">New Voice Note</div>
                 </button>
 
                 <button
                     onClick={() => createFolder('New Folder', null)}
-                    className="flex flex-col items-center gap-3 p-8 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-2xl hover:border-primary hover:shadow-lg transition-all group touch-manipulation cursor-pointer active:scale-95 min-h-[50px]"
+                    className="flex flex-col items-center gap-3 p-5 sm:p-7 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-2xl hover:border-primary hover:shadow-lg transition-all group touch-manipulation cursor-pointer active:scale-95 min-h-[50px]"
                 >
-                    <div className="p-4 bg-secondary/10 text-secondary rounded-xl group-hover:bg-secondary group-hover:text-white transition-colors">
-                        <FolderPlus size={24} />
+                    <div className="p-3.5 sm:p-4 bg-secondary/10 text-secondary rounded-xl group-hover:bg-secondary group-hover:text-white transition-colors">
+                        <FolderPlus size={22} />
                     </div>
-                    <div className="text-sm font-bold">New Folder</div>
+                    <div className="text-xs sm:text-sm font-bold">New Folder</div>
+                </button>
+
+                <button
+                    data-testid="empty-state-share-btn"
+                    onClick={() => openShareModal(null, 'menu')}
+                    className="flex flex-col items-center gap-3 p-5 sm:p-7 bg-light-surface dark:bg-dark-surface border border-emerald-500/30 dark:border-emerald-500/25 rounded-2xl hover:border-emerald-500 hover:shadow-lg transition-all group touch-manipulation cursor-pointer active:scale-95 min-h-[50px]"
+                >
+                    <div className="p-3.5 sm:p-4 bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 rounded-xl group-hover:bg-emerald-500 group-hover:text-white transition-colors">
+                        <QrCode size={22} />
+                    </div>
+                    <div className="text-xs sm:text-sm font-bold">Receive / Share</div>
                 </button>
             </div>
 
-            <div className="mt-12 flex items-center gap-6 text-xs text-light-text-disabled uppercase tracking-widest font-bold">
+            <div className="mt-10 hidden sm:flex items-center gap-6 text-xs text-light-text-disabled uppercase tracking-widest font-bold">
                 <div className="flex items-center gap-1.5"><span className="p-1.5 bg-light-sidebar dark:bg-dark-sidebar rounded border border-light-border dark:border-dark-border">Ctrl</span> + <span className="p-1.5 bg-light-sidebar dark:bg-dark-sidebar rounded border border-light-border dark:border-dark-border">N</span> New Note</div>
                 <div className="flex items-center gap-1.5"><span className="p-1.5 bg-light-sidebar dark:bg-dark-sidebar rounded border border-light-border dark:border-dark-border">Ctrl</span> + <span className="p-1.5 bg-light-sidebar dark:bg-dark-sidebar rounded border border-light-border dark:border-dark-border">,</span> Settings</div>
             </div>

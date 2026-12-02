@@ -16,6 +16,7 @@ import {
     ChevronRight,
 } from 'lucide-react';
 import { db } from '@/lib/db';
+import { ensureStrongsSeeded } from '@/lib/db/bibleSeed';
 import type { StrongsEntry } from '@/types/database';
 import { useResearchStore } from '@/stores/researchStore';
 import { useUIStore } from '@/stores/uiStore';
@@ -61,12 +62,26 @@ export const StrongsModal: React.FC<StrongsModalProps> = ({ strongsId, onClose }
             setLoading(true);
             setHasSearchedEmpty(false);
             const normalizedId = normalizeStrongsId(activeId);
-            db.strongsEntries.get(normalizedId).then((res) => {
-                if (cancelled) return;
-                setEntry(res || null);
-                setMatches([]);
-                setLoading(false);
-            });
+            (async () => {
+                try {
+                    let res = await db.strongsEntries.get(normalizedId);
+                    if (!res && !cancelled) {
+                        const count = await db.strongsEntries.count();
+                        if (count < 14000) {
+                            await ensureStrongsSeeded();
+                            if (!cancelled) {
+                                res = await db.strongsEntries.get(normalizedId);
+                            }
+                        }
+                    }
+                    if (cancelled) return;
+                    setEntry(res || null);
+                    setMatches([]);
+                    setLoading(false);
+                } catch {
+                    if (!cancelled) setLoading(false);
+                }
+            })();
         } else {
             setEntry(null);
         }
@@ -107,6 +122,36 @@ export const StrongsModal: React.FC<StrongsModalProps> = ({ strongsId, onClose }
         }
     };
 
+    const copyPlainText = async (text: string) => {
+        try {
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(text);
+                return;
+            }
+        } catch {
+            // Fallback below for non-HTTPS or restricted clipboard contexts
+        }
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+        } catch {
+            // Ignore
+        }
+    };
+
+    const escapeHtml = (text: string) =>
+        text
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+
     const handleCopy = () => {
         if (!entry) return;
         const lines = [
@@ -117,7 +162,7 @@ export const StrongsModal: React.FC<StrongsModalProps> = ({ strongsId, onClose }
             entry.derivation ? `Derivation: ${entry.derivation}` : '',
             entry.kjv_def ? `KJV Usage: ${entry.kjv_def}` : '',
         ].filter(Boolean);
-        navigator.clipboard?.writeText(lines.join('\n'));
+        void copyPlainText(lines.join('\n'));
         setCopied(true);
         showToast(`Copied ${entry.id} (${entry.lemma})`, 'success');
         setTimeout(() => setCopied(false), 1800);
@@ -129,15 +174,23 @@ export const StrongsModal: React.FC<StrongsModalProps> = ({ strongsId, onClose }
 
     const handleInsertIntoNote = () => {
         if (!entry) return;
-        if (!activeEditor) {
+        if (!activeEditor || !activeEditor.isEditable) {
             handleCopy();
-            showToast('No note open — copied definition to clipboard instead.', 'info');
+            showToast(
+                activeEditor
+                    ? 'Current note is read-only — copied definition to clipboard instead.'
+                    : 'No note open — copied definition to clipboard instead.',
+                'info'
+            );
             return;
         }
-        const safeDef = isolateHebrew((entry.gloss || entry.strongs_def || '').split('\n')[0]);
-        const safeLemma = isolateHebrew(entry.lemma || '');
-        const safeDeriv = entry.derivation ? isolateHebrew(entry.derivation) : '';
-        const html = `<blockquote><p><strong>${entry.id} · ${safeLemma}</strong> <em>(${entry.xlit || entry.pron})</em> — ${safeDef}</p>${
+        const safeDef = escapeHtml(isolateHebrew((entry.gloss || entry.strongs_def || '').split('\n')[0]));
+        const safeLemma = escapeHtml(isolateHebrew(entry.lemma || ''));
+        const safeTranslit = escapeHtml(entry.xlit || entry.pron || '');
+        const safeDeriv = entry.derivation ? escapeHtml(isolateHebrew(entry.derivation)) : '';
+        const html = `<blockquote><p><strong>${escapeHtml(entry.id)} · ${safeLemma}</strong>${
+            safeTranslit ? ` <em>(${safeTranslit})</em>` : ''
+        } — ${safeDef}</p>${
             safeDeriv ? `<p><em>Derivation:</em> ${safeDeriv}</p>` : ''
         }</blockquote><p></p>`;
         activeEditor.chain().focus().insertContent(html).run();

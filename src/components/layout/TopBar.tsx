@@ -17,7 +17,7 @@ export const TopBar: React.FC = () => {
         isExportModalOpen, exportFormat, closeExportModal, openExportModal,
         toggleTemplateModal, toggleNoFolderModal, toggleUserGuide, openShareModal
     } = useUIStore();
-    const { identity } = useSyncStore();
+    const { identity, isLocalSyncActive, localSyncPeers } = useSyncStore();
     const [showExportMenu, setShowExportMenu] = useState(false);
     const [isAlertOpen, setIsAlertOpen] = useState(false);
     const [alertMessage, setAlertMessage] = useState('');
@@ -175,14 +175,33 @@ export const TopBar: React.FC = () => {
                     </div>
                 )}
 
-                {/* Collaborate / Share Button (ALWAYS VISIBLE!) */}
+                {/* Share / Receive Pill Button (ALWAYS VISIBLE on Desktop & Tablet!) */}
                 <button
                     data-testid="topbar-share-btn"
                     onClick={() => openShareModal(currentNote?.id || null, 'menu')}
-                    className="p-2 rounded-full hover:bg-light-background dark:hover:bg-dark-background transition-colors text-primary active:scale-95"
-                    title={currentNote ? "Share / Collaborate on Note" : "Join a Shared Note"}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black uppercase tracking-wider transition-all active:scale-95 shrink-0 cursor-pointer border ${
+                        isLocalSyncActive
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/25'
+                            : 'bg-primary/12 text-amber-900 dark:text-primary border-primary/25 hover:bg-primary/22'
+                    }`}
+                    title={currentNote ? 'Share or Receive a Note' : 'Share or Receive a Shared Note'}
                 >
-                    <Share2 size={18} />
+                    {isLocalSyncActive ? (
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                    ) : (
+                        <Share2 size={13} className="shrink-0" />
+                    )}
+                    <span className="hidden sm:inline">
+                        {isLocalSyncActive ? (
+                            `Live${localSyncPeers.length > 0 ? ` · ${localSyncPeers.length}` : ''}`
+                        ) : currentNote ? (
+                            'Share'
+                        ) : (
+                            <>
+                                Share<span className="hidden lg:inline"> / Receive</span>
+                            </>
+                        )}
+                    </span>
                 </button>
 
                 {/* Theme Toggle */}

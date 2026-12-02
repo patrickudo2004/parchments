@@ -1,6 +1,41 @@
 import { db } from './index';
 import { BibleIngestionService } from '../bible/BibleIngestionService';
 
+let strongsSeedPromise: Promise<void> | null = null;
+
+/**
+ * Ensures the STEPBible Strong's lexicon (14,289 entries, v2 NFC + Seminary phonology)
+ * is present in IndexedDB. Deduplicated so concurrent callers share one single ingestion run
+ * and never wait behind KJV's 31,102-verse AES-GCM encryption pass.
+ */
+export const ensureStrongsSeeded = async (): Promise<void> => {
+    if (localStorage.getItem('skip-bible-seeding') === 'true') {
+        return;
+    }
+    if (strongsSeedPromise) {
+        return strongsSeedPromise;
+    }
+    strongsSeedPromise = (async () => {
+        const strongsCount = await db.strongsEntries.count();
+        const g2316 = strongsCount >= 14000 ? await db.strongsEntries.get('G2316') : null;
+        const g3530 = strongsCount >= 14000 ? await db.strongsEntries.get('G3530') : null;
+        if (
+            strongsCount < 14000 ||
+            !g2316 ||
+            !g2316.pron ||
+            !g2316.gloss ||
+            !g3530 ||
+            g3530.pron !== 'nee-KOH-day-mos'
+        ) {
+            console.info('[BibleDB] Seeding / upgrading STEPBible Strongs lexicon (v2 NFC + Seminary phonology)...');
+            await BibleIngestionService.ingestStrongs();
+        }
+    })().finally(() => {
+        strongsSeedPromise = null;
+    });
+    return strongsSeedPromise;
+};
+
 /**
  * Seeds initial metadata if the database is empty.
  * Re-seeds automatically if unencrypted legacy data is detected.
@@ -10,6 +45,12 @@ export const seedBibleData = async () => {
         console.info('[BibleDB] Skipping Bible seeding due to test bypass flag.');
         return;
     }
+
+    // Kick off Strong's seeding in parallel so Lexicon lookups work immediately on cold start
+    // instead of blocking 10+ seconds behind KJV's 31,102-verse encryption pass!
+    const strongsTask = ensureStrongsSeeded().catch((err) => {
+        console.error('[BibleDB] Strongs seeding failed:', err);
+    });
 
     // Migration Check: Detect unencrypted legacy Bible data
     const sampleVerses = await db.bibleVerses.limit(1).toArray();
@@ -40,21 +81,7 @@ export const seedBibleData = async () => {
         console.info('[BibleDB] Encrypted KJV already exists. Skipping initial ingestion.');
     }
 
-    // Check for Strongs (automatically upgrades legacy 1890 Strong's or earlier pre-NFC/phonology snapshots)
-    const strongsCount = await db.strongsEntries.count();
-    const g2316 = strongsCount >= 14000 ? await db.strongsEntries.get('G2316') : null;
-    const g3530 = strongsCount >= 14000 ? await db.strongsEntries.get('G3530') : null;
-    if (
-        strongsCount < 14000 ||
-        !g2316 ||
-        !g2316.pron ||
-        !g2316.gloss ||
-        !g3530 ||
-        g3530.pron !== 'nee-KOH-day-mos'
-    ) {
-        console.info('[BibleDB] Seeding / upgrading STEPBible Strongs lexicon (v2 NFC + Seminary phonology)...');
-        await BibleIngestionService.ingestStrongs();
-    }
+    await strongsTask;
 
     // Note: Interlinear data (STEPBible TAHOT/TAGNT) is loaded instantaneously per book on demand
     // via fetchChapterInterlinearMap() across ALL translations, eliminating the 23s cold-boot DB stall!

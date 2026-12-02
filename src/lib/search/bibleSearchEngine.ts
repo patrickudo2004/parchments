@@ -567,6 +567,12 @@ export async function searchStrongsLexicon(query: string, limit = 25): Promise<S
     const trimmed = query.trim();
     if (!trimmed) return [];
 
+    // Guard cold-start browsers where Strong's seeding is still finishing in the background
+    if ((await db.strongsEntries.count()) < 14000) {
+        const { ensureStrongsSeeded } = await import('@/lib/db/bibleSeed');
+        await ensureStrongsSeeded();
+    }
+
     const cleanIdRaw = trimmed.startsWith('#') ? trimmed.slice(1).trim() : trimmed;
 
     // 1. Direct prefixed Strong's ID (supports zero-padded H03091 -> H3091, g0025 -> G25)

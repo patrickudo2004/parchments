@@ -16,9 +16,34 @@ interface ReleaseItem {
 
 const RELEASES: ReleaseItem[] = [
     {
+        version: "v0.2.24",
+        date: "December 2, 2026",
+        isLatest: true,
+        description: "True STEPBible Hebrew & Greek Interlinear with Zero-Bloat Strong's Audio Pronunciation and Clickable Root Cross-References, plus 100% In-App, Zero-Third-Party Note Sharing across Mobile, Tablet, and Desktop (Instant Offline Air-Gap QR, AES-256-GCM .parchment Bundles, Hardened Live Wi-Fi Co-Edit & Browser Follow, Pre-Sync Backups, and 1-Tap Universal Share & Receive).",
+        features: [
+            "True STEPBible Hebrew & Greek Interlinear (TAHOT & TAGNT, CC BY 4.0): All 66 books (446,917 Unicode-NFC normalized tokens) render authentic inflected Hebrew and polytonic Greek surface forms with transliterations, contextual English glosses, decoded morphology badges, and an optional Hebrew Right-to-Left reading toggle with clear reading-direction hints.",
+            "Zero-Bloat Strong's Pronunciation Audio & Seminary Erasmian Phonology: Tap the Listen button on any of the 14,289 Strong's Hebrew and Greek entries to hear natural spoken pronunciation with 0 MB extra app bloat—calibrated across every single entry to eliminate TTS syllable-spelling glitches.",
+            "Clickable Strong's Root Cross-References & Back/Forward History: Every Strong's ID inside definitions, derivations, and KJV usage is now a clickable interactive pill with breadcrumb trail, Back/Forward navigation buttons (Alt+Left / Alt+Right), Copy, Insert into Note, and Pin to Research.",
+            "100% In-App Offline Air-Gap QR & Encrypted .parchment Bundles: Share complete formatted notes between phones, tablets, laptops, and web with zero Wi-Fi, zero internet, and zero third-party servers—supporting single & animated multi-frame QR streams, Copy Offline Code, and optional AES-256-GCM passphrase encryption with XSS sanitization.",
+            "Hardened Live Local Wi-Fi Co-Edit, Browser Follow & Pre-Sync Backups: Desktop hosts now run a dual HTTP + WebSocket local sync server with loopback-only host secrets, constant-time token checks, per-peer Kick controls, automatic pre-session backups with 1-click Restore Backup, a built-in LAN Browser Live Reader for iPad/Safari followers, and repaired Presentation Follower hydration.",
+            "Universal 1-Tap Share & Receive Everywhere (Mobile, Tablet & Desktop): Added a dedicated Share tab in the Mobile bottom bar, an always-visible Share / Receive pill in the Desktop & Tablet top bar, a Receive / Share card on the Home screen, a 1-tap Receive Shared Note pill on the Welcome screen, and a smart No-Note dialog that puts Receive first with a searchable quick note picker right underneath."
+        ],
+        improvements: [
+            "Unified classical polytonic Greek & Hebrew serif font stacks (SBL Greek, Gentium Plus, Palatino Linotype, SBL Hebrew) with Unicode bidi isolation so Hebrew/Greek lemmas and accents render crisply without detached diacritics or inverted punctuation.",
+            "Seeded the STEPBible Strong's lexicon in parallel with KJV initialization and added on-demand cold-start hydration so Strong's lookups work immediately even on a brand-new browser's first launch.",
+            "Portal-mounted all Share, Join, and Air-Gap modals to document.body (z-[200]) and added live editor HTML capture before autosave debounce so the very latest keystrokes are always shared."
+        ],
+        fixes: [
+            "Fixed MobileNav [+] sheet backdrop z-index so the bottom navigation bar (Share, Files, Bible, and the rotated × close button) stays directly tappable even while the actions sheet is open.",
+            "Fixed Presentation Follower mode previously rendering blank on join, eliminated false green 'Connected!' banners and orphan notes on dead or denied servers, stopped reconnect storms on 4401/4403/4408/4429 close codes, and fixed sidebar sharing leaking an unrelated open note.",
+            "Fixed Strong's and Research 'Insert into Note' to HTML-escape special characters, use a non-HTTPS clipboard fallback, and honestly fall back to clipboard copy when viewing a read-only Presentation Follower note.",
+            "Fixed Local Folder live sync saving raw HTML into .md files on disk by converting cleanly through MarkdownService while preserving frontmatter."
+        ]
+    },
+    {
         version: "v0.2.23",
         date: "November 30, 2026",
-        isLatest: true,
+        isLatest: false,
         description: "YouVersion Platform Online Licensed Bibles (NIV, NASB 2020, AMP & 1,400+ global languages), Universal Copyright Compliance Footers across both Online Licensed and Offline Library translations, Universal Church Bible XML Importer (Zefania, OSIS, Beblia & OpenSong .xml / .zip), Hybrid Online + Offline Parallel Mode, Bulletproof Pulpit & Tooltip Offline Fallback, and Two-Tier Bible Library Management in Settings.",
         features: [
             "YouVersion Platform Online Licensed Bibles (NIV, NASB 2020, AMP + 1,400+ Languages): Stream modern publisher-licensed translations immediately out of the box via a secure server-side proxy using 0 MB local storage. Strict RAM-only session caching ensures full publisher compliance — licensed verses are never written to IndexedDB or disk.",

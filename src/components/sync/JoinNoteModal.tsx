@@ -218,8 +218,20 @@ export const JoinNoteModal: React.FC<JoinNoteModalProps> = ({
     setTab(t);
   };
 
+  /** If a first-time user receives a shared note before picking a storage foundation, initialize Browser Database automatically so receiving works in 1 tap! */
+  const ensureStudyspaceForReceive = async () => {
+    const state = useNoteStore.getState();
+    if (!state.hasStudyspace && state.storageFoundation === null) {
+      await state.selectStorageFoundation('browser');
+      if (useUIStore.getState().isMobile) {
+        useUIStore.getState().closeLeftSidebar();
+      }
+    }
+  };
+
   /** Save a received offline note (Air-Gap QR or .parchment file) cleanly into Parchments without overwriting any existing note */
   const saveImportedNote = async (payload: TransferNotePayload) => {
+    await ensureStudyspaceForReceive();
     const { createNote, saveCurrentNote, setCurrentNote } = useNoteStore.getState();
     const created = await createNote(null, payload.title);
     if (!created) throw new Error('Could not create received note in workspace.');
@@ -376,7 +388,8 @@ export const JoinNoteModal: React.FC<JoinNoteModalProps> = ({
         }
       );
 
-      // Host genuinely approved! Now create the note with the host's REAL title & adopt the live Y.Doc!
+      // Host genuinely approved! Ensure workspace exists, then create the note with the host's REAL title & adopt the live Y.Doc!
+      await ensureStudyspaceForReceive();
       const { createNote, setCurrentNote } = useNoteStore.getState();
       const { YjsService } = await import('@/lib/sync/YjsService');
 

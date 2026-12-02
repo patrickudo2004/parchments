@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useUIStore } from '@/stores/uiStore';
 import { useNoteStore } from '@/stores/noteStore';
+import { useSyncStore } from '@/stores/syncStore';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useReadingPlanStore } from '@/stores/readingPlanStore';
 
@@ -39,6 +40,7 @@ export const MobileNav: React.FC = () => {
         toggleNoFolderModal,
         openExportModal,
         openShareModal,
+        isShareModalOpen,
         mobileBibleState,
         cycleMobileBibleState,
         toggleUserGuide,
@@ -47,6 +49,7 @@ export const MobileNav: React.FC = () => {
     } = useUIStore();
 
     const { hasStudyspace, currentNote, createNote } = useNoteStore();
+    const { isLocalSyncActive } = useSyncStore();
 
     const [isMenuOpen, setIsMenuOpen] = useState(false);
 
@@ -88,7 +91,7 @@ export const MobileNav: React.FC = () => {
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
                             onClick={() => setIsMenuOpen(false)}
-                            className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[80]"
+                            className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[75]"
                         />
                         <motion.div
                             initial={{ y: '100%', opacity: 0 }}
@@ -118,6 +121,34 @@ export const MobileNav: React.FC = () => {
                                         <FilePlus size={15} />
                                     </div>
                                     <span className="truncate">New Text Note</span>
+                                </button>
+
+                                <button
+                                    onClick={() => {
+                                        setIsMenuOpen(false);
+                                        toggleSearchModal();
+                                    }}
+                                    data-testid="mobile-sheet-search-btn"
+                                    className="flex items-center gap-2.5 p-2.5 min-h-[44px] bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 rounded-2xl transition-all font-bold text-xs text-left touch-manipulation"
+                                >
+                                    <div className="p-2 bg-amber-500/15 text-amber-500 rounded-xl shrink-0">
+                                        <Search size={15} />
+                                    </div>
+                                    <span className="truncate">Search All</span>
+                                </button>
+
+                                <button
+                                    onClick={() => {
+                                        setIsMenuOpen(false);
+                                        openShareModal(currentNote?.id || null, 'menu');
+                                    }}
+                                    data-testid="mobile-sheet-share-btn"
+                                    className="flex items-center gap-2.5 p-2.5 min-h-[44px] bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 rounded-2xl transition-all font-bold text-xs text-left touch-manipulation"
+                                >
+                                    <div className="p-2 bg-emerald-500/15 text-emerald-500 rounded-xl shrink-0">
+                                        <Share2 size={15} />
+                                    </div>
+                                    <span className="truncate">Share / Receive</span>
                                 </button>
 
                                 <button
@@ -156,19 +187,6 @@ export const MobileNav: React.FC = () => {
                                 <button
                                     onClick={() => {
                                         setIsMenuOpen(false);
-                                        openShareModal(currentNote?.id || null, 'menu');
-                                    }}
-                                    className="flex items-center gap-2.5 p-2.5 min-h-[44px] bg-light-background dark:bg-dark-background hover:opacity-80 rounded-2xl transition-all font-bold text-xs text-left touch-manipulation"
-                                >
-                                    <div className="p-2 bg-emerald-500/10 text-emerald-500 rounded-xl shrink-0">
-                                        <Share2 size={15} />
-                                    </div>
-                                    <span className="truncate">Collaborate / Sync</span>
-                                </button>
-
-                                <button
-                                    onClick={() => {
-                                        setIsMenuOpen(false);
                                         toggleTheme();
                                     }}
                                     className="flex items-center gap-2.5 p-2.5 min-h-[44px] bg-light-background dark:bg-dark-background hover:opacity-80 rounded-2xl transition-all font-bold text-xs text-left touch-manipulation"
@@ -190,19 +208,6 @@ export const MobileNav: React.FC = () => {
                                         <LayoutList size={15} />
                                     </div>
                                     <span className="truncate">Outline</span>
-                                </button>
-
-                                <button
-                                    onClick={() => {
-                                        setIsMenuOpen(false);
-                                        toggleSearchModal();
-                                    }}
-                                    className="flex items-center gap-2.5 p-2.5 min-h-[44px] bg-light-background dark:bg-dark-background hover:opacity-80 rounded-2xl transition-all font-bold text-xs text-left touch-manipulation"
-                                >
-                                    <div className="p-2 bg-amber-500/10 text-amber-500 rounded-xl shrink-0">
-                                        <Search size={15} />
-                                    </div>
-                                    <span className="truncate">Search All</span>
                                 </button>
                             </div>
 
@@ -280,16 +285,19 @@ export const MobileNav: React.FC = () => {
                 )}
             </AnimatePresence>
 
-            {/* Bottom Bar — safe-area-inset-bottom for iPhone home indicator */}
+            {/* Bottom Bar — safe-area-inset-bottom for iPhone home indicator (sits above z-[75] sheet backdrop so Share/Files/Bible/X remain 1-tap clickable!) */}
             <nav
-                className="fixed bottom-0 left-0 right-0 bg-light-surface dark:bg-dark-surface border-t border-light-border dark:border-dark-border flex items-center justify-around px-2 z-[70] shadow-2xl"
+                className="fixed bottom-0 left-0 right-0 bg-light-surface dark:bg-dark-surface border-t border-light-border dark:border-dark-border flex items-center justify-around px-2 z-[82] shadow-2xl"
                 style={{
                     height: 'calc(4rem + env(safe-area-inset-bottom, 0px))',
                     paddingBottom: 'env(safe-area-inset-bottom, 0px)'
                 }}
             >
                 <button
-                    onClick={() => toggleLeftSidebar('files')}
+                    onClick={() => {
+                        setIsMenuOpen(false);
+                        toggleLeftSidebar('files');
+                    }}
                     className={`flex flex-col items-center gap-1 p-2 transition-colors ${leftSidebarContent === 'files' ? 'text-primary' : 'text-light-text-secondary dark:text-dark-text-secondary opacity-60'}`}
                 >
                     <Files size={18} />
@@ -297,7 +305,10 @@ export const MobileNav: React.FC = () => {
                 </button>
 
                 <button
-                    onClick={handleBibleTap}
+                    onClick={() => {
+                        setIsMenuOpen(false);
+                        handleBibleTap();
+                    }}
                     className={`flex flex-col items-center gap-0.5 p-2 transition-colors ${rightSidebarOpen && rightSidebarContent === 'bible' ? 'text-primary font-bold' : 'text-light-text-secondary dark:text-dark-text-secondary opacity-60'}`}
                 >
                     <BookOpen size={18} />
@@ -320,15 +331,32 @@ export const MobileNav: React.FC = () => {
                 </button>
 
                 <button
-                    onClick={() => toggleSearchModal()}
-                    className="flex flex-col items-center gap-1 p-2 text-light-text-secondary dark:text-dark-text-secondary opacity-60"
+                    data-testid="mobile-nav-share-btn"
+                    onClick={() => {
+                        setIsMenuOpen(false);
+                        openShareModal(currentNote?.id || null, 'menu');
+                    }}
+                    className={`relative flex flex-col items-center gap-1 p-2 transition-colors ${
+                        isShareModalOpen || isLocalSyncActive
+                            ? 'text-primary font-bold'
+                            : 'text-light-text-secondary dark:text-dark-text-secondary opacity-75'
+                    }`}
+                    aria-label="Share or Receive Note"
                 >
-                    <Search size={18} />
-                    <span className="text-[9px] font-bold uppercase tracking-wider">Search</span>
+                    <span className="relative">
+                        <Share2 size={18} />
+                        {isLocalSyncActive && (
+                            <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-light-surface dark:ring-dark-surface animate-pulse" />
+                        )}
+                    </span>
+                    <span className="text-[9px] font-bold uppercase tracking-wider">Share</span>
                 </button>
 
                 <button
-                    onClick={() => toggleSettingsModal()}
+                    onClick={() => {
+                        setIsMenuOpen(false);
+                        toggleSettingsModal();
+                    }}
                     className="flex flex-col items-center gap-1 p-2 text-light-text-secondary dark:text-dark-text-secondary opacity-60"
                 >
                     <Settings size={18} />

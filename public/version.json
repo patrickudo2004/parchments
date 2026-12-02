@@ -1,6 +1,6 @@
 {
-  "latest": "0.2.23",
+  "latest": "0.2.24",
   "min_required": "0.1.0-beta.7",
   "download_url": "https://github.com/patrickudo2004/parchments/releases/latest",
-  "message": "Parchments v0.2.23: YouVersion Online Licensed Bibles (NIV, NASB 2020, AMP & 1,400+ languages), Universal Copyright Footers, Zefania/OSIS/Beblia/OpenSong Bible XML Importer, Hybrid Online + Offline Parallel Mode, and Bulletproof Pulpit Offline Fallback."
+  "message": "Parchments v0.2.24: True STEPBible Hebrew/Greek Interlinear & Zero-Bloat Strong's Audio Pronunciation with Clickable Root History, plus 100% In-App Zero-Third-Party Note Sharing (Offline Air-Gap QR, AES-256-GCM .parchment Bundles, Live Wi-Fi Co-Edit & Browser Follow, Pre-Sync Backups, and 1-Tap Mobile/Tablet/Desktop Share & Receive)."
 }

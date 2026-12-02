@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.2.23';
+export const APP_VERSION = '0.2.24';
 
 export const VERSION_INFO = {
     latest: APP_VERSION,

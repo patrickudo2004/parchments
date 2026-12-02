@@ -64,7 +64,7 @@ export const ResearchSidebar: React.FC<{ isIndependent?: boolean }> = ({ isIndep
             content = `<blockquote>${pin.content}<cite>— ${pin.reference}</cite></blockquote><p></p>`;
         }
 
-        if (activeEditor) {
+        if (activeEditor && activeEditor.isEditable) {
             // Use parseOptions to ensure HTML is parsed into marks, not escaped
             activeEditor.chain().focus().insertContent(content, { parseOptions: { preserveWhitespace: true } }).run();
             setCopiedId(pin.id + (refOnly ? '-ref' : ''));
@@ -72,11 +72,11 @@ export const ResearchSidebar: React.FC<{ isIndependent?: boolean }> = ({ isIndep
             setTimeout(() => setCopiedId(null), 2000);
         } else {
             // Fallback to clipboard (raw HTML)
-            navigator.clipboard.writeText(content).then(() => {
+            navigator.clipboard?.writeText(content).then(() => {
                 setCopiedId(pin.id + (refOnly ? '-ref' : ''));
-                showToast('No active note. Copied to clipboard!', 'info');
+                showToast(activeEditor ? 'Note is read-only. Copied to clipboard!' : 'No active note. Copied to clipboard!', 'info');
                 setTimeout(() => setCopiedId(null), 2000);
-            });
+            }).catch(() => {});
         }
     };
 
@@ -98,12 +98,12 @@ export const ResearchSidebar: React.FC<{ isIndependent?: boolean }> = ({ isIndep
             content += '<p></p>';
         }
 
-        if (activeEditor) {
+        if (activeEditor && activeEditor.isEditable) {
             activeEditor.chain().focus().insertContent(content, { parseOptions: { preserveWhitespace: true } }).run();
             showToast(`Inserted ${selectedPins.length} items!`, 'success');
         } else {
-            navigator.clipboard.writeText(content);
-            showToast('Copied group to clipboard!', 'info');
+            navigator.clipboard?.writeText(content).catch(() => {});
+            showToast(activeEditor ? 'Note is read-only. Copied group to clipboard!' : 'Copied group to clipboard!', 'info');
         }
         setSelectedIds(new Set());
     };

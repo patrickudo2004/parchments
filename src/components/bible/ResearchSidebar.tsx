@@ -224,8 +224,8 @@ export const ResearchSidebar: React.FC<{ isIndependent?: boolean }> = ({ isIndep
                                                 className="w-3 h-3 rounded border-light-border dark:border-dark-border text-primary focus:ring-primary/20 transition-all cursor-pointer"
                                             />
                                             {getTypeIcon(pin.type)}
-                                            <span className="text-[10px] font-black uppercase tracking-wider text-light-text-primary dark:text-dark-text-primary">
-                                                {pin.reference}
+                                            <span dir="ltr" className="text-[10px] font-black uppercase tracking-wider text-light-text-primary dark:text-dark-text-primary">
+                                                <bdi>{pin.reference}</bdi>
                                             </span>
                                         </div>
                                         <div className="flex items-center gap-1 opacity-90 md:opacity-60 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity shrink-0">

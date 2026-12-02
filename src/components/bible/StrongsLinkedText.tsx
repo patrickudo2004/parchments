@@ -78,11 +78,8 @@ export const StrongsLinkedText: React.FC<StrongsLinkedTextProps> = ({
                     >
                         <span>{seg.strongsId}</span>
                         {seg.lemmaHint && (
-                            <span
-                                dir={seg.strongsId.startsWith('H') ? 'rtl' : 'ltr'}
-                                className="font-serif font-normal opacity-90"
-                            >
-                                ({seg.lemmaHint})
+                            <span className="font-serif font-normal opacity-90">
+                                (<bdi dir={seg.strongsId.startsWith('H') ? 'rtl' : 'ltr'}>{seg.lemmaHint}</bdi>)
                             </span>
                         )}
                     </button>

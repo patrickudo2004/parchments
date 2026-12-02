@@ -40,6 +40,7 @@ export const InterlinearWord: React.FC<InterlinearWordProps> = ({
 
     return (
         <div
+            dir="ltr"
             className={`inline-flex flex-col items-start min-w-fit rounded-xl border border-transparent hover:border-primary/25 hover:bg-primary/5 transition-colors group/word relative ${
                 isMobile ? 'px-2 py-1.5' : 'px-1.5 py-1'
             }`}
@@ -74,7 +75,12 @@ export const InterlinearWord: React.FC<InterlinearWordProps> = ({
                     {/* True Inflected Hebrew / Greek Surface Form */}
                     <span
                         dir={isHebrew ? 'rtl' : 'ltr'}
-                        className={`font-serif font-medium text-light-text-primary dark:text-dark-text-primary group-hover:text-amber-700 dark:group-hover:text-amber-300 transition-colors ${
+                        style={{
+                            fontFamily: isHebrew
+                                ? '"SBL Hebrew", "Ezra SIL", "Times New Roman", "Segoe UI", serif'
+                                : '"SBL Greek", "Gentium Plus", "Palatino Linotype", "Times New Roman", Georgia, serif',
+                        }}
+                        className={`font-medium text-light-text-primary dark:text-dark-text-primary group-hover:text-amber-700 dark:group-hover:text-amber-300 transition-colors ${
                             isHebrew ? 'text-xl leading-normal' : compact ? 'text-base leading-snug' : 'text-[17px] leading-snug'
                         }`}
                     >

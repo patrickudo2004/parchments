@@ -40,11 +40,19 @@ export const seedBibleData = async () => {
         console.info('[BibleDB] Encrypted KJV already exists. Skipping initial ingestion.');
     }
 
-    // Check for Strongs (automatically upgrades legacy 1890 Strong's lacking STEPBible gloss & Greek pron)
+    // Check for Strongs (automatically upgrades legacy 1890 Strong's or earlier pre-NFC/phonology snapshots)
     const strongsCount = await db.strongsEntries.count();
     const g2316 = strongsCount >= 14000 ? await db.strongsEntries.get('G2316') : null;
-    if (strongsCount < 14000 || !g2316 || !g2316.pron || !g2316.gloss) {
-        console.info('[BibleDB] Seeding / upgrading STEPBible Strongs lexicon...');
+    const g3530 = strongsCount >= 14000 ? await db.strongsEntries.get('G3530') : null;
+    if (
+        strongsCount < 14000 ||
+        !g2316 ||
+        !g2316.pron ||
+        !g2316.gloss ||
+        !g3530 ||
+        g3530.pron !== 'nee-KOH-day-mos'
+    ) {
+        console.info('[BibleDB] Seeding / upgrading STEPBible Strongs lexicon (v2 NFC + Seminary phonology)...');
         await BibleIngestionService.ingestStrongs();
     }
 

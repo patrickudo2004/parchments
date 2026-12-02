@@ -858,7 +858,7 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                             data-testid="bible-interlinear-banner"
                             className="mb-4 px-3 py-2 rounded-xl bg-primary/8 border border-primary/20 flex items-center justify-between gap-2 flex-wrap"
                         >
-                            <div className="flex items-center gap-2 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                            <div className="flex items-center gap-2 text-[11px] font-bold text-amber-800 dark:text-amber-300 flex-wrap">
                                 <Languages size={14} className="shrink-0" />
                                 <span>
                                     {isOtBook
@@ -867,6 +867,14 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                                             ? 'Original Greek Interlinear (STEPBible TAGNT · Textus Receptus)'
                                             : 'Original Greek Interlinear (STEPBible TAGNT · Critical Text)'}
                                 </span>
+                                {isOtBook && (
+                                    <span
+                                        data-testid="bible-interlinear-direction-hint"
+                                        className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/80 dark:bg-dark-surface/80 border border-primary/25 text-light-text-secondary dark:text-dark-text-secondary"
+                                    >
+                                        {interlinearRtl ? 'Reading: Right ← Left' : 'Reading: Left → Right'}
+                                    </span>
+                                )}
                             </div>
                             <div className="flex items-center gap-1.5">
                                 {isOtBook && (
@@ -879,7 +887,7 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                                                 ? 'bg-primary text-[#121212] border-primary'
                                                 : 'bg-white dark:bg-dark-surface text-light-text-secondary dark:text-dark-text-secondary border-light-border dark:border-dark-border hover:border-primary/50'
                                         }`}
-                                        title="Toggle Right-to-Left Hebrew word order"
+                                        title="Switch between English Left-to-Right flow and traditional Hebrew Right-to-Left flow"
                                     >
                                         {interlinearRtl ? 'RTL Hebrew Order: ON' : 'Hebrew RTL Order'}
                                     </button>

@@ -111,141 +111,216 @@ function cleanTbesgMeaning(raw) {
   return lines.join('\n').trim();
 }
 
+/** Normalize Unicode to NFC so Greek/Hebrew accents never visually detach or mismatch exact search */
+function nfc(str) {
+  return str ? String(str).normalize('NFC') : '';
+}
+
 /**
- * Generate a clear, human-readable Biblical Erasmian/Koine phonetic pronunciation guide
- * from a polytonic Greek lemma (with fallback to transliteration) so 100% of Greek Strong's entries have pron!
+ * Generate a clear, textbook Seminary/Erasmian Greek phonetic pronunciation guide
+ * from a polytonic Greek lemma (with fallback to transliteration) so 100% of Greek entries have pron.
+ * Handles diphthongs, diaeresis (e.g. Ἡσαΐας, Καϊάφας), nasal gamma (γγ/γκ/γχ/γξ),
+ * rough breathing, true Greek syllabification, and open vs. closed short vowels.
  */
-function generateGreekPronunciation(lemma, xlit) {
-  const src = (lemma || '').split(/[,;/]/)[0].trim();
+function generateGreekPronunciation(lemma, xlit, id) {
+  // Greek letter/numeral names (Alpha, Omega, Chi-Xi-Stigma 666) should display full readable names
+  if (id === 'G1') return 'AL-fah';
+  if (id === 'G5598') return 'oh-MAY-gah';
+  if (id === 'G5516') return 'khee-ksee-STIG-mah';
+
+  const src = nfc((lemma || '').split(/[,;/]/)[0].trim());
   if (!src) return (xlit || '').toLowerCase();
 
-  // Strip accents/diacritics while remembering rough breathing and stressed vowel
+  // Decompose diacritics onto base Greek characters while tracking rough breathing, stress, and diaeresis
   const nfd = src.normalize('NFD');
-  let out = '';
-  let i = 0;
-
   const isVowelBase = (ch) => 'αεηιουω'.includes(ch);
   const chars = [];
   for (let k = 0; k < nfd.length; k++) {
     const c = nfd[k];
     if (/[\u0300-\u036f]/.test(c)) {
       if (chars.length > 0) {
-        if (c === '\u0314') chars[chars.length - 1].rough = true;
-        if (c === '\u0301' || c === '\u0300' || c === '\u0342') chars[chars.length - 1].accent = true;
-        if (c === '\u0345') chars[chars.length - 1].iotaSub = true;
+        const prev = chars[chars.length - 1];
+        if (c === '\u0314') prev.rough = true;
+        if (c === '\u0301' || c === '\u0300' || c === '\u0342') prev.accent = true;
+        if (c === '\u0308') prev.diaeresis = true;
+        if (c === '\u0345') prev.iotaSub = true;
       }
     } else {
-      chars.push({ base: c.toLowerCase(), rough: false, accent: false, iotaSub: false });
+      chars.push({ base: c.toLowerCase(), rough: false, accent: false, diaeresis: false, iotaSub: false });
     }
   }
 
-  const syllables = [];
-  let cur = '';
-  let curAccent = false;
-
-  const pushSyllable = () => {
-    if (cur) {
-      syllables.push({ text: cur, accent: curAccent });
-      cur = '';
-      curAccent = false;
-    }
-  };
-
-  while (i < chars.length) {
+  // Step 1: Tokenize into vowels (including true diphthongs without diaeresis) and consonants
+  const DIPHTHONGS = new Set(['αι', 'ει', 'οι', 'υι', 'αυ', 'ευ', 'ηυ', 'ου']);
+  const tokens = [];
+  for (let i = 0; i < chars.length; ) {
     const ch = chars[i];
     const next = chars[i + 1];
-
     if (ch.base === ' ' || ch.base === '-') {
-      pushSyllable();
+      tokens.push({ kind: 'break' });
       i++;
       continue;
     }
-
-    // Check Greek diphthongs first
-    if (next && isVowelBase(ch.base) && isVowelBase(next.base)) {
-      const pair = ch.base + next.base;
-      const diphMap = {
-        'αι': 'eye',
-        'ει': 'ay',
-        'οι': 'oy',
-        'υι': 'wee',
-        'αυ': 'ow',
-        'ευ': 'yoo',
-        'ηυ': 'yoo',
-        'ου': 'oo',
-      };
-      if (diphMap[pair]) {
-        if ((ch.rough || next.rough) && cur === '') cur += 'h';
-        cur += diphMap[pair];
-        if (ch.accent || next.accent) curAccent = true;
-        i += 2;
-        // Look ahead: if next char is vowel or single consonant followed by vowel, close syllable
-        const after = chars[i];
-        const after2 = chars[i + 1];
-        if (!after || isVowelBase(after.base) || (after2 && isVowelBase(after2.base))) {
-          pushSyllable();
-        }
-        continue;
-      }
+    if (next && isVowelBase(ch.base) && isVowelBase(next.base) && !next.diaeresis && DIPHTHONGS.has(ch.base + next.base)) {
+      tokens.push({
+        kind: 'V',
+        val: ch.base + next.base,
+        rough: ch.rough || next.rough,
+        accent: ch.accent || next.accent,
+      });
+      i += 2;
+      continue;
     }
-
     if (isVowelBase(ch.base)) {
-      if (ch.rough && cur === '') cur += 'h';
-      const vMap = { 'α': 'ah', 'ε': 'eh', 'η': 'ay', 'ι': 'ee', 'ο': 'oh', 'υ': 'oo', 'ω': 'oh' };
-      cur += vMap[ch.base] || ch.base;
-      if (ch.accent) curAccent = true;
+      tokens.push({
+        kind: 'V',
+        val: ch.base,
+        rough: ch.rough,
+        accent: ch.accent,
+      });
       i++;
-      const after = chars[i];
-      const after2 = chars[i + 1];
-      if (!after || isVowelBase(after.base) || (after2 && isVowelBase(after2.base))) {
-        pushSyllable();
-      }
       continue;
     }
-
-    // Consonants (with Greek nasal gamma combinations γγ, γκ, γχ, γξ)
+    // Nasal gamma (γ before γ, κ, χ, ξ) behaves as a coda nasal "ng"
     if (ch.base === 'γ' && next && 'γκχξ'.includes(next.base)) {
-      cur += 'ng';
+      tokens.push({ kind: 'C', val: 'γ_nasal', rough: false });
       i++;
       continue;
     }
-    if (ch.base === 'ρ' && ch.rough) {
-      cur += 'rh';
-      i++;
-      continue;
-    }
-    const cMap = {
-      'β': 'b', 'γ': 'g', 'δ': 'd', 'ζ': 'dz', 'θ': 'th', 'κ': 'k',
-      'λ': 'l', 'μ': 'm', 'ν': 'n', 'ξ': 'ks', 'π': 'p', 'ρ': 'r',
-      'σ': 's', 'ς': 's', 'τ': 't', 'φ': 'f', 'χ': 'kh', 'ψ': 'ps',
-    };
-    const mapped = cMap[ch.base] || '';
-    if (mapped) {
-      // If current syllable already has a vowel and this is the first of 2 consonants, close after it
-      const hasVowel = /[aeiouy]/.test(cur);
-      if (hasVowel && next && !isVowelBase(next.base) && next.base !== ' ') {
-        cur += mapped;
-        pushSyllable();
-      } else {
-        cur += mapped;
-      }
+    if (/[βγδζθκλμνξπρσςτφχψ]/.test(ch.base)) {
+      tokens.push({ kind: 'C', val: ch.base === 'ς' ? 'σ' : ch.base, rough: ch.rough });
     }
     i++;
   }
-  pushSyllable();
 
-  if (syllables.length === 0) return (xlit || '').toLowerCase();
-  // Merge trailing consonant-only syllable into previous syllable
-  for (let s = syllables.length - 1; s > 0; s--) {
-    if (!/[aeiouy]/.test(syllables[s].text)) {
-      syllables[s - 1].text += syllables[s].text;
-      syllables[s - 1].accent = syllables[s - 1].accent || syllables[s].accent;
-      syllables.splice(s, 1);
+  // Step 2: Syllabify into { onset: C[], vowel: V, coda: C[], accent: boolean }
+  // Valid medial Greek 2-consonant onsets (stop + liquid/nasal)
+  const MEDIAL_ONSETS = new Set([
+    'βλ', 'βρ', 'γλ', 'γρ', 'δρ', 'θλ', 'θρ', 'κλ', 'κρ', 'κτ',
+    'πλ', 'πν', 'πρ', 'τρ', 'φλ', 'φρ', 'χλ', 'χρ', 'μν',
+  ]);
+
+  const rawSyllables = [];
+  let idx = 0;
+  // Split by explicit word breaks first
+  const wordChunks = [[]];
+  for (const t of tokens) {
+    if (t.kind === 'break') {
+      if (wordChunks[wordChunks.length - 1].length > 0) wordChunks.push([]);
+    } else {
+      wordChunks[wordChunks.length - 1].push(t);
     }
   }
 
-  out = syllables
-    .map((s) => (s.accent && syllables.length > 1 ? s.text.toUpperCase() : s.text))
+  for (const chunk of wordChunks) {
+    if (chunk.length === 0) continue;
+    const vIndices = [];
+    for (let j = 0; j < chunk.length; j++) {
+      if (chunk[j].kind === 'V') vIndices.push(j);
+    }
+    if (vIndices.length === 0) continue;
+
+    let start = 0;
+    for (let vi = 0; vi < vIndices.length; vi++) {
+      const vPos = vIndices[vi];
+      const onset = chunk.slice(start, vPos);
+      const vowel = chunk[vPos];
+      let coda = [];
+
+      if (vi === vIndices.length - 1) {
+        coda = chunk.slice(vPos + 1);
+        start = chunk.length;
+      } else {
+        const nextV = vIndices[vi + 1];
+        const between = chunk.slice(vPos + 1, nextV);
+        if (between.length === 0) {
+          coda = [];
+          start = nextV;
+        } else if (between.length === 1) {
+          // Single intervocalic consonant always starts the next syllable
+          coda = [];
+          start = vPos + 1;
+        } else if (between.length === 2) {
+          const pair = between[0].val + between[1].val;
+          if (between[0].val === 'γ_nasal' || between[0].val === between[1].val || !MEDIAL_ONSETS.has(pair)) {
+            coda = [between[0]];
+            start = vPos + 2;
+          } else {
+            coda = [];
+            start = vPos + 1;
+          }
+        } else {
+          // 3+ consonants: put first consonant in coda, remainder as onset (e.g. ἄν-θρω-πος, ἐκ-κλη-σί-α)
+          coda = [between[0]];
+          start = vPos + 2;
+        }
+      }
+
+      rawSyllables.push({ onset, vowel, coda, accent: vowel.accent });
+    }
+  }
+
+  if (rawSyllables.length === 0) return (xlit || '').toLowerCase();
+
+  // Step 3: Render each syllable in crisp Seminary Erasmian phonetic notation
+  const cMap = {
+    'β': 'b', 'γ': 'g', 'δ': 'd', 'ζ': 'dz', 'θ': 'th', 'κ': 'k',
+    'λ': 'l', 'μ': 'm', 'ν': 'n', 'ξ': 'ks', 'π': 'p', 'ρ': 'r',
+    'σ': 's', 'τ': 't', 'φ': 'f', 'χ': 'kh', 'ψ': 'ps', 'γ_nasal': 'ng',
+  };
+  const renderCons = (list) =>
+    list
+      .map((c) => (c.val === 'ρ' && c.rough ? 'rh' : cMap[c.val] || ''))
+      .join('');
+
+  const rendered = rawSyllables.map((syl, sIdx) => {
+    const onsetStr = renderCons(syl.onset);
+    const codaStr = renderCons(syl.coda);
+    const isClosed = codaStr.length > 0;
+    const hPrefix = syl.vowel.rough && onsetStr === '' ? 'h' : '';
+    const v = syl.vowel.val;
+    let vStr = v;
+
+    if (v === 'αι') {
+      vStr = onsetStr === '' && hPrefix === '' ? 'eye' : 'igh';
+    } else if (v === 'ει') {
+      vStr = 'ay';
+    } else if (v === 'οι') {
+      vStr = 'oy';
+    } else if (v === 'υι') {
+      vStr = 'wee';
+    } else if (v === 'αυ') {
+      vStr = 'ow';
+    } else if (v === 'ευ' || v === 'ηυ') {
+      vStr = 'ew';
+    } else if (v === 'ου') {
+      vStr = 'oo';
+    } else if (v === 'α') {
+      vStr = codaStr === 'ng' ? 'a' : 'ah';
+    } else if (v === 'ε') {
+      vStr = isClosed ? 'e' : 'eh';
+    } else if (v === 'η') {
+      vStr = 'ay';
+    } else if (v === 'ι') {
+      vStr = isClosed ? 'i' : 'ee';
+    } else if (v === 'ο') {
+      vStr = isClosed ? 'o' : 'oh';
+    } else if (v === 'υ') {
+      vStr = 'oo';
+    } else if (v === 'ω') {
+      vStr = 'oh';
+    }
+
+    const full = `${hPrefix}${onsetStr}${vStr}${codaStr}`;
+    return {
+      text: full,
+      accent: syl.accent,
+      idx: sIdx,
+    };
+  });
+
+  const out = rendered
+    .map((s) => (s.accent && rendered.length > 1 ? s.text.toUpperCase() : s.text))
     .join('-');
   return out || (xlit || '').toLowerCase();
 }
@@ -262,11 +337,11 @@ function parseTbesg(txt) {
     if (!id) continue;
     const dStrongRaw = (cols[1] || '').trim();
     const uStrongRaw = (cols[2] || '').trim();
-    const lemma = (cols[3] || '').trim();
-    const xlit = (cols[4] || '').trim();
+    const lemma = nfc((cols[3] || '').trim());
+    const xlit = nfc((cols[4] || '').trim());
     const morph = (cols[5] || '').trim();
-    const gloss = (cols[6] || '').trim();
-    const meaning = cleanTbesgMeaning(cols[7] || '');
+    const gloss = nfc((cols[6] || '').trim());
+    const meaning = nfc(cleanTbesgMeaning(cols[7] || ''));
 
     const existing = map.get(id);
     if (!existing) {
@@ -305,10 +380,10 @@ function parseTbeshSafe(txt) {
     if (!id) continue;
     const dStrongRaw = (cols[1] || '').trim();
     const uStrongRaw = (cols[2] || '').trim();
-    const lemma = (cols[3] || '').trim();
-    const xlit = (cols[4] || '').trim();
+    const lemma = nfc((cols[3] || '').trim());
+    const xlit = nfc((cols[4] || '').trim());
     const morph = (cols[5] || '').trim();
-    const gloss = (cols[6] || '').trim();
+    const gloss = nfc((cols[6] || '').trim());
 
     const existing = map.get(id);
     if (!existing) {
@@ -333,13 +408,13 @@ function parseTbeshSafe(txt) {
 
 function cleanHebrewSurface(raw) {
   if (!raw) return '';
-  // Remove STEPBible morpheme slashes & sof-pasuq backslash marker, preserve full vocalized Hebrew + cantillation
-  return raw.replace(/\\׃/g, '').replace(/\//g, '').replace(/\\/g, '').trim();
+  // Remove STEPBible morpheme slashes & sof-pasuq backslash marker, preserve full vocalized Hebrew + cantillation in NFC
+  return nfc(raw.replace(/\\׃/g, '').replace(/\//g, '').replace(/\\/g, '').trim());
 }
 
 function cleanHebrewXlit(raw) {
   if (!raw) return '';
-  return raw.replace(/\//g, '').replace(/\./g, '·').replace(/·+/g, '·').replace(/^·|·$/g, '').trim();
+  return nfc(raw.replace(/\//g, '').replace(/\./g, '·').replace(/·+/g, '·').replace(/^·|·$/g, '').trim());
 }
 
 function cleanHebrewGloss(raw) {
@@ -348,7 +423,7 @@ function cleanHebrewGloss(raw) {
   let s = raw.replace(/\s*\/\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
   // Clean angle brackets like "<obj.>" -> "[obj]"
   s = s.replace(/<obj\.>/gi, '[obj]');
-  return s;
+  return nfc(s);
 }
 
 function extractPrimaryHebrewStrong(dStrongsCol, rootCol) {
@@ -427,9 +502,9 @@ function parseTagntBooks(filesContent, booksOut) {
       const greekCol = (cols[1] || '').trim();
       // Format: "Βίβλος (Biblos)"
       const gm = greekCol.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
-      const w = (gm ? gm[1] : greekCol).trim();
-      const x = (gm ? gm[2] : '').trim();
-      const t = (cols[2] || '').trim();
+      const w = nfc((gm ? gm[1] : greekCol).trim());
+      const x = nfc((gm ? gm[2] : '').trim());
+      const t = nfc((cols[2] || '').trim());
 
       // Col 3: "G0976=N-NSF" (sometimes multi-tagged like "G2532=CONJ + G1473=P-1NS")
       const smCol = (cols[3] || '').trim();
@@ -495,6 +570,23 @@ async function main() {
     }
   }
 
+  // Clean phonetic pronunciations for STEPBible extended Hebrew prefix/suffix particles (>H8674)
+  const EXTENDED_HEBREW_PRON = {
+    H9005: 'leh',
+    H9007: 'sheh',
+    H9008: 'hah',
+    H9030: 'nee',
+    H9031: 'kah',
+    H9032: 'ekh',
+    H9033: 'oh',
+    H9034: 'hah',
+    H9035: 'noo',
+    H9036: 'khem',
+    H9037: 'khen',
+    H9038: 'hem',
+    H9039: 'hen',
+  };
+
   // 5. Build Upgraded Hebrew Strong's Dictionary (100% legally clean: STEPBible CC BY 4.0 lemma/xlit/morph/gloss + cleaned OpenScriptures strongs_def/derivation/kjv_def/pron)
   const finalHebrew = {};
   const allHebrewIds = new Set([...Object.keys(existingHebrew), ...tbeshMap.keys()]);
@@ -505,14 +597,14 @@ async function main() {
     const num = parseInt(id.slice(1), 10);
     if (!os && !usedIds.has(id) && num > 8674) continue;
 
-    const lemma = (st && st.lemma) || (os && os.lemma) || '';
-    const xlit = (os && os.xlit) || (st && st.xlit) || '';
-    const pron = (os && os.pron) || (st && st.xlit) || '';
-    const gloss = (st && st.gloss) || '';
+    const lemma = nfc((st && st.lemma) || (os && os.lemma) || '');
+    const xlit = nfc((os && os.xlit) || (st && st.xlit) || '');
+    const pron = EXTENDED_HEBREW_PRON[id] || nfc((os && os.pron) || (st && st.xlit) || '');
+    const gloss = nfc((st && st.gloss) || '');
     const morph = (st && st.morph) || '';
-    const cleanedOsDef = cleanOpenScripturesText(os && os.strongs_def);
-    const cleanedDeriv = cleanOpenScripturesText(os && os.derivation);
-    const cleanedKjv = cleanOpenScripturesText(os && os.kjv_def);
+    const cleanedOsDef = nfc(cleanOpenScripturesText(os && os.strongs_def));
+    const cleanedDeriv = nfc(cleanOpenScripturesText(os && os.derivation));
+    const cleanedKjv = nfc(cleanOpenScripturesText(os && os.kjv_def));
 
     // If an extended STEPBible prefix/word has no OpenScriptures entry, use STEPBible's CC BY 4.0 Gloss cleanly
     const strongs_def = cleanedOsDef || (gloss ? `${gloss}.` : '');
@@ -532,7 +624,8 @@ async function main() {
     if (gloss) rec.gloss = gloss;
     if (morph) rec.morph = morph;
     if (st && st.subSenses && st.subSenses.length > 0) {
-      rec.senses = st.subSenses.map((s) => `${s.dStrong}: ${s.gloss}`);
+      const uniqueSenses = Array.from(new Set(st.subSenses.map((s) => nfc(s.gloss)).filter((g) => g && g !== gloss)));
+      if (uniqueSenses.length > 0) rec.senses = uniqueSenses;
     }
     finalHebrew[id] = rec;
   }
@@ -546,14 +639,14 @@ async function main() {
     const num = parseInt(id.slice(1), 10);
     if (!os && !usedIds.has(id) && num > 5624) continue;
 
-    const lemma = (st && st.lemma) || (os && os.lemma) || '';
-    const xlit = (st && st.xlit) || (os && (os.xlit || os.translit)) || '';
-    const pron = generateGreekPronunciation(lemma, xlit);
-    const gloss = (st && st.gloss) || '';
+    const lemma = nfc((st && st.lemma) || (os && os.lemma) || '');
+    const xlit = nfc((st && st.xlit) || (os && (os.xlit || os.translit)) || '');
+    const pron = generateGreekPronunciation(lemma, xlit, id);
+    const gloss = nfc((st && st.gloss) || '');
     const morph = (st && st.morph) || '';
-    const cleanedOsDef = cleanOpenScripturesText(os && os.strongs_def);
-    const cleanedDeriv = cleanOpenScripturesText(os && os.derivation);
-    const cleanedKjv = cleanOpenScripturesText(os && os.kjv_def);
+    const cleanedOsDef = nfc(cleanOpenScripturesText(os && os.strongs_def));
+    const cleanedDeriv = nfc(cleanOpenScripturesText(os && os.derivation));
+    const cleanedKjv = nfc(cleanOpenScripturesText(os && os.kjv_def));
 
     // Prefer STEPBible TBESG (Abbott-Smith CC BY 4.0) rich modern definition — completely fixes G2316 "magistrate" bug & all 20 missing defs!
     const strongs_def = (st && st.meaning) || cleanedOsDef || (gloss ? `${gloss}.` : '');
@@ -573,7 +666,8 @@ async function main() {
     if (gloss) rec.gloss = gloss;
     if (morph) rec.morph = morph;
     if (st && st.subSenses && st.subSenses.length > 0) {
-      rec.senses = st.subSenses.map((s) => `${s.dStrong}: ${s.gloss}`);
+      const uniqueSenses = Array.from(new Set(st.subSenses.map((s) => nfc(s.gloss)).filter((g) => g && g !== gloss)));
+      if (uniqueSenses.length > 0) rec.senses = uniqueSenses;
     }
     finalGreek[id] = rec;
   }

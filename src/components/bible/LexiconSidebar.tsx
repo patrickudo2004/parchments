@@ -217,6 +217,10 @@ export const LexiconSidebar: React.FC<{ isIndependent?: boolean }> = ({ isIndepe
         setTimeout(() => setCopied(false), 1800);
     };
 
+    /** Isolate Right-to-Left Hebrew runs with Unicode RLI/PDI so surrounding English parentheses never invert */
+    const isolateHebrew = (text: string) =>
+        text.replace(/([\u0590-\u05FF][\u0590-\u05FF\s\u0591-\u05C7]*)/g, '\u2067$1\u2069');
+
     const handleInsertIntoNote = () => {
         if (!entry) return;
         if (!activeEditor) {
@@ -224,9 +228,11 @@ export const LexiconSidebar: React.FC<{ isIndependent?: boolean }> = ({ isIndepe
             showToast('No note open — copied definition to clipboard instead.', 'info');
             return;
         }
-        const safeDef = (entry.gloss || entry.strongs_def || '').split('\n')[0];
-        const html = `<blockquote><p><strong>${entry.id} · ${entry.lemma}</strong> <em>(${entry.xlit || entry.pron})</em> — ${safeDef}</p>${
-            entry.derivation ? `<p><em>Derivation:</em> ${entry.derivation}</p>` : ''
+        const safeDef = isolateHebrew((entry.gloss || entry.strongs_def || '').split('\n')[0]);
+        const safeLemma = isolateHebrew(entry.lemma || '');
+        const safeDeriv = entry.derivation ? isolateHebrew(entry.derivation) : '';
+        const html = `<blockquote><p><strong>${entry.id} · ${safeLemma}</strong> <em>(${entry.xlit || entry.pron})</em> — ${safeDef}</p>${
+            safeDeriv ? `<p><em>Derivation:</em> ${safeDeriv}</p>` : ''
         }</blockquote><p></p>`;
         activeEditor.chain().focus().insertContent(html).run();
         showToast(`Inserted ${entry.id} into your note!`, 'success');
@@ -525,9 +531,9 @@ export const LexiconSidebar: React.FC<{ isIndependent?: boolean }> = ({ isIndepe
                                                 pinItem({
                                                     id: entry.id,
                                                     type: 'lexicon',
-                                                    title: `${entry.id}: ${entry.lemma}`,
+                                                    title: `${entry.id}: ${isolateHebrew(entry.lemma)}`,
                                                     content: entry.gloss || entry.strongs_def,
-                                                    reference: `${entry.id} (${entry.lemma})`,
+                                                    reference: `${entry.id} (${isolateHebrew(entry.lemma)})`,
                                                     metadata: { strongsId: entry.id },
                                                 });
                                             }
@@ -547,7 +553,12 @@ export const LexiconSidebar: React.FC<{ isIndependent?: boolean }> = ({ isIndepe
 
                             <h2
                                 dir={isHebrew ? 'rtl' : 'ltr'}
-                                className={`text-4xl font-serif text-light-text-primary dark:text-dark-text-primary ${
+                                style={{
+                                    fontFamily: isHebrew
+                                        ? '"SBL Hebrew", "Ezra SIL", "Times New Roman", "Segoe UI", serif'
+                                        : '"SBL Greek", "Gentium Plus", "Palatino Linotype", "Times New Roman", Georgia, serif',
+                                }}
+                                className={`text-4xl text-light-text-primary dark:text-dark-text-primary ${
                                     isHebrew ? 'text-right leading-relaxed' : 'leading-tight'
                                 }`}
                             >
@@ -601,11 +612,11 @@ export const LexiconSidebar: React.FC<{ isIndependent?: boolean }> = ({ isIndepe
                             </div>
                         )}
 
-                        {/* Extended Disambiguated Senses (if present in STEPBible) */}
+                        {/* Other Biblical Uses / Disambiguated Senses (if present in STEPBible) */}
                         {entry.senses && entry.senses.length > 0 && (
                             <div className="space-y-2">
                                 <p className="text-[11px] font-black uppercase tracking-widest text-light-text-secondary dark:text-dark-text-secondary">
-                                    Related Extended Senses
+                                    Other Biblical Uses
                                 </p>
                                 <div className="flex flex-wrap gap-1.5">
                                     {entry.senses.map((s, idx) => (

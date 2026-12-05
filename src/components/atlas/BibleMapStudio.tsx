@@ -581,7 +581,7 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                     isHovered ||
                     isSelected ||
                     isRefuge ||
-                    (camera.zoom >= 5.5 && !inJourney) ||
+                    (camera.zoom >= 11 && !inJourney) ||
                     (majorAlwaysLabeled.has(place.id) && !inJourney);
 
                 if (shouldLabel) {
@@ -629,7 +629,7 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                 ctx.textBaseline = 'middle';
                 ctx.fillText('⚔', pt.x, pt.y + 0.5);
 
-                if (isSel || camera.zoom >= 4.2) {
+                if (isSel || camera.zoom >= 11) {
                     ctx.font = isSel ? '800 10.5px Inter, system-ui, sans-serif' : '600 9px Inter, system-ui, sans-serif';
                     ctx.textAlign = 'left';
                     ctx.fillStyle = isDark ? '#fca5a5' : '#991b1b';
@@ -1147,14 +1147,14 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                     <button
                         type="button"
                         onClick={() => setCamera({ lon: 35.3, lat: 32.0, zoom: 6.8 })}
-                        className="px-2.5 py-1.5 rounded-xl bg-light-surface/92 dark:bg-dark-surface/92 border border-light-border dark:border-dark-border backdrop-blur-md shadow-md text-[11px] font-bold hover:border-primary/50 cursor-pointer"
+                        className="hidden sm:inline-flex px-2.5 py-1.5 rounded-xl bg-light-surface/92 dark:bg-dark-surface/92 border border-light-border dark:border-dark-border backdrop-blur-md shadow-md text-[11px] font-bold hover:border-primary/50 cursor-pointer"
                     >
                         Holy Land
                     </button>
                     <button
                         type="button"
                         onClick={() => setCamera({ lon: 31.0, lat: 32.5, zoom: 1.15 })}
-                        className="px-2.5 py-1.5 rounded-xl bg-light-surface/92 dark:bg-dark-surface/92 border border-light-border dark:border-dark-border backdrop-blur-md shadow-md text-[11px] font-bold hover:border-primary/50 cursor-pointer"
+                        className="hidden sm:inline-flex px-2.5 py-1.5 rounded-xl bg-light-surface/92 dark:bg-dark-surface/92 border border-light-border dark:border-dark-border backdrop-blur-md shadow-md text-[11px] font-bold hover:border-primary/50 cursor-pointer"
                     >
                         Full Bible World
                     </button>

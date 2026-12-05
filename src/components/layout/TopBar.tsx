@@ -4,7 +4,8 @@ import { useUIStore } from '@/stores/uiStore';
 import { exportService, type ExportOptions } from '@/lib/export/ExportService';
 import { ExportOptionsModal } from '@/components/export/ExportOptionsModal';
 import { useState } from 'react';
-import { PenTool, Search, Moon, Sun, Settings, Download, Share2, BookOpen, HelpCircle, Compass } from 'lucide-react';
+import { PenTool, Search, Moon, Sun, Settings, Download, Share2, BookOpen, HelpCircle, Compass, Check } from 'lucide-react';
+import { SANCTUARY_THEMES } from '@/lib/theme/sanctuaryThemes';
 import { AlertModal } from '@/components/ui/AlertModal';
 import { useSyncStore } from '@/stores/syncStore';
 import { CollaborationList } from '@/components/editor/CollaborationList';
@@ -13,12 +14,13 @@ import { useReadingPlanStore } from '@/stores/readingPlanStore';
 export const TopBar: React.FC = () => {
     const { currentNote, hasStudyspace } = useNoteStore();
     const {
-        theme, toggleTheme, toggleSettingsModal, toggleSearchModal,
+        theme, themeVariant, setThemeVariant, toggleSettingsModal, toggleSearchModal,
         isExportModalOpen, exportFormat, closeExportModal, openExportModal,
         toggleTemplateModal, toggleNoFolderModal, toggleUserGuide, openShareModal, openScriptureAtlas
     } = useUIStore();
     const { identity, isLocalSyncActive, localSyncPeers } = useSyncStore();
     const [showExportMenu, setShowExportMenu] = useState(false);
+    const [showThemeMenu, setShowThemeMenu] = useState(false);
     const [isAlertOpen, setIsAlertOpen] = useState(false);
     const [alertMessage, setAlertMessage] = useState('');
 
@@ -160,7 +162,7 @@ export const TopBar: React.FC = () => {
                         {showExportMenu && (
                             <>
                                 <div className="fixed inset-0 z-10" onClick={() => setShowExportMenu(false)} />
-                                <div className="absolute right-0 top-full mt-2 w-48 bg-white dark:bg-[#1A1A1A] rounded-xl shadow-xl border border-light-border dark:border-dark-border py-2 z-[110] flex flex-col">
+                                <div className="absolute right-0 top-full mt-2 w-48 bg-light-surface dark:bg-dark-surface rounded-xl shadow-xl border border-light-border dark:border-dark-border py-2 z-[110] flex flex-col">
                                     <div className="px-4 py-2 border-b border-light-border dark:border-dark-border mb-2">
                                         <p className="text-xs font-bold uppercase tracking-wider text-light-text-secondary">Export As</p>
                                     </div>
@@ -214,14 +216,40 @@ export const TopBar: React.FC = () => {
                     </span>
                 </button>
 
-                {/* Theme Toggle */}
-                <button
-                    onClick={toggleTheme}
-                    className="p-2 rounded-full hover:bg-light-background dark:hover:bg-dark-background transition-colors text-light-text-secondary dark:text-dark-text-secondary"
-                    title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-                >
-                    {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-                </button>
+                {/* Sanctuary Theme Switcher (6 Themes) */}
+                <div className="relative">
+                    <button
+                        data-testid="topbar-theme-btn"
+                        onClick={() => setShowThemeMenu(!showThemeMenu)}
+                        className="p-2 rounded-full hover:bg-light-background dark:hover:bg-dark-background transition-colors text-light-text-secondary dark:text-dark-text-secondary cursor-pointer"
+                        title="Choose Sanctuary Theme"
+                    >
+                        {theme === 'dark' ? <Sun size={18} className="text-primary" /> : <Moon size={18} />}
+                    </button>
+                    {showThemeMenu && (
+                        <>
+                            <div className="fixed inset-0 z-10" onClick={() => setShowThemeMenu(false)} />
+                            <div data-testid="topbar-theme-menu" className="absolute right-0 top-full mt-2 w-56 bg-light-surface dark:bg-dark-surface rounded-2xl shadow-2xl border border-light-border dark:border-dark-border p-2 z-[120] space-y-1">
+                                <p className="px-2.5 py-1 text-[10px] font-black uppercase tracking-widest text-light-text-secondary dark:text-dark-text-secondary opacity-70">Sanctuary Themes</p>
+                                {SANCTUARY_THEMES.map((t) => {
+                                    const active = themeVariant === t.id;
+                                    return (
+                                        <button
+                                            key={t.id}
+                                            data-testid={`topbar-theme-${t.id}`}
+                                            onClick={() => { setThemeVariant(t.id); setShowThemeMenu(false); }}
+                                            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-xs font-bold transition-colors cursor-pointer ${active ? 'bg-primary/15 text-primary' : 'hover:bg-light-background dark:hover:bg-dark-background text-light-text-primary dark:text-dark-text-primary'}`}
+                                        >
+                                            <span className="w-4 h-4 rounded-full border shrink-0" style={{ backgroundColor: t.bgHex, borderColor: t.accentHex }} />
+                                            <span className="flex-1 truncate">{t.name}</span>
+                                            {active && <Check size={13} className="text-primary shrink-0" />}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </>
+                    )}
+                </div>
 
                 <button
                     onClick={() => toggleUserGuide()}

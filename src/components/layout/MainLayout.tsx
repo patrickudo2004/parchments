@@ -38,6 +38,7 @@ import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { UpdateBanner, VersionLockModal } from './VersioningUI';
 import { LectioMode } from '@/components/bible/LectioMode';
 import { ScriptureAtlasMode } from '@/components/atlas/ScriptureAtlasMode';
+import { applySanctuaryTheme } from '@/lib/theme/sanctuaryThemes';
 import { HostApprovalToast } from '@/components/sync/HostApprovalToast';
 import { ShareNoteModal } from '@/components/editor/ShareNoteModal';
 import { MigrationModal } from '@/components/notes/MigrationModal';
@@ -50,6 +51,7 @@ interface MainLayoutProps {
 export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
     const {
         theme,
+        themeVariant,
         density,
         isBibleModalOpen,
         isTemplateModalOpen,
@@ -98,6 +100,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
     } = useUIStore(
         useShallow(state => ({
             theme: state.theme,
+            themeVariant: state.themeVariant,
             density: state.density,
             isBibleModalOpen: state.isBibleModalOpen,
             isTemplateModalOpen: state.isTemplateModalOpen,
@@ -235,14 +238,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         storagePersistence.requestPersistence();
     }, []);
 
-    // Ensure theme is applied to body on mount
+    // Ensure active Sanctuary Theme (Linen / Paper / Sepia / Cosmic Navy / Midnight / OLED) is applied to body
     React.useEffect(() => {
-        if (theme === 'dark') {
-            document.body.classList.add('dark');
-        } else {
-            document.body.classList.remove('dark');
-        }
-    }, [theme]);
+        applySanctuaryTheme(themeVariant || (theme === 'dark' ? 'midnight' : 'linen'));
+    }, [theme, themeVariant]);
 
     // Global Keyboard Shortcuts
     React.useEffect(() => {

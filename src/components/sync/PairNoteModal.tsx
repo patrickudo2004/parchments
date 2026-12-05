@@ -222,7 +222,7 @@ export const PairNoteModal: React.FC<PairNoteModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative bg-[#1e1e2e] border border-white/15 rounded-2xl shadow-2xl w-full max-w-[490px] max-h-[92vh] overflow-y-auto p-5 sm:p-6 flex flex-col gap-4"
+        className="relative bg-dark-surface border border-dark-border rounded-2xl shadow-2xl w-full max-w-[490px] max-h-[92vh] overflow-y-auto p-5 sm:p-6 flex flex-col gap-4"
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-3">

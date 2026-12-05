@@ -28,9 +28,12 @@ import {
     ExternalLink,
     Loader2,
     Palette,
+    Check,
 } from 'lucide-react';
 import { useUIStore } from '@/stores/uiStore';
 import { useBibleStore } from '@/stores/bibleStore';
+import { SANCTUARY_THEMES, type SanctuaryThemeId } from '@/lib/theme/sanctuaryThemes';
+import { type AtlasNoteSnippet } from '@/lib/atlas/atlasNoteBridge';
 import { type CanonOrder } from '@/lib/atlas/atlasCanonData';
 import {
     loadAtlasChapterGraph,
@@ -53,10 +56,13 @@ interface ReadingTrailItem {
 }
 
 export const ScriptureAtlasMode: React.FC = () => {
-    const { isScriptureAtlasOpen, closeScriptureAtlas, theme, toggleTheme } = useUIStore();
+    const { isScriptureAtlasOpen, closeScriptureAtlas, theme, themeVariant, setThemeVariant } = useUIStore();
     const { mainVersion } = useBibleStore();
 
     const isDark = theme === 'dark';
+    const [showThemeMenu, setShowThemeMenu] = useState(false);
+    const [showStrengthTooltip, setShowStrengthTooltip] = useState(false);
+    const [incomingNoteSnippet, setIncomingNoteSnippet] = useState<AtlasNoteSnippet | null>(null);
 
     const [graph, setGraph] = useState<AtlasChapterGraph | null>(null);
     const [loadingGraph, setLoadingGraph] = useState(false);
@@ -167,19 +173,11 @@ export const ScriptureAtlasMode: React.FC = () => {
     return (
         <div
             data-testid="scripture-atlas-mode"
-            className={`fixed inset-0 z-[150] flex flex-col overflow-hidden transition-colors duration-300 ${
-                isDark
-                    ? 'bg-[#090b12] text-slate-100'
-                    : 'bg-[#f8f3e8] text-[#241a0e]'
-            }`}
+            className="fixed inset-0 z-[150] flex flex-col overflow-hidden transition-colors duration-300 bg-light-background dark:bg-dark-background text-light-text-primary dark:text-dark-text-primary"
         >
             {/* TOP GALLERY HEADER */}
             <header
-                className={`px-3 sm:px-5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 shrink-0 backdrop-blur-xl z-20 ${
-                    isDark
-                        ? 'bg-[#0b0f1c]/90 border-white/10'
-                        : 'bg-[#fcf8ef]/92 border-amber-900/15'
-                }`}
+                className="px-3 sm:px-5 py-2.5 border-b border-light-border dark:border-dark-border bg-light-surface/95 dark:bg-dark-surface/95 flex flex-wrap items-center justify-between gap-2 shrink-0 backdrop-blur-xl z-20"
             >
                 {/* Left: Brand & View Switcher */}
                 <div className="flex items-center gap-2.5 flex-wrap">
@@ -316,18 +314,65 @@ export const ScriptureAtlasMode: React.FC = () => {
                     >
                         <Info size={15} />
                     </button>
-                    <button
-                        type="button"
-                        data-testid="atlas-theme-toggle"
-                        onClick={toggleTheme}
-                        className={`p-2 rounded-xl border transition-colors cursor-pointer ${
-                            isDark ? 'border-white/12 hover:bg-white/10' : 'border-amber-900/15 hover:bg-amber-900/10'
-                        }`}
-                        title={isDark ? 'Switch to Light Illuminated Manuscript' : 'Switch to Dark Cosmic Astrolabe'}
-                        aria-label="Toggle Atlas Theme"
-                    >
-                        {isDark ? <Sun size={15} className="text-amber-300" /> : <Moon size={15} />}
-                    </button>
+                    {/* 6-Theme Sanctuary Picker Dropdown */}
+                    <div className="relative">
+                        <button
+                            type="button"
+                            data-testid="atlas-theme-toggle"
+                            onClick={() => setShowThemeMenu((prev) => !prev)}
+                            className="p-2 rounded-xl border border-light-border dark:border-dark-border hover:bg-light-background dark:hover:bg-dark-background transition-colors cursor-pointer"
+                            title="Switch Sanctuary Theme (6 Themes)"
+                            aria-label="Switch Sanctuary Theme"
+                        >
+                            {isDark ? <Sun size={15} className="text-amber-400" /> : <Moon size={15} />}
+                        </button>
+                        {showThemeMenu && (
+                            <div
+                                data-testid="atlas-theme-menu"
+                                className="absolute right-0 top-11 w-56 rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface shadow-2xl p-2 z-50 space-y-1"
+                            >
+                                <p className="px-2 py-1 text-[10px] font-black uppercase tracking-widest opacity-60">
+                                    Sanctuary Themes
+                                </p>
+                                {SANCTUARY_THEMES.map((t) => {
+                                    const active = themeVariant === t.id;
+                                    return (
+                                        <button
+                                            key={t.id}
+                                            type="button"
+                                            data-testid={`atlas-theme-opt-${t.id}`}
+                                            onClick={() => {
+                                                setThemeVariant(t.id as SanctuaryThemeId);
+                                                setShowThemeMenu(false);
+                                            }}
+                                            className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-xl text-left text-xs transition-colors cursor-pointer ${
+                                                active
+                                                    ? 'bg-primary/15 text-primary font-bold'
+                                                    : 'hover:bg-light-background dark:hover:bg-dark-background'
+                                            }`}
+                                        >
+                                            <span
+                                                className="w-5 h-5 rounded-full border border-black/15 dark:border-white/20 shrink-0 flex items-center justify-center"
+                                                style={{ backgroundColor: t.bgHex }}
+                                            >
+                                                <span
+                                                    className="w-2 h-2 rounded-full"
+                                                    style={{ backgroundColor: t.accentHex }}
+                                                />
+                                            </span>
+                                            <div className="min-w-0 flex-1">
+                                                <span className="block truncate leading-tight">{t.name}</span>
+                                                <span className="block text-[9px] opacity-60 truncate">
+                                                    {t.subtitle}
+                                                </span>
+                                            </div>
+                                            {active && <Check size={13} className="shrink-0" />}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
                     <button
                         type="button"
                         data-testid="atlas-exit-btn"
@@ -344,28 +389,18 @@ export const ScriptureAtlasMode: React.FC = () => {
                 </div>
             </header>
 
-            {/* SUB-BAR FOR MACRO GRAPH CONTROLS (Color Mode, OT↔NT Echoes, Clarity Slider) */}
+            {/* SUB-BAR FOR MACRO GRAPH CONTROLS (Color Mode, OT↔NT Echoes, Focus Strength + ⓘ Info) */}
             {!isReadingMode && macroView !== 'wall' && (
-                <div
-                    className={`px-4 py-1.5 border-b flex flex-wrap items-center justify-between gap-3 text-xs shrink-0 ${
-                        isDark
-                            ? 'bg-white/[0.02] border-white/8 text-white/80'
-                            : 'bg-amber-900/[0.025] border-amber-900/10 text-[#332615]'
-                    }`}
-                >
+                <div className="px-4 py-1.5 border-b border-light-border dark:border-dark-border bg-light-surface/65 dark:bg-dark-surface/65 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0 relative">
                     <div className="flex items-center gap-2 flex-wrap">
                         {/* Line Coloring Toggle: Book/Genre vs Classic Rainbow Distance */}
                         <button
                             type="button"
                             data-testid="atlas-color-mode-btn"
                             onClick={() => setColorMode(colorMode === 'genre' ? 'spectrum' : 'genre')}
-                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                                isDark
-                                    ? 'bg-white/5 border-white/12 hover:bg-white/10'
-                                    : 'bg-white border-amber-900/15 hover:bg-amber-50'
-                            }`}
+                            className="px-2.5 py-1 rounded-lg border border-light-border dark:border-dark-border bg-light-background dark:bg-dark-background hover:border-primary/40 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
                         >
-                            <Palette size={12} className="text-amber-500" />
+                            <Palette size={12} className="text-primary" />
                             <span>Lines: {colorMode === 'genre' ? 'Book / Genre' : 'Distance Rainbow'}</span>
                         </button>
 
@@ -378,9 +413,7 @@ export const ScriptureAtlasMode: React.FC = () => {
                                 className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
                                     otNtOnly
                                         ? 'bg-rose-500/20 text-rose-400 border-rose-500/40'
-                                        : isDark
-                                            ? 'bg-white/5 border-white/12 hover:bg-white/10'
-                                            : 'bg-white border-amber-900/15 hover:bg-amber-50'
+                                        : 'bg-light-background dark:bg-dark-background border-light-border dark:border-dark-border hover:border-primary/40'
                                 }`}
                             >
                                 {otNtOnly ? '✓ OT ↔ NT Echoes Only' : 'OT ↔ NT Echoes'}
@@ -388,13 +421,14 @@ export const ScriptureAtlasMode: React.FC = () => {
                         )}
                     </div>
 
-                    {/* Clarity / Vote Weight Slider */}
-                    <div className="flex items-center gap-2">
+                    {/* Link Focus / Strength Slider + ⓘ Explanation Popover */}
+                    <div className="flex items-center gap-2 relative">
                         <SlidersHorizontal size={12} className="opacity-65 shrink-0" />
-                        <span className="text-[11px] font-semibold opacity-70">Clarity:</span>
+                        <span className="text-[11px] font-semibold opacity-75">Focus:</span>
+                        <span className="hidden md:inline text-[10px] opacity-55">All Links</span>
                         <input
                             type="range"
-                            aria-label="Cross-reference vote strength filter"
+                            aria-label="Cross-reference link focus strength"
                             min={4}
                             max={80}
                             step={2}
@@ -402,9 +436,47 @@ export const ScriptureAtlasMode: React.FC = () => {
                             onChange={(e) => setMinVotes(parseInt(e.target.value, 10))}
                             className="w-24 sm:w-32 accent-amber-500 cursor-pointer"
                         />
-                        <span className="text-[10px] font-mono opacity-65 w-14">
-                            ≥{minVotes} votes
+                        <span className="text-[10px] font-black text-primary min-w-[78px]">
+                            {minVotes >= 52 ? 'Core Parallels' : minVotes >= 22 ? 'Strong Echoes' : 'Broad Web'}
                         </span>
+                        <button
+                            type="button"
+                            data-testid="atlas-strength-info-btn"
+                            onClick={() => setShowStrengthTooltip((prev) => !prev)}
+                            className="p-1 rounded-full hover:bg-light-background dark:hover:bg-dark-background opacity-70 hover:opacity-100 hover:text-primary transition-colors cursor-pointer"
+                            title="What does Focus strength mean?"
+                            aria-label="Explain cross-reference link strength"
+                        >
+                            <Info size={13} />
+                        </button>
+
+                        {showStrengthTooltip && (
+                            <div
+                                data-testid="atlas-strength-tooltip"
+                                className="absolute right-0 top-8 w-72 sm:w-80 rounded-2xl border border-primary/35 bg-light-surface dark:bg-dark-surface p-3.5 shadow-2xl z-40 text-[11px] leading-relaxed space-y-1.5"
+                            >
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="font-black text-primary uppercase tracking-wider text-[10px]">
+                                        What Does Link Strength Mean?
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowStrengthTooltip(false)}
+                                        className="p-0.5 rounded hover:bg-light-background dark:hover:bg-dark-background cursor-pointer"
+                                    >
+                                        <X size={12} />
+                                    </button>
+                                </div>
+                                <p className="opacity-85">
+                                    Every thread is weighted by scholarly &amp; reader relevance scores from the{' '}
+                                    <strong>Treasury of Scripture Knowledge</strong> and{' '}
+                                    <strong>OpenBible.info (CC BY 4.0)</strong>.
+                                </p>
+                                <p className="opacity-75">
+                                    Slide right for <strong>Core Parallels</strong> (iconic quotations &amp; fulfillments); slide left for the full <strong>Broad Web</strong> of subtle scriptural echoes (current threshold: ≥{minVotes} relevance score).
+                                </p>
+                            </div>
+                        )}
                     </div>
                 </div>
             )}
@@ -464,6 +536,7 @@ export const ScriptureAtlasMode: React.FC = () => {
                         minVotes={minVotes}
                         versionId={atlasVersion}
                         onSelectChapter={(bIdx, ch) => handleOpenPassage(bIdx, ch, 1)}
+                        onSwitchView={(v) => setMacroView(v)}
                     />
                 ) : (
                     <CanonicalWallView
@@ -479,11 +552,7 @@ export const ScriptureAtlasMode: React.FC = () => {
             {!isReadingMode && (
                 <footer
                     data-testid="atlas-attribution-footer"
-                    className={`px-4 py-1.5 border-t text-[10px] flex flex-wrap items-center justify-between gap-2 shrink-0 ${
-                        isDark
-                            ? 'bg-[#0b0f1c]/95 border-white/10 text-white/60'
-                            : 'bg-[#fcf8ef]/95 border-amber-900/12 text-[#4a3923]/75'
-                    }`}
+                    className="px-4 py-1.5 border-t border-light-border dark:border-dark-border bg-light-surface/95 dark:bg-dark-surface/95 text-[10px] opacity-80 flex flex-wrap items-center justify-between gap-2 shrink-0"
                 >
                     <span>
                         Arc &amp; Thread visualizations inspired by{' '}
@@ -577,11 +646,15 @@ export const ScriptureAtlasMode: React.FC = () => {
                 </div>
             )}
 
-            {/* Floating Draggable Mini Note Modal (z-[175]) */}
+            {/* Floating Draggable & Resizable Mini Note Modal (z-[175]) */}
             <MiniNoteModal
                 isOpen={isMiniNoteOpen}
-                onClose={() => setIsMiniNoteOpen(false)}
+                onClose={() => {
+                    setIsMiniNoteOpen(false);
+                    setIncomingNoteSnippet(null);
+                }}
                 contextVerse={miniNoteContext}
+                incomingSnippet={incomingNoteSnippet}
             />
 
             {/* 2-Layer Historical & Reference Context Drawer (z-[165]) */}

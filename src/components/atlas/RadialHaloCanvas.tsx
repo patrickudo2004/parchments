@@ -59,6 +59,8 @@ export const RadialHaloCanvas: React.FC<RadialHaloCanvasProps> = ({
     const [canvasSize, setCanvasSize] = useState({ width: 820, height: 680 });
     const [hovered, setHovered] = useState<HoveredChapterInfo | null>(null);
     const [lockedBookIdx, setLockedBookIdx] = useState<number | null>(null);
+    const [mobileBookIdx, setMobileBookIdx] = useState<number>(0);
+    const [mobileChapter, setMobileChapter] = useState<number>(1);
     const [previewVerse, setPreviewVerse] = useState<string>('');
     const [previewLoading, setPreviewLoading] = useState(false);
 
@@ -527,17 +529,13 @@ export const RadialHaloCanvas: React.FC<RadialHaloCanvasProps> = ({
                 className={`w-full h-full block ${hovered ? 'cursor-pointer' : 'cursor-crosshair'}`}
             />
 
-            {/* Sleek Bottom-Left Idle Whisper Pill (balances All Books dropdown on Bottom-Right; leaves entire ring & 6 o'clock labels 100% clear!) */}
+            {/* Sleek Bottom-Left Idle Whisper Pill (Desktop/Tablet) */}
             {!hovered && (
-                <div className="pointer-events-none absolute bottom-3 left-3 right-3 sm:right-auto z-10 flex justify-center sm:justify-start">
+                <div className="pointer-events-none hidden sm:flex absolute bottom-3 left-3 z-10 justify-start">
                     <div
-                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full backdrop-blur-md border shadow-md text-[11px] max-w-full ${
-                            isDark
-                                ? 'bg-[#0b0f1c]/82 border-white/12 text-white/85'
-                                : 'bg-[#fbf7ee]/92 border-amber-900/15 text-[#2d2214]'
-                        }`}
+                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full backdrop-blur-md border border-light-border dark:border-dark-border bg-light-surface/90 dark:bg-dark-surface/90 shadow-md text-[11px] max-w-full"
                     >
-                        <Sparkles size={12} className="text-amber-500 shrink-0" />
+                        <Sparkles size={12} className="text-primary shrink-0" />
                         <span className="font-semibold truncate">
                             {lockedBook
                                 ? `${lockedBook.name} focused · Glide rim to scrub`
@@ -549,6 +547,53 @@ export const RadialHaloCanvas: React.FC<RadialHaloCanvasProps> = ({
                     </div>
                 </div>
             )}
+
+            {/* Mobile Thumb-Friendly Book & Chapter Quick-Picker Bar (<640px) */}
+            <div
+                data-testid="atlas-halo-mobile-picker"
+                className="sm:hidden absolute bottom-2 left-2 right-2 z-20 flex items-center gap-1.5 p-2 rounded-2xl border border-light-border dark:border-dark-border bg-light-surface/95 dark:bg-dark-surface/95 backdrop-blur-xl shadow-xl"
+            >
+                <select
+                    aria-label="Choose Bible Book"
+                    value={mobileBookIdx}
+                    onChange={(e) => {
+                        const bIdx = parseInt(e.target.value, 10);
+                        setMobileBookIdx(bIdx);
+                        setMobileChapter(1);
+                        setLockedBookIdx(bIdx);
+                    }}
+                    className="flex-1 min-w-0 px-2 py-1.5 rounded-xl text-xs font-bold border border-light-border dark:border-dark-border bg-light-background dark:bg-dark-background text-light-text-primary dark:text-dark-text-primary focus:outline-none"
+                >
+                    {layout.orderedBooks.map((s) => (
+                        <option key={s.book.idx} value={s.book.idx}>
+                            {s.book.name}
+                        </option>
+                    ))}
+                </select>
+                <select
+                    aria-label="Choose Chapter"
+                    value={mobileChapter}
+                    onChange={(e) => setMobileChapter(parseInt(e.target.value, 10))}
+                    className="w-16 px-2 py-1.5 rounded-xl text-xs font-bold border border-light-border dark:border-dark-border bg-light-background dark:bg-dark-background text-light-text-primary dark:text-dark-text-primary focus:outline-none"
+                >
+                    {Array.from(
+                        { length: ATLAS_BOOKS[mobileBookIdx]?.chapters || 1 },
+                        (_, idx) => idx + 1
+                    ).map((ch) => (
+                        <option key={ch} value={ch}>
+                            Ch {ch}
+                        </option>
+                    ))}
+                </select>
+                <button
+                    type="button"
+                    data-testid="atlas-halo-mobile-open-btn"
+                    onClick={() => onSelectChapter(mobileBookIdx, mobileChapter)}
+                    className="px-3 py-1.5 rounded-xl bg-primary text-[#121212] text-xs font-black shrink-0 cursor-pointer active:scale-95"
+                >
+                    Read
+                </button>
+            </div>
 
             {/* Live Scrubbing Scripture Glass Card (Top-Left or Bottom-Left so it never obscures hovered rim!) */}
             {hovered && hoveredBook && (

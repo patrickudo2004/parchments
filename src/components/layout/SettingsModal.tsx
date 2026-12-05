@@ -50,6 +50,7 @@ import {
 } from '@/lib/bible/youversionService';
 import { resolveBibleCopyright } from '@/lib/bible/bibleCopyrights';
 import { extractXmlMetadata } from '@/lib/bible/bibleXmlParser';
+import { SANCTUARY_THEMES } from '@/lib/theme/sanctuaryThemes';
 
 import { useSyncStore } from '@/stores/syncStore';
 import { useNoteStore } from '@/stores/noteStore';
@@ -120,7 +121,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     } = useBibleStore();
 
     const { deviceName, updateDeviceName } = useSyncStore();
-    const { updateSettings, setTheme, settingsTab } = settings;
+    const { updateSettings, settingsTab } = settings;
     const [activeTab, setActiveTab] = useState<string>(settingsTab || 'appearance');
 
     useEffect(() => {
@@ -961,24 +962,59 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                                     {activeTab === 'appearance' && (
                                         <>
                                             <section className="space-y-4">
-                                                <h4 className="text-sm font-bold uppercase tracking-wider text-light-text-secondary dark:text-dark-text-secondary">Theme</h4>
-                                                <div className="grid grid-cols-3 gap-3">
-                                                    {['light', 'dark', 'system'].map((t) => (
-                                                        <button
-                                                            key={t}
-                                                            onClick={() => setTheme(t as any)}
-                                                            className={`p-4 border rounded-xl text-center capitalize transition-all ${settings.theme === t
-                                                                ? 'border-primary ring-1 ring-primary bg-primary/5'
-                                                                : 'border-light-border dark:border-dark-border hover:bg-light-background dark:hover:bg-dark-background'
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <h4 className="text-sm font-bold uppercase tracking-wider text-light-text-secondary dark:text-dark-text-secondary">
+                                                        Sanctuary Theme
+                                                    </h4>
+                                                    <span className="text-[10px] font-bold uppercase tracking-wider text-primary">
+                                                        Applies across all views &amp; modals
+                                                    </span>
+                                                </div>
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                                    {SANCTUARY_THEMES.map((t) => {
+                                                        const isSelected = settings.themeVariant === t.id;
+                                                        return (
+                                                            <button
+                                                                key={t.id}
+                                                                type="button"
+                                                                data-testid={`settings-theme-${t.id}`}
+                                                                onClick={() => settings.setThemeVariant(t.id)}
+                                                                className={`p-3.5 border rounded-2xl text-left transition-all flex items-start gap-3 cursor-pointer ${
+                                                                    isSelected
+                                                                        ? 'border-primary ring-2 ring-primary/40 bg-primary/8'
+                                                                        : 'border-light-border dark:border-dark-border hover:border-primary/40 bg-light-background/50 dark:bg-dark-background/40'
                                                                 }`}
-                                                        >
-                                                            <div className={`w-8 h-8 rounded-full mx-auto mb-2 flex items-center justify-center ${t === 'dark' ? 'bg-gray-800' : t === 'light' ? 'bg-gray-100 border' : 'bg-gradient-to-br from-gray-100 to-gray-800'
-                                                                }`}>
-                                                                {settings.theme === t && <CheckCircle2 size={16} style={{ color: t === 'dark' ? 'white' : '#1a73e8' }} />}
-                                                            </div>
-                                                            <span className="text-sm font-medium text-light-text-primary dark:text-dark-text-primary">{t}</span>
-                                                        </button>
-                                                    ))}
+                                                            >
+                                                                <div
+                                                                    className="w-10 h-10 rounded-xl shrink-0 border flex items-center justify-center shadow-sm relative overflow-hidden"
+                                                                    style={{
+                                                                        backgroundColor: t.bgHex,
+                                                                        borderColor: t.borderHex,
+                                                                    }}
+                                                                >
+                                                                    <span
+                                                                        className="w-4 h-4 rounded-full border border-white/25"
+                                                                        style={{ backgroundColor: t.accentHex }}
+                                                                    />
+                                                                    {isSelected && (
+                                                                        <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-primary text-[#121212] flex items-center justify-center">
+                                                                            <Check size={10} />
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                                <div className="min-w-0 flex-1">
+                                                                    <div className="flex items-center gap-1.5">
+                                                                        <span className="text-xs font-bold text-light-text-primary dark:text-dark-text-primary truncate">
+                                                                            {t.name}
+                                                                        </span>
+                                                                    </div>
+                                                                    <p className="text-[10px] text-light-text-secondary dark:text-dark-text-secondary leading-snug mt-0.5">
+                                                                        {t.subtitle}
+                                                                    </p>
+                                                                </div>
+                                                            </button>
+                                                        );
+                                                    })}
                                                 </div>
                                             </section>
 

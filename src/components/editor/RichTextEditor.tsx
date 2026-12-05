@@ -14,6 +14,10 @@ import ListItem from '@tiptap/extension-list-item';
 import Blockquote from '@tiptap/extension-blockquote';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
+import { Table } from '@tiptap/extension-table';
+import TableRow from '@tiptap/extension-table-row';
+import TableHeader from '@tiptap/extension-table-header';
+import TableCell from '@tiptap/extension-table-cell';
 import CharacterCount from '@tiptap/extension-character-count';
 import { ScriptureExtension } from './extensions/ScriptureExtension';
 import { ScriptureQuoteExtension } from './extensions/ScriptureQuoteExtension';
@@ -344,6 +348,13 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
             }),
             TaskList,
             TaskItem.configure({ nested: true }),
+            Table.configure({
+                resizable: true,
+                HTMLAttributes: { class: 'parchments-table' },
+            }),
+            TableRow,
+            TableHeader,
+            TableCell,
             TextAlign.configure({
                 types: ['heading', 'paragraph', 'listItem', 'blockquote'],
             }),

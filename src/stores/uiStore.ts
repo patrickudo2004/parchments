@@ -2,9 +2,17 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Editor } from '@tiptap/react';
 import { normalizeStrongsId } from '@/lib/bible/strongsCrossRef';
+import {
+    applySanctuaryTheme,
+    isDarkSanctuaryTheme,
+    type SanctuaryThemeId,
+} from '@/lib/theme/sanctuaryThemes';
 
 interface UIStore {
     theme: 'light' | 'dark' | 'system';
+    themeVariant: SanctuaryThemeId;
+    lastLightVariant: 'linen' | 'paper' | 'sepia';
+    lastDarkVariant: 'cosmic' | 'midnight' | 'oled';
     density: 'comfortable' | 'compact';
 
     // Editor & Reader Typography
@@ -78,6 +86,7 @@ interface UIStore {
     // Actions
     toggleTheme: () => void;
     setTheme: (theme: 'light' | 'dark' | 'system') => void;
+    setThemeVariant: (variant: SanctuaryThemeId) => void;
     updateSettings: (settings: Partial<UIStore>) => void;
     toggleBibleModal: () => void;
     toggleStrongsModal: (id?: string | null) => void;
@@ -140,6 +149,9 @@ export const useUIStore = create<UIStore>()(
     persist(
         (set) => ({
             theme: 'light',
+            themeVariant: 'linen',
+            lastLightVariant: 'linen',
+            lastDarkVariant: 'cosmic',
             density: 'comfortable',
 
             editorFontFamily: 'serif',
@@ -208,14 +220,27 @@ export const useUIStore = create<UIStore>()(
 
             toggleTheme: () =>
                 set((state) => {
-                    const newTheme = state.theme === 'light' ? 'dark' : 'light';
-                    const isDark = newTheme === 'dark';
-                    if (isDark) {
-                        document.body.classList.add('dark');
-                    } else {
-                        document.body.classList.remove('dark');
-                    }
-                    return { theme: newTheme };
+                    const goingDark = state.theme !== 'dark';
+                    const nextVariant: SanctuaryThemeId = goingDark
+                        ? state.lastDarkVariant || 'cosmic'
+                        : state.lastLightVariant || 'linen';
+                    applySanctuaryTheme(nextVariant);
+                    return {
+                        theme: goingDark ? 'dark' : 'light',
+                        themeVariant: nextVariant,
+                    };
+                }),
+
+            setThemeVariant: (variant) =>
+                set((state) => {
+                    const isDark = isDarkSanctuaryTheme(variant);
+                    applySanctuaryTheme(variant);
+                    return {
+                        theme: isDark ? 'dark' : 'light',
+                        themeVariant: variant,
+                        lastLightVariant: !isDark ? (variant as 'linen' | 'paper' | 'sepia') : state.lastLightVariant,
+                        lastDarkVariant: isDark ? (variant as 'cosmic' | 'midnight' | 'oled') : state.lastDarkVariant,
+                    };
                 }),
 
             toggleBibleModal: () => set((state) => ({ isBibleModalOpen: !state.isBibleModalOpen })),
@@ -438,17 +463,16 @@ export const useUIStore = create<UIStore>()(
             }),
 
             setTheme: (theme) =>
-                set(() => {
+                set((state) => {
                     let isDark = theme === 'dark';
                     if (theme === 'system') {
                         isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
                     }
-                    if (isDark) {
-                        document.body.classList.add('dark');
-                    } else {
-                        document.body.classList.remove('dark');
-                    }
-                    return { theme };
+                    const nextVariant: SanctuaryThemeId = isDark
+                        ? state.lastDarkVariant || 'cosmic'
+                        : state.lastLightVariant || 'linen';
+                    applySanctuaryTheme(nextVariant);
+                    return { theme, themeVariant: nextVariant };
                 }),
 
             updateSettings: (newSettings) => set((state) => ({ ...state, ...newSettings })),
@@ -518,6 +542,9 @@ export const useUIStore = create<UIStore>()(
             name: 'parchments-ui',
             partialize: (state) => ({
                 theme: state.theme,
+                themeVariant: state.themeVariant,
+                lastLightVariant: state.lastLightVariant,
+                lastDarkVariant: state.lastDarkVariant,
                 density: state.density,
                 editorFontFamily: state.editorFontFamily,
                 editorFontSize: state.editorFontSize,
@@ -547,8 +574,10 @@ export const useUIStore = create<UIStore>()(
                 pulpitModeType: state.pulpitModeType,
             }),
             onRehydrateStorage: () => (state) => {
-                if (state && state.theme === 'dark') {
-                    document.body.classList.add('dark');
+                if (state) {
+                    const fallbackVariant: SanctuaryThemeId =
+                        state.themeVariant || (state.theme === 'dark' ? 'midnight' : 'linen');
+                    applySanctuaryTheme(fallbackVariant);
                 }
             }
         }

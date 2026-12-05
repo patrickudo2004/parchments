@@ -9,7 +9,7 @@
  * - Smooth wheel zoom & click-drag pan + live mouse hover verse scrubbing + click-to-read in Threads Reader
  */
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
-import { ZoomIn, ZoomOut, RotateCcw, ArrowUpRight } from 'lucide-react';
+import { ZoomIn, ZoomOut, RotateCcw, ArrowUpRight, Monitor, CircleDot, LayoutGrid } from 'lucide-react';
 import {
     ATLAS_BOOKS,
     CHAPTER_INDEX_MAP,
@@ -33,6 +33,7 @@ interface LinearArcCanvasProps {
     minVotes: number;
     versionId: string;
     onSelectChapter: (bookIdx: number, chapter: number) => void;
+    onSwitchView?: (view: 'halo' | 'wall') => void;
 }
 
 interface HoveredArcChapter {
@@ -55,10 +56,12 @@ export const LinearArcCanvas: React.FC<LinearArcCanvasProps> = ({
     minVotes,
     versionId,
     onSelectChapter,
+    onSwitchView,
 }) => {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const [canvasSize, setCanvasSize] = useState({ width: 960, height: 600 });
+    const [allowMobilePreview, setAllowMobilePreview] = useState(false);
     const [zoom, setZoom] = useState(1);
     const [panX, setPanX] = useState(0); // normalized offset in pixels at current zoom
     const [hovered, setHovered] = useState<HoveredArcChapter | null>(null);
@@ -431,6 +434,7 @@ export const LinearArcCanvas: React.FC<LinearArcCanvasProps> = ({
     };
 
     const hoveredBook = hovered ? ATLAS_BOOKS[hovered.bookIdx] : null;
+    const isNarrowMobile = canvasSize.width > 0 && canvasSize.width < 700;
 
     return (
         <div
@@ -438,6 +442,56 @@ export const LinearArcCanvas: React.FC<LinearArcCanvasProps> = ({
             data-testid="atlas-linear-arc"
             className="relative w-full h-full overflow-hidden select-none"
         >
+            {/* Honest Mobile Guidance Overlay (Wide 66-book horizontal arc works best on Tablet/Desktop!) */}
+            {isNarrowMobile && !allowMobilePreview && (
+                <div
+                    data-testid="atlas-arc-mobile-guard"
+                    className="absolute inset-0 z-30 flex items-center justify-center p-5 bg-light-background/95 dark:bg-dark-background/95 backdrop-blur-md"
+                >
+                    <div className="max-w-sm w-full rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-5 text-center space-y-3.5 shadow-2xl">
+                        <div className="w-11 h-11 rounded-2xl bg-primary/15 text-primary mx-auto flex items-center justify-center">
+                            <Monitor size={22} />
+                        </div>
+                        <div className="space-y-1">
+                            <h3 className="font-black text-sm">
+                                Arc View Shines on Tablet &amp; Desktop
+                            </h3>
+                            <p className="text-xs opacity-75 leading-relaxed">
+                                The 66-book linear rainbow arc spans 1,189 chapters horizontally. On phones, <strong>Halo Ring</strong> or <strong>Canon Wall</strong> gives a far cleaner, thumb-friendly experience.
+                            </p>
+                        </div>
+                        <div className="flex items-center justify-center gap-2 pt-1">
+                            {onSwitchView && (
+                                <>
+                                    <button
+                                        type="button"
+                                        onClick={() => onSwitchView('halo')}
+                                        className="flex-1 py-2 px-3 rounded-xl bg-primary text-[#121212] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                                    >
+                                        <CircleDot size={13} /> Halo Ring
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => onSwitchView('wall')}
+                                        className="flex-1 py-2 px-3 rounded-xl border border-light-border dark:border-dark-border bg-light-background dark:bg-dark-background text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                                    >
+                                        <LayoutGrid size={13} /> Canon Wall
+                                    </button>
+                                </>
+                            )}
+                        </div>
+                        <button
+                            type="button"
+                            data-testid="atlas-arc-mobile-preview-btn"
+                            onClick={() => setAllowMobilePreview(true)}
+                            className="text-[11px] font-bold opacity-60 hover:opacity-100 underline cursor-pointer"
+                        >
+                            Preview Arc Anyway
+                        </button>
+                    </div>
+                </div>
+            )}
+
             <canvas
                 ref={canvasRef}
                 onWheel={handleWheel}

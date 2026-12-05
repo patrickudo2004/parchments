@@ -10,6 +10,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import type { BibleVerse, BibleVersion, ReadingPlanTrack, ReadingPlan } from '@/types/database';
 import { BIBLE_BOOKS } from '@/lib/bible/BibleData';
 import { RichTextEditor } from '@/components/editor/RichTextEditor';
+import { MiniNoteModal } from '@/components/atlas/MiniNoteModal';
 import { downloadPlanIcs, formatPlanScheduleText } from '@/lib/bible/icsExportService';
 import { LectioStudyPopover } from '@/components/bible/LectioStudyPopover';
 import { LECTIO_PRESETS, parsePastedCuratedText, type LectioPreset } from '@/lib/bible/lectioPresets';
@@ -72,7 +73,8 @@ import {
     MessageSquare,
     Cloud,
     WifiOff,
-    RefreshCw
+    RefreshCw,
+    PenLine
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -119,6 +121,7 @@ export const LectioMode: React.FC = () => {
 
     // Workspace Split & Focus states
     const [zenFocus, setZenFocus] = useState(false);
+    const [isFloatingNoteOpen, setIsFloatingNoteOpen] = useState(false);
     const [splitRatio, setSplitRatio] = useState(50);
 
     // Devotional Timer states
@@ -1106,6 +1109,24 @@ export const LectioMode: React.FC = () => {
                                     <Share2 size={16} />
                                 </button>
 
+                                {/* Float Quick Note Mode (Full Scripture + Floating Resizable Note!) */}
+                                <button
+                                    type="button"
+                                    data-testid="lectio-float-note-btn"
+                                    onClick={() => {
+                                        const next = !isFloatingNoteOpen;
+                                        setIsFloatingNoteOpen(next);
+                                        if (next && !isMobile) {
+                                            setZenFocus(true);
+                                        }
+                                    }}
+                                    className={`flex min-w-[36px] min-h-[36px] px-2 items-center justify-center gap-1 rounded-full transition-all duration-200 hover:bg-light-background dark:hover:bg-dark-background text-xs font-bold ${isFloatingNoteOpen ? 'text-primary bg-primary/15' : 'text-light-text-secondary dark:text-dark-text-secondary'}`}
+                                    title="Float Quick Note (Draggable, Resizable, Access Any Workspace Note)"
+                                >
+                                    <PenLine size={15} />
+                                    <span className="hidden lg:inline">Float Note</span>
+                                </button>
+
                                 {/* Zen Focus Toggle Button */}
                                 <button
                                     type="button"
@@ -1843,6 +1864,29 @@ export const LectioMode: React.FC = () => {
                         />
                     )}
                 </AnimatePresence>
+
+                {/* Floating Draggable & Resizable Quick Note Studio inside Lectio Mode */}
+                <MiniNoteModal
+                    isOpen={isFloatingNoteOpen}
+                    onClose={() => setIsFloatingNoteOpen(false)}
+                    initialNoteId={activeNoteId}
+                    subtitle="Lectio Floating Note · Edit today's journal or any workspace note"
+                    contextVerse={
+                        selectedLectioVerses.length > 0
+                            ? {
+                                  reference: `${selectedLectioVerses[0].book} ${selectedLectioVerses[0].chapter}:${selectedLectioVerses[0].verse}`,
+                                  text: selectedLectioVerses.map((v) => v.text).join(' '),
+                                  versionLabel: versionId,
+                              }
+                            : verses[0]
+                                ? {
+                                      reference: `${verses[0].book} ${verses[0].chapter}:${verses[0].verse}`,
+                                      text: verses[0].text,
+                                      versionLabel: versionId,
+                                  }
+                                : null
+                    }
+                />
 
                 {sharedModals}
             </div>

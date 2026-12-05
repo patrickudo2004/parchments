@@ -13,13 +13,14 @@
  *  (https://trekhleb.dev/bible-cross-references/?t=kjv), itself inspired by Chris Harrison &
  *  Christoph Römhild's BibleViz (https://www.chrisharrison.net/index.php/visualizations/BibleViz).
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
     X,
     Compass,
     CircleDot,
     Activity,
     LayoutGrid,
+    Map as MapIcon,
     BookOpen,
     Sun,
     Moon,
@@ -47,7 +48,9 @@ import { ThreadsReaderView } from './ThreadsReaderView';
 import { MiniNoteModal, type MiniNoteVerseContext } from './MiniNoteModal';
 import { AtlasContextDrawer } from './AtlasContextDrawer';
 
-type MacroView = 'halo' | 'arc' | 'wall';
+const BibleMapStudio = lazy(() => import('./BibleMapStudio'));
+
+type MacroView = 'halo' | 'arc' | 'wall' | 'map';
 
 interface ReadingTrailItem {
     bookIdx: number;
@@ -76,6 +79,15 @@ export const ScriptureAtlasMode: React.FC = () => {
     const [otNtOnly, setOtNtOnly] = useState(false);
     const [minVotes, setMinVotes] = useState<number>(18); // Balanced cosmic clarity by default
     const [atlasVersion, setAtlasVersion] = useState<string>(mainVersion || 'kjv');
+
+    // Deep-link states for specialized wings
+    const [mapInitialJourneyId, setMapInitialJourneyId] = useState<string | null>(null);
+    const [mapInitialBattleId, setMapInitialBattleId] = useState<string | null>(null);
+
+    const handleSendSnippetToNote = (snippet: AtlasNoteSnippet) => {
+        setIncomingNoteSnippet(snippet);
+        setIsMiniNoteOpen(true);
+    };
 
     // Active reading view + Browser-style Back/Forward Trail
     const [trail, setTrail] = useState<ReadingTrailItem[]>([]);
@@ -205,6 +217,7 @@ export const ScriptureAtlasMode: React.FC = () => {
                             { id: 'halo', label: 'Halo Ring', icon: CircleDot },
                             { id: 'arc', label: 'Arc View', icon: Activity },
                             { id: 'wall', label: 'Canon Wall', icon: LayoutGrid },
+                            { id: 'map', label: 'Bible Map', icon: MapIcon },
                         ] as const).map((tab) => {
                             const Icon = tab.icon;
                             const active = !isReadingMode && macroView === tab.id;
@@ -214,6 +227,10 @@ export const ScriptureAtlasMode: React.FC = () => {
                                     type="button"
                                     data-testid={`atlas-view-${tab.id}`}
                                     onClick={() => {
+                                        if (tab.id === 'map') {
+                                            setMapInitialJourneyId(null);
+                                            setMapInitialBattleId(null);
+                                        }
                                         setMacroView(tab.id);
                                         setIsReadingMode(false);
                                     }}
@@ -251,7 +268,8 @@ export const ScriptureAtlasMode: React.FC = () => {
                     </div>
                 </div>
 
-                {/* Center: Canonical Structure Selector (Christian / Tanakh / Chronological) */}
+                {/* Center: Canonical Structure Selector (only shown on cross-reference macro views) */}
+                {(isReadingMode || macroView === 'halo' || macroView === 'arc' || macroView === 'wall') && (
                 <div className="flex items-center gap-1.5 flex-wrap">
                     <div
                         className={`flex items-center gap-0.5 p-1 rounded-xl border ${
@@ -299,6 +317,7 @@ export const ScriptureAtlasMode: React.FC = () => {
                         </button>
                     )}
                 </div>
+                )}
 
                 {/* Right: Theme, Credits Info & Exit */}
                 <div className="flex items-center gap-1.5">
@@ -390,7 +409,7 @@ export const ScriptureAtlasMode: React.FC = () => {
             </header>
 
             {/* SUB-BAR FOR MACRO GRAPH CONTROLS (Color Mode, OT↔NT Echoes, Focus Strength + ⓘ Info) */}
-            {!isReadingMode && macroView !== 'wall' && (
+            {!isReadingMode && (macroView === 'halo' || macroView === 'arc') && (
                 <div className="px-4 py-1.5 border-b border-light-border dark:border-dark-border bg-light-surface/65 dark:bg-dark-surface/65 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0 relative">
                     <div className="flex items-center gap-2 flex-wrap">
                         {/* Line Coloring Toggle: Book/Genre vs Classic Rainbow Distance */}
@@ -538,6 +557,23 @@ export const ScriptureAtlasMode: React.FC = () => {
                         onSelectChapter={(bIdx, ch) => handleOpenPassage(bIdx, ch, 1)}
                         onSwitchView={(v) => setMacroView(v)}
                     />
+                ) : macroView === 'map' ? (
+                    <Suspense
+                        fallback={
+                            <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-xs opacity-70">
+                                <Loader2 size={24} className="animate-spin text-primary" />
+                                <span>Loading 2D Topographic Bible Map &amp; 30 Journeys...</span>
+                            </div>
+                        }
+                    >
+                        <BibleMapStudio
+                            isDark={isDark}
+                            onOpenPassage={handleOpenPassage}
+                            onSendToNote={handleSendSnippetToNote}
+                            initialJourneyId={mapInitialJourneyId}
+                            initialBattleId={mapInitialBattleId}
+                        />
+                    </Suspense>
                 ) : (
                     <CanonicalWallView
                         graph={graph}

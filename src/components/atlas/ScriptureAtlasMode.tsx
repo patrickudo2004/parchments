@@ -22,6 +22,7 @@ import {
     LayoutGrid,
     Map as MapIcon,
     Ruler,
+    GitBranch,
     BookOpen,
     Sun,
     Moon,
@@ -51,8 +52,9 @@ import { AtlasContextDrawer } from './AtlasContextDrawer';
 
 const BibleMapStudio = lazy(() => import('./BibleMapStudio'));
 const BiblicalScaleStudio = lazy(() => import('./BiblicalScaleStudio'));
+const BiblicalLineageStudio = lazy(() => import('./BiblicalLineageStudio'));
 
-type MacroView = 'halo' | 'arc' | 'wall' | 'map' | 'scale';
+type MacroView = 'halo' | 'arc' | 'wall' | 'map' | 'scale' | 'lineage';
 
 interface ReadingTrailItem {
     bookIdx: number;
@@ -89,6 +91,13 @@ export const ScriptureAtlasMode: React.FC = () => {
     const handleSendSnippetToNote = (snippet: AtlasNoteSnippet) => {
         setIncomingNoteSnippet(snippet);
         setIsMiniNoteOpen(true);
+    };
+
+    const handleJumpToMap = (opts: { journeyId?: string; battleId?: string }) => {
+        setMapInitialJourneyId(opts.journeyId || null);
+        setMapInitialBattleId(opts.battleId || null);
+        setIsReadingMode(false);
+        setMacroView('map');
     };
 
     // Active reading view + Browser-style Back/Forward Trail
@@ -221,6 +230,7 @@ export const ScriptureAtlasMode: React.FC = () => {
                             { id: 'wall', label: 'Canon Wall', icon: LayoutGrid },
                             { id: 'map', label: 'Bible Map', icon: MapIcon },
                             { id: 'scale', label: 'Dimensions', icon: Ruler },
+                            { id: 'lineage', label: 'Lineages', icon: GitBranch },
                         ] as const).map((tab) => {
                             const Icon = tab.icon;
                             const active = !isReadingMode && macroView === tab.id;
@@ -590,6 +600,22 @@ export const ScriptureAtlasMode: React.FC = () => {
                             isDark={isDark}
                             onOpenPassage={handleOpenPassage}
                             onSendToNote={handleSendSnippetToNote}
+                        />
+                    </Suspense>
+                ) : macroView === 'lineage' ? (
+                    <Suspense
+                        fallback={
+                            <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-xs opacity-70">
+                                <Loader2 size={24} className="animate-spin text-primary" />
+                                <span>Loading Biblical Genealogies, Priesthood &amp; Kings...</span>
+                            </div>
+                        }
+                    >
+                        <BiblicalLineageStudio
+                            isDark={isDark}
+                            onOpenPassage={handleOpenPassage}
+                            onSendToNote={handleSendSnippetToNote}
+                            onJumpToMap={handleJumpToMap}
                         />
                     </Suspense>
                 ) : (

@@ -21,6 +21,7 @@ import {
     Activity,
     LayoutGrid,
     Map as MapIcon,
+    Ruler,
     BookOpen,
     Sun,
     Moon,
@@ -49,8 +50,9 @@ import { MiniNoteModal, type MiniNoteVerseContext } from './MiniNoteModal';
 import { AtlasContextDrawer } from './AtlasContextDrawer';
 
 const BibleMapStudio = lazy(() => import('./BibleMapStudio'));
+const BiblicalScaleStudio = lazy(() => import('./BiblicalScaleStudio'));
 
-type MacroView = 'halo' | 'arc' | 'wall' | 'map';
+type MacroView = 'halo' | 'arc' | 'wall' | 'map' | 'scale';
 
 interface ReadingTrailItem {
     bookIdx: number;
@@ -218,6 +220,7 @@ export const ScriptureAtlasMode: React.FC = () => {
                             { id: 'arc', label: 'Arc View', icon: Activity },
                             { id: 'wall', label: 'Canon Wall', icon: LayoutGrid },
                             { id: 'map', label: 'Bible Map', icon: MapIcon },
+                            { id: 'scale', label: 'Dimensions', icon: Ruler },
                         ] as const).map((tab) => {
                             const Icon = tab.icon;
                             const active = !isReadingMode && macroView === tab.id;
@@ -572,6 +575,21 @@ export const ScriptureAtlasMode: React.FC = () => {
                             onSendToNote={handleSendSnippetToNote}
                             initialJourneyId={mapInitialJourneyId}
                             initialBattleId={mapInitialBattleId}
+                        />
+                    </Suspense>
+                ) : macroView === 'scale' ? (
+                    <Suspense
+                        fallback={
+                            <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-xs opacity-70">
+                                <Loader2 size={24} className="animate-spin text-primary" />
+                                <span>Loading Biblical Dimensions &amp; Scale Studio...</span>
+                            </div>
+                        }
+                    >
+                        <BiblicalScaleStudio
+                            isDark={isDark}
+                            onOpenPassage={handleOpenPassage}
+                            onSendToNote={handleSendSnippetToNote}
                         />
                     </Suspense>
                 ) : (

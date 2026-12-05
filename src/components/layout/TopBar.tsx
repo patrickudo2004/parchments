@@ -4,7 +4,7 @@ import { useUIStore } from '@/stores/uiStore';
 import { exportService, type ExportOptions } from '@/lib/export/ExportService';
 import { ExportOptionsModal } from '@/components/export/ExportOptionsModal';
 import { useState } from 'react';
-import { PenTool, Search, Moon, Sun, Settings, Download, Share2, BookOpen, HelpCircle } from 'lucide-react';
+import { PenTool, Search, Moon, Sun, Settings, Download, Share2, BookOpen, HelpCircle, Compass } from 'lucide-react';
 import { AlertModal } from '@/components/ui/AlertModal';
 import { useSyncStore } from '@/stores/syncStore';
 import { CollaborationList } from '@/components/editor/CollaborationList';
@@ -15,7 +15,7 @@ export const TopBar: React.FC = () => {
     const {
         theme, toggleTheme, toggleSettingsModal, toggleSearchModal,
         isExportModalOpen, exportFormat, closeExportModal, openExportModal,
-        toggleTemplateModal, toggleNoFolderModal, toggleUserGuide, openShareModal
+        toggleTemplateModal, toggleNoFolderModal, toggleUserGuide, openShareModal, openScriptureAtlas
     } = useUIStore();
     const { identity, isLocalSyncActive, localSyncPeers } = useSyncStore();
     const [showExportMenu, setShowExportMenu] = useState(false);
@@ -96,6 +96,16 @@ export const TopBar: React.FC = () => {
                 >
                     <BookOpen size={13} />
                     <span className="hidden sm:inline">Lectio Mode</span>
+                </button>
+
+                <button
+                    data-testid="topbar-atlas-btn"
+                    onClick={() => openScriptureAtlas()}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-500/12 text-indigo-600 dark:text-indigo-300 border border-indigo-500/25 text-xs font-black uppercase tracking-widest rounded-full hover:bg-indigo-500/20 transition-all active:scale-95 shrink-0 cursor-pointer"
+                    title="Scripture Atlas (Experimental Visual Bible Explorer)"
+                >
+                    <Compass size={13} />
+                    <span className="hidden md:inline">Atlas</span>
                 </button>
             </div>
 

@@ -63,6 +63,7 @@ interface UIStore {
     isShareModalOpen: boolean;
     shareModalNoteId: string | null;
     shareModalInitialSheet: 'menu' | 'host' | 'join' | 'airgap';
+    isScriptureAtlasOpen: boolean;
 
     // Versioning
     versionStatus: 'up-to-date' | 'outdated' | 'obsolete';
@@ -96,6 +97,9 @@ interface UIStore {
     togglePairingModal: (mode?: 'host' | 'client' | null) => void;
     openShareModal: (noteId?: string | null, sheet?: 'menu' | 'host' | 'join' | 'airgap') => void;
     closeShareModal: () => void;
+    openScriptureAtlas: () => void;
+    closeScriptureAtlas: () => void;
+    toggleScriptureAtlas: () => void;
     toggleLeftSidebar: (content?: 'files' | 'outline' | 'voice') => void;
     openLeftSidebar: (content?: 'files' | 'outline' | 'voice') => void;
     closeLeftSidebar: () => void;
@@ -193,6 +197,7 @@ export const useUIStore = create<UIStore>()(
             isShareModalOpen: false,
             shareModalNoteId: null,
             shareModalInitialSheet: 'menu',
+            isScriptureAtlasOpen: false,
 
             wordCount: 0,
             characterCount: 0,
@@ -267,6 +272,9 @@ export const useUIStore = create<UIStore>()(
                 shareModalNoteId: null,
                 shareModalInitialSheet: 'menu',
             }),
+            openScriptureAtlas: () => set({ isScriptureAtlasOpen: true }),
+            closeScriptureAtlas: () => set({ isScriptureAtlasOpen: false }),
+            toggleScriptureAtlas: () => set((state) => ({ isScriptureAtlasOpen: !state.isScriptureAtlasOpen })),
             toggleFocusMode: () => set((state) => ({ isFocusMode: !state.isFocusMode })),
             togglePulpitMode: () => set((state) => ({ pulpitMode: !state.pulpitMode })),
             setFocusedHeadingPos: (pos) => set({ focusedHeadingPos: pos }),

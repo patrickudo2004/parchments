@@ -19,7 +19,8 @@ import {
     Pin,
     Sun,
     Moon,
-    FilePlus
+    FilePlus,
+    Compass
 } from 'lucide-react';
 import { useUIStore } from '@/stores/uiStore';
 import { useNoteStore } from '@/stores/noteStore';
@@ -40,6 +41,7 @@ export const MobileNav: React.FC = () => {
         toggleNoFolderModal,
         openExportModal,
         openShareModal,
+        openScriptureAtlas,
         isShareModalOpen,
         mobileBibleState,
         cycleMobileBibleState,
@@ -182,6 +184,20 @@ export const MobileNav: React.FC = () => {
                                         <BookText size={15} />
                                     </div>
                                     <span className="truncate">Lectio Mode</span>
+                                </button>
+
+                                <button
+                                    data-testid="mobile-sheet-atlas-btn"
+                                    onClick={() => {
+                                        setIsMenuOpen(false);
+                                        openScriptureAtlas();
+                                    }}
+                                    className="flex items-center gap-2.5 p-2.5 min-h-[44px] bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300 rounded-2xl transition-all font-bold text-xs text-left touch-manipulation"
+                                >
+                                    <div className="p-2 bg-indigo-500/15 text-indigo-500 rounded-xl shrink-0">
+                                        <Compass size={15} />
+                                    </div>
+                                    <span className="truncate">Scripture Atlas</span>
                                 </button>
 
                                 <button

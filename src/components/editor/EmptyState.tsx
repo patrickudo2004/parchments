@@ -13,7 +13,8 @@ import {
     Sparkles,
     AlertCircle,
     RotateCcw,
-    QrCode
+    QrCode,
+    Compass
 } from 'lucide-react';
 import { useNoteStore } from '@/stores/noteStore';
 import { VoiceRecorder } from '@/components/voice/VoiceRecorder';
@@ -35,7 +36,7 @@ export const EmptyState: React.FC = () => {
         reconnectLocalFolder
     } = useNoteStore();
 
-    const { openRightSidebar, isLeftSidebarOpen, closeLeftSidebar, openShareModal } = useUIStore();
+    const { openRightSidebar, isLeftSidebarOpen, closeLeftSidebar, openShareModal, openScriptureAtlas } = useUIStore();
     const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
     const didInitialCloseRef = useRef(false);
 
@@ -225,6 +226,14 @@ export const EmptyState: React.FC = () => {
                         >
                             <QrCode size={15} className="text-emerald-500" />
                             <span>Receive Shared Note</span>
+                        </button>
+                        <button
+                            data-testid="welcome-atlas-btn"
+                            onClick={() => openScriptureAtlas()}
+                            className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-indigo-500/12 border border-indigo-500/30 text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20 hover:border-indigo-500/50 transition-all cursor-pointer touch-manipulation min-h-[44px]"
+                        >
+                            <Compass size={15} className="text-indigo-500" />
+                            <span>Scripture Atlas</span>
                         </button>
                         <button
                             onClick={() => openRightSidebar('bible')}

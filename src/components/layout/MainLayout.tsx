@@ -37,6 +37,7 @@ import { storagePersistence } from '@/lib/utils/storagePersistence';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { UpdateBanner, VersionLockModal } from './VersioningUI';
 import { LectioMode } from '@/components/bible/LectioMode';
+import { ScriptureAtlasMode } from '@/components/atlas/ScriptureAtlasMode';
 import { HostApprovalToast } from '@/components/sync/HostApprovalToast';
 import { ShareNoteModal } from '@/components/editor/ShareNoteModal';
 import { MigrationModal } from '@/components/notes/MigrationModal';
@@ -532,6 +533,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
 
             {/* Global Modals */}
             <LectioMode />
+            <ScriptureAtlasMode />
             <HostApprovalToast />
             <ShareNoteModal
                 isOpen={isShareModalOpen}

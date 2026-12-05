@@ -74,27 +74,27 @@ To get started with **Parchments v0.2.24**, download the native installer for yo
 
 ## ✨ Core Features
 
-- **Smart Scripture Auto-Detection & `[[Auto-Quote]]`**: Automatically links passages (including discontinuous verses like `1 Cor 14:4, 14-15` and chained chapters `Gen 6:13; 7:4`) with instant AES-GCM decrypted hover/tap popovers—or type `[[John 3:16]]` to insert formatted scripture blockquotes inline.
-- **Original Language Lexicon & 500k+ TSK Cross-References**: Access aligned Greek/Hebrew interlinear words (`31,049` sequentially aligned verses), Strong's Concordance lemmas/counts, and **31,102 verses (500,000+ links)** from the Treasury of Scripture Knowledge alongside Matthew Henry Commentary and Easton's Dictionary.
+- **True STEPBible Hebrew & Greek Interlinear + Zero-Bloat Audio Pronunciation**: Explore **446,917 Unicode-NFC normalized tokens** across all 66 books (`TAHOT` Hebrew & `TAGNT` Greek, CC BY 4.0) with inflected original script, transliterations, contextual English glosses, decoded morphology badges, and an optional Hebrew Right-to-Left reading toggle. Tap **Listen** on any of the **14,289 Strong's entries** for calibrated spoken pronunciation with **0 MB extra bloat**, jump through **clickable root cross-references** with Back/Forward history (`Alt+Left`/`Alt+Right`), and copy, insert into notes, or pin directly to Research.
+- **100% In-App, Zero-Third-Party Note Sharing (Mobile, Tablet & Desktop)**: Share formatted notes privately with zero cloud servers or third-party relays using **Instant Offline Air-Gap QR** (single & animated multi-frame QR streams, no Wi-Fi required), **AES-256-GCM passphrase-locked `.parchment` bundles**, or **Hardened Live Local Wi-Fi Co-Edit & iPad/Browser Follow** (dual HTTP + WebSocket embedded Rust server with knock-to-join approval, per-peer Kick controls, automatic pre-session backups with 1-click **Restore Backup**, and 1-tap universal Share/Receive access across Mobile, Tablet, and Desktop).
+- **Two-Tier Bible Library (YouVersion Online Licensed + 1,500+ Offline Translations + XML/USFM Import)**: Stream publisher-licensed modern Bibles (**NIV, NASB 2020, AMP & 1,400+ global languages** via YouVersion Platform, RAM-only compliant with official copyright footers), download **1,500+ free & open-license offline Bibles** via HelloAO (including KJV, BSB, ASV, WEB, Greek TR, LXX, Hebrew WLC), or import church Bible files (**Zefania, OSIS, Beblia, OpenSong `.xml`/`.zip`, USFM `.zip`, and JSON**) directly into your AES-GCM encrypted local library—with hybrid Online + Offline **4-column Parallel Mode**.
+- **Smart Scripture Auto-Detection, Multi-Verse Selection & 500k+ TSK Cross-References**: Automatically links passages (including discontinuous verses like `1 Cor 14:4, 14-15` and chained chapters `Gen 6:13; 7:4`) with instant hover/tap popovers—or type `[[John 3:16]]` to insert formatted quotes inline. Select ranges (`Shift+Click`) or cherry-pick non-contiguous verses (`Ctrl/Cmd+Click` or touch `+1v`) across Bible Reader, Mini Bible, and Lectio Mode alongside **31,102 verses (500,000+ links)** of Treasury of Scripture Knowledge, Matthew Henry Commentary, and Easton's Dictionary.
+- **Editorial Studio, Document Tabs & Pulpit Presentation Prompter**: Write in an Obsidian-calibrated TipTap rich text & Markdown editor featuring **IDE-style Document Tabs** (drag-to-reorder, pin, per-tab scroll memory) synced directly to **Pulpit Mode's `Alt+1..4` Sunday Deck**, **Scriptures Cited** automatic outline indexing, countdown pacing with amber/red overtime cues, Stage Mini Bible (`Alt+B`), High-Contrast OLED Amber lighting, and presentation clicker protection.
 - **Offline Theological Whisper AI & Voice Notes Studio**: Capture standalone voice notes with waveform visualizations and variable-speed playback, or dictate directly into sermons using pre-bundled on-device Whisper WebAssembly (`Tiny`/`Base`) paired with our **Theological Speech Normalizer** (*Melchizedek*, *propitiation*, *Habakkuk*, spoken citations).
-- **Pulpit Presentation Prompter**: Transform laptops, iPads, and Android phones into a stage teleprompter with countdown pacing (amber 5-minute & pulsing red overtime warnings), `Alt+1..4` **Sunday Deck** note tabs, Stage Mini Bible (`Alt+B`), High-Contrast OLED Amber lighting, and presentation clicker protection.
-- **Parallel Bible & 12+ Offline Translations**: Side-by-side comparison of up to 4 translations (KJV, BSB, ASV, WEB, YLT, Darby, Greek TR, LXX, Hebrew WLC, etc.) with synced scrolling, continuous paragraph mode, and graceful KJV fallback.
-- **Local Folder Storage on Desktop & Android + Browser IndexedDB**: Store portable `.md` files with YAML frontmatter and `.assets/images/` diagrams directly on your hard drive, inside persistent `Documents/Parchments` (or automatic `External` Scoped Storage fallback) on Android, or in encrypted browser IndexedDB with 1-click non-destructive migration.
-- **Zero-Server Desktop ↔ Android Wi-Fi & QR Collaboration**: Pair phones and desktop computers over local Wi-Fi or mobile hotspots via an embedded Rust WebSocket server (`tokio-tungstenite`) and Yjs CRDTs—supporting QR scanning, copyable `ws://` addresses, knock-to-join approval, and Co-Editor / Presentation Follower modes inside isolated `Shared Note` rooms.
-- **Canonical Command Palette Search & Lectio Divina**: Instant global search with **Group by Book** canonical density maps, neural semantic search (`all-MiniLM-L6-v2` pre-bundled offline), 30-item query history, 5-stage **Lectio Divina** guided study plans, and RFC 5545 `.ics` calendar export.
-- **Dark & Light Sanctuary Themes + Multi-Format Export**: Switch between warm daylight Parchment and deep OLED Dark themes, embed study diagrams/photos seamlessly, and export to **Markdown (`.md`)**, **Word (`.docx`)**, **PDF (`.pdf`)**, **HTML**, and **Plain Text**.
+- **Local Folder Storage on Desktop & Android + 30-Day Trash Protection**: Store portable `.md` files with YAML frontmatter and `.assets/images/` diagrams directly on your hard drive, inside persistent `Documents/Parchments` (with automatic `External` Scoped Storage fallback) on Android, or in encrypted browser IndexedDB with 1-click non-destructive migration, touch drag-and-drop file organization, and blast-radius Delete Protection with 30-day Trash recovery.
+- **Canonical Command Palette Search & Lectio Divina**: Instant global search (`Ctrl/Cmd+K`) with **Group by Book** canonical density maps, offline neural semantic search (`all-MiniLM-L6-v2`), 5-stage **Lectio Divina** guided study plans with inline Mini Bible & Interlinear chips, WhatsApp schedules, and RFC 5545 `.ics` morning calendar reminders.
+- **Dark & Light Sanctuary Themes + Multi-Format Export**: Switch between warm daylight Parchment and deep OLED Dark themes, customize Bible text sizing (`12px–24px`), embed study diagrams/photos seamlessly, and export to **Markdown (`.md`)**, **Word (`.docx`)**, **PDF (`.pdf`)**, **HTML**, and **Plain Text**.
 
 ---
 
 ## 🛠️ Technology Stack
 
 - **Frontend**: React 19 + TypeScript + Vite
-- **Desktop Runtime**: Tauri v2 (Rust + WebView2/WKWebView + Embedded `tokio-tungstenite` Local Sync Server)
-- **Mobile Runtime**: Capacitor v8 Android (`@capacitor/filesystem`)
-- **Offline AI & Speech**: Hugging Face `transformers.js` + ONNX Runtime WASM (Pre-bundled Whisper & MiniLM models)
-- **Editor & Collaboration**: TipTap (ProseMirror) + Yjs CRDTs (`y-websocket` & `y-webrtc`)
-- **Storage & Cryptography**: Dexie (IndexedDB) + WebCrypto AES-GCM (`ENC::v1::`) + Native Markdown/YAML FS
-- **Styling & Animation**: Tailwind CSS + Framer Motion + Self-Hosted Inter & Merriweather Fonts
+- **Desktop Runtime**: Tauri v2 (Rust + WebView2/WKWebView + Embedded Dual HTTP/WebSocket `tokio-tungstenite` Local Sync Server)
+- **Mobile Runtime**: Capacitor v8 Android (`@capacitor/filesystem`, custom `network_security_config`)
+- **Offline AI & Speech**: Hugging Face `transformers.js` + ONNX Runtime WASM (Pre-bundled Whisper & MiniLM models) + Web Speech API Phonetic Engine
+- **Editor & Collaboration**: TipTap (ProseMirror) + Yjs CRDTs (`y-websocket`) + `fflate` Air-Gap QR & `.parchment` Bundles
+- **Storage & Cryptography**: Dexie (IndexedDB) + WebCrypto AES-256-GCM (`ENC::v1::` & PBKDF2-SHA256 `.parchment` locking) + DOMPurify + Native Markdown/YAML FS
+- **Styling & Typography**: Tailwind CSS + Framer Motion + Self-Hosted Inter, Merriweather & Classical Polytonic Greek/Hebrew Serif Stacks
 
 ---
 
@@ -149,13 +149,31 @@ To get started with **Parchments v0.2.24**, download the native installer for yo
 
 ---
 
-## 🆕 What's New in `v0.2.20`
+## 🆕 What's New in `v0.2.24`
 
-- **Android Phone Local Folders That Persist**: Dynamic Capacitor detection + persisted directory preference with automatic `Directory.Documents` → `Directory.External` Scoped Storage `EACCES` fallback ensures phone Markdown folders survive restarts.
-- **Desktop ↔ Android Wi-Fi & QR Collaboration Fixes**: Auto-initialized E2EE sync identity on startup, enabled Capacitor `allowMixedContent` + cleartext LAN WebSocket support, eliminated QR tab-switch camera crashes, added copyable `ws://` host address + 6-digit PIN guidance, and isolated joined rooms into clean `Shared Note` buffers.
-- **Markdown Image & Study Diagram Persistence**: Paste, drag, or upload study diagrams stored cleanly under `.assets/images/<uuid>.<ext>` in Local Folder mode (with IndexedDB fallback) and hydrated automatically on reload.
-- **Theological Speech & Voice UI Upgrades**: Improved English-only Whisper options, biblical term normalizer (*Melchizedek*, *propitiation*, *Habakkuk*), microphone alert deferral, and clean `<audio>` teardown on unmount.
-- **360px Mobile Studio & Website Refresh**: Fixed responsive two-row `BibleReader` & `PulpitMode` headers, expanded mobile `+` tools bottom sheet, pinned editor advanced toggle, added the interactive 30-second product showcase video tour on both `/` and `/guide`, removed the top-right `Get Beta` badge, updated `/releases` to `v0.2.20`, fixed subpage anchor links, and resolved `/accessibility` LaTeX rendering.
+- **True STEPBible Hebrew & Greek Interlinear (`TAHOT` & `TAGNT`, CC BY 4.0)**: Upgraded all 66 books (`446,917` NFC-normalized tokens) with authentic inflected original-language word cards, contextual English glosses, decoded morphology badges, unified polytonic Greek/Hebrew classical serif typography, and a Hebrew Right-to-Left reading toggle with clear direction hints.
+- **Zero-Bloat Strong's Audio Pronunciation & Clickable Root History**: Calibrated spoken pronunciation across all **14,289** Hebrew & Greek Strong's entries (eliminating TTS syllable-spelling glitches at **0 MB** bundle bloat), made every referenced Strong's ID clickable with Back/Forward history & breadcrumb trails, added parallel cold-start Strong's seeding, and fortified Copy, Insert into Note, and Pin to Research.
+- **100% In-App, Zero-Third-Party Note Sharing**:
+  - **Instant Offline Air-Gap QR & `.parchment` Bundles**: Share full formatted notes across phones, tablets, laptops, and web with zero Wi-Fi or servers—supporting single & animated multi-frame QR streams, Copy Offline Code, optional AES-256-GCM passphrase encryption, and DOMPurify XSS sanitization.
+  - **Hardened Live Wi-Fi Co-Edit & iPad/Browser Follow**: Rebuilt the embedded Rust sync server with loopback-only host secrets, constant-time token checks, per-peer Kick controls (`4408`), a built-in zero-third-party LAN Browser Live Reader for Safari/iPad followers, repaired Presentation Follower hydration, and automatic pre-session snapshots with 1-click **Restore Backup**.
+  - **Universal 1-Tap Access Everywhere**: Added a dedicated `Share` button in the Mobile bottom bar, a labeled `Share / Receive` pill in the Desktop & Tablet top bar, a `Receive / Share` Home card, a 1-tap `Receive Shared Note` Welcome pill (auto-initializing storage for brand-new receivers), and a smart No-Note dialog with a searchable quick note picker.
+
+<details>
+<summary><b>Recent Releases (v0.2.21 – v0.2.23)</b></summary>
+
+- **`v0.2.23`**: YouVersion Platform Online Licensed Bibles (NIV, NASB 2020, AMP & 1,400+ languages), Universal Copyright Compliance Footers, Zefania/OSIS/Beblia/OpenSong `.xml`/`.zip` Bible Importer, Hybrid Online + Offline Parallel Mode, and Pulpit offline fallback.
+- **`v0.2.22`**: IDE/Obsidian-style Document Tabs synced with Pulpit Mode's Sunday Deck, Lectio Mode deep-study overhaul (inline Mini Bible + Interlinear + TSK), unified Multi-Verse Selection & Pinning, safe Lectio plan deletion, and `.ics`/WhatsApp reading schedule exports.
+- **`v0.2.21`**: Scriptures Cited automatic outline index, 1,500+ free offline translations (HelloAO) + USFM/JSON import, Option A Delete Protection with 30-day Trash safety net, touch drag-and-drop file management, and customizable Bible reading text size (`12px–24px`).
+
+</details>
+
+---
+
+## 📚 Data Sources & Attributions
+
+- **Interlinear & Strong's Lexicon**: [Tyndale House, Cambridge / STEPBible.org](https://www.stepbible.org) (`TAHOT`, `TAGNT`, `TBESH`, `TBESG` — **CC BY 4.0**) and Open Scriptures Strong's (**CC-BY-SA**).
+- **Online Licensed Bibles**: Streamed via the [YouVersion Platform](https://www.youversion.com) with official publisher copyright attributions and RAM-only session caching.
+- **Offline Bibles & Study References**: Public Domain & Creative Commons texts (KJV, Berean Standard Bible, ASV, WEB, Greek TR, LXX, Hebrew WLC, Treasury of Scripture Knowledge, Matthew Henry Commentary, Easton's Bible Dictionary) and [HelloAO](https://bible.helloao.org) open-license translations.
 
 ---
 

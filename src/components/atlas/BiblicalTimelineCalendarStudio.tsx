@@ -1,0 +1,687 @@
+/**
+ * BiblicalTimelineCalendarStudio —
+ *  1) Live Calendar Compared to TODAY (Gregorian · Hebrew/Jewish · Biblical/Israel Season · Ancient Greek Attic & Macedonian/Koine)
+ *  2) Interactive 7 Biblical Feasts Wheel (Leviticus 23) & 5 Levitical Offerings (Leviticus 1–7)
+ *  3) Master BC → AD Timeline (Creation → AD 95 Patmos) with optional World History Sync Strip
+ */
+import React, { useMemo, useState } from 'react';
+import {
+    Calendar,
+    Clock,
+    Sparkles,
+    BookOpen,
+    PenLine,
+    MapPin,
+    Globe,
+    RotateCcw,
+    Sun,
+    Moon,
+    Flame,
+} from 'lucide-react';
+import {
+    MASTER_TIMELINE_EPOCHS,
+    BIBLICAL_MONTHS,
+    BIBLICAL_FEASTS,
+    LEVITICAL_OFFERINGS,
+    convertGregorianToBiblicalCalendars,
+    type BiblicalFeastDef,
+} from '@/lib/atlas/atlasTimelineCalendarData';
+import {
+    type AtlasNoteSnippet,
+    buildAtlasHtmlTable,
+    escapeAtlasHtml,
+} from '@/lib/atlas/atlasNoteBridge';
+
+interface BiblicalTimelineCalendarStudioProps {
+    isDark: boolean;
+    onOpenPassage: (bookIdx: number, chapter: number, verse?: number | null) => void;
+    onSendToNote: (snippet: AtlasNoteSnippet) => void;
+    onJumpToMap?: (opts: { journeyId?: string; battleId?: string }) => void;
+    onJumpToWing?: (wing: 'lineage' | 'scale') => void;
+}
+
+function toInputDateValue(d: Date): string {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+}
+
+export const BiblicalTimelineCalendarStudio: React.FC<BiblicalTimelineCalendarStudioProps> = ({
+    isDark,
+    onOpenPassage,
+    onSendToNote,
+    onJumpToMap,
+    onJumpToWing,
+}) => {
+    const [tab, setTab] = useState<'calendar' | 'feasts' | 'timeline'>('calendar');
+    const [selectedDateStr, setSelectedDateStr] = useState<string>(() => toInputDateValue(new Date()));
+    const [selectedFeastId, setSelectedFeastId] = useState<string>(BIBLICAL_FEASTS[0].id);
+    const [selectedEpochId, setSelectedEpochId] = useState<string>(MASTER_TIMELINE_EPOCHS[0].id);
+    const [showWorldHistory, setShowWorldHistory] = useState(true);
+
+    const activeDate = useMemo(() => {
+        const [y, m, d] = selectedDateStr.split('-').map((n) => parseInt(n, 10));
+        if (!y || !m || !d) return new Date();
+        return new Date(y, m - 1, d, 12, 0, 0);
+    }, [selectedDateStr]);
+
+    const liveCal = useMemo(() => convertGregorianToBiblicalCalendars(activeDate), [activeDate]);
+
+    const selectedFeast = useMemo<BiblicalFeastDef>(
+        () => BIBLICAL_FEASTS.find((f) => f.id === selectedFeastId) || BIBLICAL_FEASTS[0],
+        [selectedFeastId]
+    );
+
+    const selectedEpoch = useMemo(
+        () => MASTER_TIMELINE_EPOCHS.find((e) => e.id === selectedEpochId) || MASTER_TIMELINE_EPOCHS[0],
+        [selectedEpochId]
+    );
+
+    const handleSendCalendarToNote = () => {
+        const m = liveCal.monthDef;
+        const html = `<h2>Calendar Snapshot — ${escapeAtlasHtml(liveCal.gregorianFormatted)}</h2>${buildAtlasHtmlTable(
+            ['Calendar System', 'Date / Equivalent', 'Details'],
+            [
+                ['Today (Gregorian)', liveCal.gregorianFormatted, liveCal.biblicalDayName],
+                ['Hebrew / Jewish', `${liveCal.hebrewDay} ${liveCal.hebrewMonthRaw} ${liveCal.hebrewYear} (${m.hebrewScript})`, `Sacred Month ${m.sacredNumber} · Civil Month ${m.civilNumber}`],
+                ['Biblical & Israel Season', m.biblicalOldName ? `${m.hebrewName} / ${m.biblicalOldName}` : m.hebrewName, `${m.agriculturalSeason} — ${m.climateNote}`],
+                ['Ancient Greek (Attic / Koine)', `${m.atticGreekMonth} (${m.atticGreekScript}) / ${m.macedonianKoineMonth}`, liveCal.olympiadNote],
+            ]
+        )}<p><strong>Next Biblical Feast:</strong> ${escapeAtlasHtml(liveCal.nextFeast.feast.name)} (${liveCal.nextFeast.isToday ? 'TODAY!' : `in ${liveCal.nextFeast.daysUntil} days`})</p>`;
+        onSendToNote({
+            title: `Calendar Eyes — ${liveCal.hebrewDay} ${liveCal.hebrewMonthRaw} ${liveCal.hebrewYear}`,
+            reference: m.scriptureRef,
+            html,
+            summary: `${liveCal.gregorianFormatted} = ${liveCal.hebrewDay} ${liveCal.hebrewMonthRaw} ${liveCal.hebrewYear} · ${m.atticGreekMonth}`,
+            sourceWing: 'calendar',
+        });
+    };
+
+    const handleSendTimelineToNote = () => {
+        const rows = MASTER_TIMELINE_EPOCHS.map((e) => [
+            `${e.order}. ${e.title}`,
+            e.dateLabel,
+            e.summary,
+            e.worldHistorySync,
+        ]);
+        const html = `<h2>Master Biblical Timeline (BC → AD)</h2>${buildAtlasHtmlTable(
+            ['Epoch', 'Date Range', 'Biblical History', 'World History Sync'],
+            rows
+        )}`;
+        onSendToNote({
+            title: 'Master Biblical Timeline (Creation → AD 95)',
+            reference: 'Genesis 1 – Revelation 22',
+            html,
+            summary: '12 biblical epochs synchronized with ancient world history.',
+            sourceWing: 'timeline',
+        });
+    };
+
+    return (
+        <div
+            data-testid="atlas-timeline-calendar-studio"
+            className="w-full h-full flex flex-col overflow-hidden bg-light-background dark:bg-dark-background text-light-text-primary dark:text-dark-text-primary"
+        >
+            {/* Top Sub-Navigation */}
+            <div className="px-4 py-2.5 border-b border-light-border dark:border-dark-border bg-light-surface/90 dark:bg-dark-surface/90 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                        type="button"
+                        data-testid="cal-tab-calendar"
+                        onClick={() => setTab('calendar')}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all ${
+                            tab === 'calendar'
+                                ? 'bg-primary text-[#121212] shadow-sm'
+                                : 'bg-light-background dark:bg-dark-background border border-light-border dark:border-dark-border opacity-75'
+                        }`}
+                    >
+                        <Calendar size={13} /> Today: Bible · Hebrew · Greek Calendar
+                    </button>
+                    <button
+                        type="button"
+                        data-testid="cal-tab-feasts"
+                        onClick={() => setTab('feasts')}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all ${
+                            tab === 'feasts'
+                                ? 'bg-primary text-[#121212] shadow-sm'
+                                : 'bg-light-background dark:bg-dark-background border border-light-border dark:border-dark-border opacity-75'
+                        }`}
+                    >
+                        <Flame size={13} /> 7 Feasts &amp; 5 Offerings
+                    </button>
+                    <button
+                        type="button"
+                        data-testid="cal-tab-timeline"
+                        onClick={() => setTab('timeline')}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all ${
+                            tab === 'timeline'
+                                ? 'bg-primary text-[#121212] shadow-sm'
+                                : 'bg-light-background dark:bg-dark-background border border-light-border dark:border-dark-border opacity-75'
+                        }`}
+                    >
+                        <Clock size={13} /> Master BC → AD Timeline
+                    </button>
+                </div>
+
+                <button
+                    type="button"
+                    data-testid="cal-send-note-btn"
+                    onClick={() => {
+                        if (tab === 'timeline') handleSendTimelineToNote();
+                        else handleSendCalendarToNote();
+                    }}
+                    className="px-3 py-1.5 rounded-xl border border-light-border dark:border-dark-border hover:border-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                    <PenLine size={13} className="text-primary" /> Send to Note
+                </button>
+            </div>
+
+            {/* TAB 1: LIVE TODAY COMPARED ACROSS BIBLICAL, HEBREW/JEWISH & ANCIENT GREEK CALENDARS */}
+            {tab === 'calendar' && (
+                <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6">
+                    <div className="max-w-6xl mx-auto space-y-5">
+                        {/* Interactive Date Selector Bar (Defaults to TODAY!) */}
+                        <div className="rounded-2xl border border-primary/40 bg-light-surface dark:bg-dark-surface p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+                            <div className="space-y-0.5">
+                                <span className="text-[10px] font-black uppercase tracking-widest text-primary flex items-center gap-1.5">
+                                    <Sparkles size={12} /> See Any Day Through Biblical, Hebrew &amp; Ancient Greek Eyes
+                                </span>
+                                <h2 data-testid="cal-live-headline" className="text-lg sm:text-xl font-black tracking-tight">
+                                    {liveCal.hebrewDay} {liveCal.hebrewMonthRaw} {liveCal.hebrewYear}{' '}
+                                    <span className="font-serif text-primary font-normal">
+                                        ({liveCal.monthDef.hebrewScript})
+                                    </span>
+                                </h2>
+                                <p className="text-xs opacity-75">
+                                    {liveCal.gregorianFormatted} · {liveCal.biblicalDayName} ·{' '}
+                                    <strong>
+                                        {liveCal.nextFeast.isToday
+                                            ? `Today is ${liveCal.nextFeast.feast.name}!`
+                                            : `Next Biblical Feast: ${liveCal.nextFeast.feast.name} in ${liveCal.nextFeast.daysUntil} days`}
+                                    </strong>
+                                </p>
+                            </div>
+
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <input
+                                    type="date"
+                                    data-testid="cal-date-picker"
+                                    aria-label="Choose date to compare calendars"
+                                    value={selectedDateStr}
+                                    onChange={(e) => setSelectedDateStr(e.target.value)}
+                                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-light-background dark:bg-dark-background border border-light-border dark:border-dark-border focus:outline-none focus:border-primary cursor-pointer"
+                                />
+                                <button
+                                    type="button"
+                                    data-testid="cal-today-btn"
+                                    onClick={() => setSelectedDateStr(toInputDateValue(new Date()))}
+                                    className="px-3 py-1.5 rounded-xl bg-primary text-[#121212] text-xs font-black flex items-center gap-1 cursor-pointer"
+                                >
+                                    <RotateCcw size={12} /> Today
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* 4-Lens Side-by-Side Calendar Comparison Grid */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+                            {/* Lens 1: Today's Gregorian Calendar */}
+                            <div className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-4 space-y-2">
+                                <span className="text-[10px] font-black uppercase tracking-wider text-sky-500 flex items-center gap-1">
+                                    <Sun size={12} /> 1. Today’s Calendar (Gregorian)
+                                </span>
+                                <p className="text-base font-black">{liveCal.gregorianFormatted}</p>
+                                <p className="text-xs opacity-80">{liveCal.biblicalDayName}</p>
+                                <p className="text-[11px] opacity-65 pt-1 border-t border-light-border dark:border-dark-border">
+                                    Solar calendar (365.2425 days). Remember: in Scripture, each new day begins at <strong>sundown</strong> ("there was evening and there was morning" — Gen 1:5)!
+                                </p>
+                            </div>
+
+                            {/* Lens 2: Jewish / Hebrew Calendar */}
+                            <div
+                                data-testid="cal-hebrew-card"
+                                className="rounded-2xl border border-primary/40 bg-light-surface dark:bg-dark-surface p-4 space-y-2"
+                            >
+                                <span className="text-[10px] font-black uppercase tracking-wider text-primary flex items-center gap-1">
+                                    <Moon size={12} /> 2. Jewish / Hebrew Calendar
+                                </span>
+                                <p className="text-base font-black">
+                                    {liveCal.hebrewDay} {liveCal.hebrewMonthRaw} {liveCal.hebrewYear} AM
+                                </p>
+                                <p className="text-sm font-serif text-primary">
+                                    {liveCal.monthDef.hebrewScript}
+                                    {liveCal.isLeapAdarII ? ' ב׳ (Leap Month)' : ''}
+                                </p>
+                                <p className="text-[11px] opacity-80">
+                                    <strong>Sacred Month #{liveCal.monthDef.sacredNumber}</strong> (from Nisan, Exod 12:2) ·{' '}
+                                    <strong>Civil Month #{liveCal.monthDef.civilNumber}</strong> (from Tishrei)
+                                </p>
+                                <p className="text-[10.5px] opacity-65 pt-1 border-t border-light-border dark:border-dark-border">
+                                    Lunisolar calendar: lunar months (29–30 days) synced to solar seasons by adding Leap Month Adar II 7× every 19 years.
+                                </p>
+                            </div>
+
+                            {/* Lens 3: Biblical & Israel Agricultural Season */}
+                            <div className="rounded-2xl border border-emerald-500/35 bg-light-surface dark:bg-dark-surface p-4 space-y-2">
+                                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-500 flex items-center gap-1">
+                                    <BookOpen size={12} /> 3. Biblical &amp; Israel Season
+                                </span>
+                                <p className="text-base font-black">
+                                    {liveCal.monthDef.biblicalOldName || `Month ${liveCal.monthDef.sacredNumber} (${liveCal.monthDef.hebrewName})`}
+                                </p>
+                                <p className="text-xs font-bold text-emerald-500">
+                                    {liveCal.monthDef.agriculturalSeason}
+                                </p>
+                                <p className="text-[11px] opacity-80 leading-relaxed">
+                                    {liveCal.monthDef.climateNote}
+                                </p>
+                                <div className="pt-1 border-t border-light-border dark:border-dark-border space-y-1">
+                                    <span className="text-[9.5px] font-black uppercase opacity-60">Events in this Biblical Month:</span>
+                                    {liveCal.monthDef.biblicalEvents.slice(0, 2).map((ev) => (
+                                        <p key={ev} className="text-[10.5px] opacity-85">• {ev}</p>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {/* Lens 4: Ancient Greek Calendar (Attic & Macedonian/Koine) */}
+                            <div
+                                data-testid="cal-greek-card"
+                                className="rounded-2xl border border-purple-500/35 bg-light-surface dark:bg-dark-surface p-4 space-y-2"
+                            >
+                                <span className="text-[10px] font-black uppercase tracking-wider text-purple-400 flex items-center gap-1">
+                                    <Globe size={12} /> 4. Ancient Greek Calendar
+                                </span>
+                                <p className="text-base font-black">
+                                    {liveCal.monthDef.atticGreekMonth}{' '}
+                                    <span className="font-serif font-normal text-purple-400 text-sm">
+                                        ({liveCal.monthDef.atticGreekScript})
+                                    </span>
+                                </p>
+                                <p className="text-xs font-bold opacity-85">
+                                    Koine / Macedonian: {liveCal.monthDef.macedonianKoineMonth}
+                                </p>
+                                <p className="text-[11px] opacity-75">{liveCal.olympiadNote}</p>
+                                <p className="text-[10.5px] opacity-65 pt-1 border-t border-light-border dark:border-dark-border">
+                                    Classical Athens used Attic lunar months (New Year after Summer Solstice); the Septuagint, 1–2 Maccabees &amp; Josephus used Macedonian lunar months!
+                                </p>
+                            </div>
+                        </div>
+
+                        {/* Full 12-Month Comparative Reference Grid */}
+                        <div className="space-y-2.5">
+                            <h3 className="text-sm font-black uppercase tracking-wider opacity-75">
+                                All 12 Months Compared (Sacred · Hebrew · Greek · Harvest)
+                            </h3>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+                                {BIBLICAL_MONTHS.map((m) => {
+                                    const isCurrent = m.sacredNumber === liveCal.monthDef.sacredNumber;
+                                    return (
+                                        <div
+                                            key={m.hebrewName}
+                                            className={`p-3 rounded-xl border transition-all space-y-1.5 ${
+                                                isCurrent
+                                                    ? 'border-primary bg-primary/10 shadow-sm'
+                                                    : 'border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface'
+                                            }`}
+                                        >
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="font-black text-xs">
+                                                    {m.sacredNumber}. {m.hebrewName}{' '}
+                                                    <span className="font-serif font-normal opacity-80">{m.hebrewScript}</span>
+                                                </span>
+                                                <span className="text-[9.5px] font-bold opacity-65">{m.gregorianOverlap}</span>
+                                            </div>
+                                            {m.biblicalOldName && (
+                                                <p className="text-[10px] font-bold text-primary">
+                                                    Biblical Name: {m.biblicalOldName}
+                                                </p>
+                                            )}
+                                            <p className="text-[10px] opacity-75">
+                                                Greek: <strong>{m.atticGreekMonth}</strong> / {m.macedonianKoineMonth.split(' ')[0]}
+                                            </p>
+                                            <p className="text-[10px] text-emerald-500 font-semibold">
+                                                {m.agriculturalSeason}
+                                            </p>
+                                            <button
+                                                type="button"
+                                                onClick={() => onOpenPassage(m.bookIdx, m.chapter, m.verse)}
+                                                className="text-[10px] font-black text-primary hover:underline cursor-pointer"
+                                            >
+                                                {m.scriptureRef} →
+                                            </button>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* TAB 2: 7 BIBLICAL FEASTS WHEEL (LEVITICUS 23) & 5 LEVITICAL OFFERINGS */}
+            {tab === 'feasts' && (
+                <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6">
+                    <div className="max-w-5xl mx-auto space-y-6">
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-center">
+                            {/* Interactive Circular 7-Feast Wheel SVG */}
+                            <div className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-4 flex flex-col items-center">
+                                <svg viewBox="0 0 320 320" className="w-full max-w-[300px] h-auto select-none">
+                                    <circle
+                                        cx="160"
+                                        cy="160"
+                                        r="116"
+                                        fill="none"
+                                        stroke={isDark ? 'rgba(255,255,255,0.12)' : 'rgba(120,85,35,0.18)'}
+                                        strokeWidth="16"
+                                    />
+                                    {/* Spring vs Fall half-rings */}
+                                    <path d="M 160 44 A 116 116 0 0 1 276 160" fill="none" stroke="#10b98166" strokeWidth="16" />
+                                    <path d="M 160 276 A 116 116 0 0 1 44 160" fill="none" stroke="#a855f766" strokeWidth="16" />
+
+                                    <text x="160" y="148" textAnchor="middle" fontSize="11" fontWeight="900" fill={isDark ? '#fbbf24' : '#92400e'}>
+                                        LEVITICUS 23
+                                    </text>
+                                    <text x="160" y="165" textAnchor="middle" fontSize="9.5" fontWeight="700" fill={isDark ? '#cbd5e1' : '#57442d'}>
+                                        7 Appointed Times
+                                    </text>
+                                    <text x="160" y="180" textAnchor="middle" fontSize="8.5" opacity="0.7" fill={isDark ? '#cbd5e1' : '#57442d'}>
+                                        (Moedim · מוֹעֲדִים)
+                                    </text>
+
+                                    {BIBLICAL_FEASTS.map((f, idx) => {
+                                        const angle = -Math.PI / 2 + (idx / BIBLICAL_FEASTS.length) * Math.PI * 2;
+                                        const fx = 160 + Math.cos(angle) * 116;
+                                        const fy = 160 + Math.sin(angle) * 116;
+                                        const isSel = f.id === selectedFeast.id;
+                                        return (
+                                            <g
+                                                key={f.id}
+                                                onClick={() => setSelectedFeastId(f.id)}
+                                                className="cursor-pointer"
+                                            >
+                                                <circle
+                                                    cx={fx}
+                                                    cy={fy}
+                                                    r={isSel ? 18 : 13}
+                                                    fill={f.color}
+                                                    stroke="#ffffff"
+                                                    strokeWidth={isSel ? 2.5 : 1.5}
+                                                />
+                                                <text
+                                                    x={fx}
+                                                    y={fy + 3.5}
+                                                    textAnchor="middle"
+                                                    fontSize="10"
+                                                    fontWeight="900"
+                                                    fill="#ffffff"
+                                                >
+                                                    {idx + 1}
+                                                </text>
+                                            </g>
+                                        );
+                                    })}
+                                </svg>
+                                <div className="flex flex-wrap justify-center gap-1.5 mt-2">
+                                    {BIBLICAL_FEASTS.map((f, idx) => (
+                                        <button
+                                            key={f.id}
+                                            type="button"
+                                            data-testid={`feast-pill-${f.id}`}
+                                            onClick={() => setSelectedFeastId(f.id)}
+                                            className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition-all ${
+                                                f.id === selectedFeast.id
+                                                    ? 'bg-primary text-[#121212] border-primary'
+                                                    : 'bg-light-background dark:bg-dark-background border-light-border dark:border-dark-border opacity-80'
+                                            }`}
+                                        >
+                                            {idx + 1}. {f.name}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {/* Selected Feast Deep Card */}
+                            <div
+                                data-testid="feast-detail-card"
+                                className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-5 space-y-3 shadow-sm"
+                                style={{ borderTopWidth: '4px', borderTopColor: selectedFeast.color }}
+                            >
+                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                    <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-primary/15 text-primary">
+                                        {selectedFeast.season} · {selectedFeast.dateDisplay}
+                                    </span>
+                                    <span className="text-base font-serif text-primary">
+                                        {selectedFeast.hebrewScript} ({selectedFeast.hebrewName})
+                                    </span>
+                                </div>
+                                <h3 className="text-xl font-black tracking-tight">{selectedFeast.name}</h3>
+                                <div className="space-y-2 text-xs leading-relaxed">
+                                    <div className="p-3 rounded-xl bg-light-background dark:bg-dark-background">
+                                        <span className="block text-[10px] font-black uppercase opacity-60 mb-0.5">
+                                            Old Testament Foundation
+                                        </span>
+                                        {selectedFeast.historicalMeaning}
+                                    </div>
+                                    <div className="p-3 rounded-xl bg-primary/10 border border-primary/25">
+                                        <span className="block text-[10px] font-black uppercase text-primary mb-0.5">
+                                            Fulfillment in Messiah
+                                        </span>
+                                        {selectedFeast.messianicFulfillment}
+                                    </div>
+                                </div>
+                                <div className="flex items-center gap-2 pt-1">
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            onOpenPassage(
+                                                selectedFeast.bookIdx,
+                                                selectedFeast.chapter,
+                                                selectedFeast.verse
+                                            )
+                                        }
+                                        className="px-3 py-1.5 rounded-xl bg-primary text-[#121212] text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                                    >
+                                        <BookOpen size={13} /> Read {selectedFeast.scriptureRef}
+                                    </button>
+                                    {onJumpToMap && selectedFeast.mapJourneyId && (
+                                        <button
+                                            type="button"
+                                            onClick={() => onJumpToMap({ journeyId: selectedFeast.mapJourneyId })}
+                                            className="px-3 py-1.5 rounded-xl border border-light-border dark:border-dark-border hover:border-primary text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                        >
+                                            <MapPin size={12} className="text-primary" /> Trace on Map
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* 5 Levitical Offerings (Leviticus 1–7) */}
+                        <div className="space-y-3">
+                            <h3 className="text-sm font-black uppercase tracking-wider opacity-80">
+                                Five Levitical Offerings (Leviticus 1–7)
+                            </h3>
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                                {LEVITICAL_OFFERINGS.map((off) => (
+                                    <div
+                                        key={off.name}
+                                        className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-3.5 space-y-1.5"
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <h4 className="font-black text-sm">{off.name}</h4>
+                                            <span className="font-serif text-primary text-sm">{off.hebrewScript}</span>
+                                        </div>
+                                        <p className="text-[10px] font-bold text-primary">
+                                            {off.hebrewName} · {off.kind}
+                                        </p>
+                                        <p className="text-[11px] opacity-80">
+                                            <strong>Elements:</strong> {off.elements}
+                                        </p>
+                                        <p className="text-[11px] opacity-80">
+                                            <strong>Purpose:</strong> {off.purpose}
+                                        </p>
+                                        <p className="text-[11px] text-emerald-500 font-semibold pt-1 border-t border-light-border dark:border-dark-border">
+                                            Christ: {off.ntFulfillment}
+                                        </p>
+                                        <button
+                                            type="button"
+                                            onClick={() => onOpenPassage(off.bookIdx, off.chapter, off.verse)}
+                                            className="text-[10px] font-black text-primary hover:underline cursor-pointer"
+                                        >
+                                            Read {off.scriptureRef} →
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* TAB 3: MASTER BC → AD TIMELINE (12 EPOCHS + WORLD HISTORY SYNC STRIP) */}
+            {tab === 'timeline' && (
+                <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6">
+                    <div className="max-w-6xl mx-auto space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h2 className="text-lg sm:text-xl font-black tracking-tight">
+                                    Master Biblical Timeline: Creation (BC) → Patmos (AD 95)
+                                </h2>
+                                <p className="text-xs opacity-75">
+                                    12 complete biblical epochs with honest scholarly date ranges &amp; synchronized ancient world history.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                data-testid="timeline-world-sync-toggle"
+                                onClick={() => setShowWorldHistory((v) => !v)}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 cursor-pointer ${
+                                    showWorldHistory
+                                        ? 'bg-sky-500/15 text-sky-400 border-sky-500/40'
+                                        : 'bg-light-surface dark:bg-dark-surface border-light-border dark:border-dark-border opacity-70'
+                                }`}
+                            >
+                                <Globe size={13} /> World History Sync: {showWorldHistory ? 'ON' : 'OFF'}
+                            </button>
+                        </div>
+
+                        {/* Horizontal Epoch Ribbon (Desktop/Tablet) */}
+                        <div className="flex items-stretch gap-2 overflow-x-auto pb-2 custom-scrollbar">
+                            {MASTER_TIMELINE_EPOCHS.map((ep) => {
+                                const active = ep.id === selectedEpoch.id;
+                                return (
+                                    <button
+                                        key={ep.id}
+                                        type="button"
+                                        data-testid={`timeline-epoch-${ep.id}`}
+                                        onClick={() => setSelectedEpochId(ep.id)}
+                                        className={`min-w-[165px] max-w-[190px] text-left p-3 rounded-2xl border transition-all cursor-pointer shrink-0 ${
+                                            active
+                                                ? 'bg-primary/15 border-primary shadow-md scale-[1.01]'
+                                                : 'bg-light-surface dark:bg-dark-surface border-light-border dark:border-dark-border hover:border-primary/40'
+                                        }`}
+                                        style={{ borderTopWidth: '4px', borderTopColor: ep.color }}
+                                    >
+                                        <span className="text-[9.5px] font-black uppercase opacity-60 block">
+                                            Epoch {ep.order} · {ep.testament}
+                                        </span>
+                                        <span className="font-black text-xs block mt-0.5 leading-snug">
+                                            {ep.title}
+                                        </span>
+                                        <span className="text-[10px] font-bold text-primary block mt-1">
+                                            {ep.dateLabel}
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        {/* Focused Selected Epoch Dossier */}
+                        <div
+                            data-testid="timeline-epoch-detail"
+                            className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-5 space-y-4 shadow-md"
+                            style={{ borderLeftWidth: '5px', borderLeftColor: selectedEpoch.color }}
+                        >
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div className="space-y-1">
+                                    <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-primary/15 text-primary">
+                                        {selectedEpoch.dateLabel} · {selectedEpoch.testament}
+                                    </span>
+                                    <h3 className="text-xl font-black tracking-tight">{selectedEpoch.title}</h3>
+                                    <p className="text-xs opacity-85 leading-relaxed max-w-3xl">
+                                        {selectedEpoch.summary}
+                                    </p>
+                                </div>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                    {onJumpToMap && (selectedEpoch.mapJourneyId || selectedEpoch.mapBattleId) && (
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                onJumpToMap({
+                                                    journeyId: selectedEpoch.mapJourneyId,
+                                                    battleId: selectedEpoch.mapBattleId,
+                                                })
+                                            }
+                                            className="px-3 py-1.5 rounded-xl bg-primary text-[#121212] text-xs font-black flex items-center gap-1 cursor-pointer"
+                                        >
+                                            <MapPin size={12} /> Open on Bible Map
+                                        </button>
+                                    )}
+                                    {onJumpToWing && selectedEpoch.jumpWing && (
+                                        <button
+                                            type="button"
+                                            onClick={() => onJumpToWing(selectedEpoch.jumpWing!)}
+                                            className="px-3 py-1.5 rounded-xl border border-light-border dark:border-dark-border hover:border-primary text-xs font-bold cursor-pointer"
+                                        >
+                                            Open {selectedEpoch.jumpWing === 'lineage' ? 'Genealogies' : 'Dimensions'} →
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+
+                            {showWorldHistory && (
+                                <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-500/25 text-xs">
+                                    <span className="font-black text-[10px] uppercase tracking-wider text-sky-400 block mb-0.5">
+                                        Meanwhile in World History
+                                    </span>
+                                    <span className="opacity-90">{selectedEpoch.worldHistorySync}</span>
+                                </div>
+                            )}
+
+                            {selectedEpoch.scholarlyRangeNote && (
+                                <p className="text-[11px] italic opacity-75 bg-light-background dark:bg-dark-background p-2.5 rounded-xl">
+                                    Chronology note: {selectedEpoch.scholarlyRangeNote}
+                                </p>
+                            )}
+
+                            {/* Key Milestones inside this Epoch */}
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                {selectedEpoch.keyEvents.map((ev) => (
+                                    <button
+                                        key={`${ev.year}-${ev.event}`}
+                                        type="button"
+                                        onClick={() => onOpenPassage(ev.bookIdx, ev.chapter, ev.verse)}
+                                        className="text-left p-3 rounded-xl border border-light-border dark:border-dark-border bg-light-background/70 dark:bg-dark-background/70 hover:border-primary/45 transition-all cursor-pointer flex items-start justify-between gap-2"
+                                    >
+                                        <div>
+                                            <span className="text-[10px] font-black text-primary block">
+                                                {ev.year}
+                                            </span>
+                                            <span className="text-xs font-bold leading-snug block mt-0.5">
+                                                {ev.event}
+                                            </span>
+                                        </div>
+                                        <span className="text-[10px] font-bold opacity-70 shrink-0">
+                                            {ev.scriptureRef} →
+                                        </span>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+};
+export default BiblicalTimelineCalendarStudio;

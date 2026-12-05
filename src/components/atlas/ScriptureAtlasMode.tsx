@@ -23,6 +23,9 @@ import {
     Map as MapIcon,
     Ruler,
     GitBranch,
+    Calendar,
+    Sparkles,
+    Search,
     BookOpen,
     Sun,
     Moon,
@@ -49,12 +52,16 @@ import { CanonicalWallView } from './CanonicalWallView';
 import { ThreadsReaderView } from './ThreadsReaderView';
 import { MiniNoteModal, type MiniNoteVerseContext } from './MiniNoteModal';
 import { AtlasContextDrawer } from './AtlasContextDrawer';
+import { AtlasQuickSearch, type AtlasQuickSearchAction } from './AtlasQuickSearch';
+import type { StudyVaultSubTab } from './BiblicalStudyVaultStudio';
 
 const BibleMapStudio = lazy(() => import('./BibleMapStudio'));
 const BiblicalScaleStudio = lazy(() => import('./BiblicalScaleStudio'));
 const BiblicalLineageStudio = lazy(() => import('./BiblicalLineageStudio'));
+const BiblicalTimelineCalendarStudio = lazy(() => import('./BiblicalTimelineCalendarStudio'));
+const BiblicalStudyVaultStudio = lazy(() => import('./BiblicalStudyVaultStudio'));
 
-type MacroView = 'halo' | 'arc' | 'wall' | 'map' | 'scale' | 'lineage';
+type MacroView = 'halo' | 'arc' | 'wall' | 'map' | 'scale' | 'lineage' | 'calendar' | 'vault';
 
 interface ReadingTrailItem {
     bookIdx: number;
@@ -87,6 +94,8 @@ export const ScriptureAtlasMode: React.FC = () => {
     // Deep-link states for specialized wings
     const [mapInitialJourneyId, setMapInitialJourneyId] = useState<string | null>(null);
     const [mapInitialBattleId, setMapInitialBattleId] = useState<string | null>(null);
+    const [vaultInitialSubTab, setVaultInitialSubTab] = useState<StudyVaultSubTab>('names');
+    const [isQuickSearchOpen, setIsQuickSearchOpen] = useState(false);
 
     const handleSendSnippetToNote = (snippet: AtlasNoteSnippet) => {
         setIncomingNoteSnippet(snippet);
@@ -98,6 +107,27 @@ export const ScriptureAtlasMode: React.FC = () => {
         setMapInitialBattleId(opts.battleId || null);
         setIsReadingMode(false);
         setMacroView('map');
+    };
+
+    const handleQuickSearchAction = (action: AtlasQuickSearchAction) => {
+        if (action.kind === 'passage') {
+            handleOpenPassage(action.bookIdx, action.chapter, action.verse ?? 1);
+        } else if (action.kind === 'map') {
+            handleJumpToMap({ journeyId: action.journeyId, battleId: action.battleId });
+        } else if (action.kind === 'scale') {
+            setIsReadingMode(false);
+            setMacroView('scale');
+        } else if (action.kind === 'lineage') {
+            setIsReadingMode(false);
+            setMacroView('lineage');
+        } else if (action.kind === 'calendar') {
+            setIsReadingMode(false);
+            setMacroView('calendar');
+        } else if (action.kind === 'vault') {
+            setVaultInitialSubTab(action.subTab);
+            setIsReadingMode(false);
+            setMacroView('vault');
+        }
     };
 
     // Active reading view + Browser-style Back/Forward Trail
@@ -140,18 +170,22 @@ export const ScriptureAtlasMode: React.FC = () => {
         };
     }, [isScriptureAtlasOpen, graph]);
 
-    // Escape key closes credits popover or context drawer cleanly
+    // Escape & Ctrl+K inside Atlas
     useEffect(() => {
         if (!isScriptureAtlasOpen) return;
         const onKey = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') {
-                if (showCreditsModal) setShowCreditsModal(false);
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+                e.preventDefault();
+                setIsQuickSearchOpen((v) => !v);
+            } else if (e.key === 'Escape') {
+                if (isQuickSearchOpen) setIsQuickSearchOpen(false);
+                else if (showCreditsModal) setShowCreditsModal(false);
                 else if (isContextOpen) setIsContextOpen(false);
             }
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [isScriptureAtlasOpen, showCreditsModal, isContextOpen]);
+    }, [isScriptureAtlasOpen, isQuickSearchOpen, showCreditsModal, isContextOpen]);
 
     const layout = useMemo(
         () => buildOrderedCanonLayout(canonOrder, includeNtInTanakh),
@@ -218,19 +252,19 @@ export const ScriptureAtlasMode: React.FC = () => {
                         </div>
                     </div>
 
-                    {/* Macro View Tabs */}
+                    {/* Macro View Tabs (Horizontally scrollable on narrow screens so header never overflows!) */}
                     <div
-                        className={`flex items-center gap-0.5 p-1 rounded-xl border ${
-                            isDark ? 'bg-white/[0.04] border-white/10' : 'bg-amber-900/[0.05] border-amber-900/12'
-                        }`}
+                        className="flex items-center gap-0.5 p-1 rounded-xl border border-light-border dark:border-dark-border bg-light-background/80 dark:bg-dark-background/80 max-w-full overflow-x-auto no-scrollbar"
                     >
                         {([
-                            { id: 'halo', label: 'Halo Ring', icon: CircleDot },
-                            { id: 'arc', label: 'Arc View', icon: Activity },
-                            { id: 'wall', label: 'Canon Wall', icon: LayoutGrid },
-                            { id: 'map', label: 'Bible Map', icon: MapIcon },
-                            { id: 'scale', label: 'Dimensions', icon: Ruler },
+                            { id: 'halo', label: 'Halo', icon: CircleDot },
+                            { id: 'arc', label: 'Arc', icon: Activity },
+                            { id: 'wall', label: 'Canon', icon: LayoutGrid },
+                            { id: 'map', label: 'Map', icon: MapIcon },
+                            { id: 'scale', label: 'Scale', icon: Ruler },
                             { id: 'lineage', label: 'Lineages', icon: GitBranch },
+                            { id: 'calendar', label: 'Calendar', icon: Calendar },
+                            { id: 'vault', label: 'Vault', icon: Sparkles },
                         ] as const).map((tab) => {
                             const Icon = tab.icon;
                             const active = !isReadingMode && macroView === tab.id;
@@ -332,8 +366,18 @@ export const ScriptureAtlasMode: React.FC = () => {
                 </div>
                 )}
 
-                {/* Right: Theme, Credits Info & Exit */}
+                {/* Right: Unified Search, Credits Info, 6-Theme Picker & Exit */}
                 <div className="flex items-center gap-1.5">
+                    <button
+                        type="button"
+                        data-testid="atlas-quick-search-btn"
+                        onClick={() => setIsQuickSearchOpen(true)}
+                        className="px-2.5 py-1.5 rounded-xl border border-light-border dark:border-dark-border bg-light-background dark:bg-dark-background hover:border-primary/50 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                        title="Unified Atlas Quick-Jump Search (Ctrl+K)"
+                    >
+                        <Search size={14} className="text-primary" />
+                        <span className="hidden md:inline">Search Atlas</span>
+                    </button>
                     <button
                         type="button"
                         data-testid="atlas-credits-btn"
@@ -618,6 +662,43 @@ export const ScriptureAtlasMode: React.FC = () => {
                             onJumpToMap={handleJumpToMap}
                         />
                     </Suspense>
+                ) : macroView === 'calendar' ? (
+                    <Suspense
+                        fallback={
+                            <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-xs opacity-70">
+                                <Loader2 size={24} className="animate-spin text-primary" />
+                                <span>Loading Live Biblical, Hebrew &amp; Greek Calendar + BC→AD Timeline...</span>
+                            </div>
+                        }
+                    >
+                        <BiblicalTimelineCalendarStudio
+                            isDark={isDark}
+                            onOpenPassage={handleOpenPassage}
+                            onSendToNote={handleSendSnippetToNote}
+                            onJumpToMap={handleJumpToMap}
+                            onJumpToWing={(w) => {
+                                setIsReadingMode(false);
+                                setMacroView(w);
+                            }}
+                        />
+                    </Suspense>
+                ) : macroView === 'vault' ? (
+                    <Suspense
+                        fallback={
+                            <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-xs opacity-70">
+                                <Loader2 size={24} className="animate-spin text-primary" />
+                                <span>Loading Biblical Study Vault...</span>
+                            </div>
+                        }
+                    >
+                        <BiblicalStudyVaultStudio
+                            isDark={isDark}
+                            versionId={atlasVersion}
+                            initialSubTab={vaultInitialSubTab}
+                            onOpenPassage={handleOpenPassage}
+                            onSendToNote={handleSendSnippetToNote}
+                        />
+                    </Suspense>
                 ) : (
                     <CanonicalWallView
                         graph={graph}
@@ -720,11 +801,18 @@ export const ScriptureAtlasMode: React.FC = () => {
                             </p>
                         </div>
                         <p className="text-[11px] opacity-65 leading-relaxed">
-                            Built 100% inside Parchments using your offline encrypted Bible library, STEPBible Strong&apos;s Lexicon (CC BY 4.0), and optional Wikimedia Commons historical context.
+                            Built 100% inside Parchments using your offline encrypted Bible library, OpenBible.info Cross-References &amp; Geocoding (CC BY 4.0), Natural Earth coastlines (CC0), Theographic Bible Metadata (CC BY-SA 4.0), STEPBible Strong&apos;s Lexicon (CC BY 4.0), and opt-in Wikimedia Commons public-domain &amp; CC historical visuals.
                         </p>
                     </div>
                 </div>
             )}
+
+            {/* Unified Cross-Wing Atlas Quick-Jump Search Modal (z-[185]) */}
+            <AtlasQuickSearch
+                isOpen={isQuickSearchOpen}
+                onClose={() => setIsQuickSearchOpen(false)}
+                onSelect={handleQuickSearchAction}
+            />
 
             {/* Floating Draggable & Resizable Mini Note Modal (z-[175]) */}
             <MiniNoteModal

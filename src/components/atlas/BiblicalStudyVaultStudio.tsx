@@ -1,0 +1,730 @@
+/**
+ * BiblicalStudyVaultStudio — Unified Scripture Study Vault inside Scripture Atlas:
+ *  1) Names & Titles of God & Jesus (1-click Spoken Pronunciation via strongsAudioService + Strong's Modal!)
+ *  2) Messianic Prophecies & NT Fulfillments (LIVE AES-GCM decrypted OT & NT verses side-by-side!)
+ *  3) Gospel Harmony (4-column Matthew/Mark/Luke/John on Desktop/Tablet, Gospel pills on Mobile — LIVE decrypted!)
+ *  4) Biblical Covenants Spine (Eden → New Covenant)
+ *  5) Parables & Miracles Explorer
+ *  6) Archaeology & Manuscript Witnesses (opt-in Wikimedia museum photos with explicit attribution)
+ */
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+    Volume2,
+    Sparkles,
+    BookOpen,
+    PenLine,
+    Hash,
+    Columns,
+    ScrollText,
+    Lightbulb,
+    Landmark,
+    ShieldCheck,
+    ExternalLink,
+    Loader2,
+} from 'lucide-react';
+import {
+    DIVINE_NAMES,
+    MESSIANIC_PROPHECIES,
+    GOSPEL_HARMONY_EVENTS,
+    BIBLICAL_COVENANTS,
+    PARABLES_AND_MIRACLES,
+    ARCHAEOLOGY_WITNESSES,
+    type MessianicProphecyEntry,
+} from '@/lib/atlas/atlasStudyVaultData';
+import { getDecryptedVersePreview, fetchCuratedWikimediaContext, type WikiContextCard } from '@/lib/atlas/atlasDataService';
+import { strongsAudioService } from '@/lib/bible/strongsAudioService';
+import { useUIStore } from '@/stores/uiStore';
+import {
+    type AtlasNoteSnippet,
+    buildAtlasHtmlTable,
+    escapeAtlasHtml,
+} from '@/lib/atlas/atlasNoteBridge';
+
+export type StudyVaultSubTab = 'names' | 'prophecies' | 'harmony' | 'covenants' | 'parables' | 'archaeology';
+
+interface BiblicalStudyVaultStudioProps {
+    isDark: boolean;
+    versionId: string;
+    initialSubTab?: StudyVaultSubTab;
+    onOpenPassage: (bookIdx: number, chapter: number, verse?: number | null) => void;
+    onSendToNote: (snippet: AtlasNoteSnippet) => void;
+}
+
+export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> = ({
+    versionId,
+    initialSubTab = 'names',
+    onOpenPassage,
+    onSendToNote,
+}) => {
+    const { toggleStrongsModal } = useUIStore();
+    const [subTab, setSubTab] = useState<StudyVaultSubTab>(initialSubTab);
+    const [speakingId, setSpeakingId] = useState<string | null>(null);
+
+    // Messianic Prophecies live decrypted text cache
+    const [prophecyCat, setProphecyCat] = useState<'All' | MessianicProphecyEntry['category']>('All');
+    const [verseCache, setVerseCache] = useState<Record<string, string>>({});
+
+    // Gospel Harmony state
+    const [selectedHarmonyId, setSelectedHarmonyId] = useState<string>(GOSPEL_HARMONY_EVENTS[0].id);
+    const [mobileGospelFilter, setMobileGospelFilter] = useState<'Matthew' | 'Mark' | 'Luke' | 'John'>('Matthew');
+
+    // Parables/Miracles filter
+    const [pmFilter, setPmFilter] = useState<'All' | 'Parable' | 'Miracle'>('All');
+
+    // Archaeology opt-in Wikimedia photos
+    const [archMediaOptIn, setArchMediaOptIn] = useState(false);
+    const [archCards, setArchCards] = useState<Record<string, WikiContextCard>>({});
+    const [archLoading, setArchLoading] = useState(false);
+
+    useEffect(() => {
+        setSubTab(initialSubTab);
+    }, [initialSubTab]);
+
+    // Subscribe to audio playback state
+    useEffect(() => {
+        const unsub = strongsAudioService.subscribe((st) => setSpeakingId(st.speakingId));
+        return () => unsub();
+    }, []);
+
+    // Live decrypt OT & NT verses when Prophecies tab is open (ALWAYS uses bibleCryptoService via getDecryptedVersePreview!)
+    useEffect(() => {
+        if (subTab !== 'prophecies') return;
+        let cancelled = false;
+        (async () => {
+            const next: Record<string, string> = {};
+            for (const p of MESSIANIC_PROPHECIES) {
+                const otKey = `${versionId}:${p.otBook}:${p.otChapter}:${p.otVerse}`;
+                const ntKey = `${versionId}:${p.ntBook}:${p.ntChapter}:${p.ntVerse}`;
+                if (!verseCache[otKey]) {
+                    const t = await getDecryptedVersePreview(versionId, p.otBook, p.otChapter, p.otVerse);
+                    if (t) next[otKey] = t;
+                }
+                if (!verseCache[ntKey]) {
+                    const t = await getDecryptedVersePreview(versionId, p.ntBook, p.ntChapter, p.ntVerse);
+                    if (t) next[ntKey] = t;
+                }
+            }
+            if (!cancelled && Object.keys(next).length > 0) {
+                setVerseCache((prev) => ({ ...prev, ...next }));
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [subTab, versionId]);
+
+    // Live decrypt 4 parallel Gospel verses when Gospel Harmony event changes
+    const selectedHarmony = useMemo(
+        () => GOSPEL_HARMONY_EVENTS.find((e) => e.id === selectedHarmonyId) || GOSPEL_HARMONY_EVENTS[0],
+        [selectedHarmonyId]
+    );
+
+    useEffect(() => {
+        if (subTab !== 'harmony') return;
+        let cancelled = false;
+        (async () => {
+            const next: Record<string, string> = {};
+            for (const slot of selectedHarmony.parallels) {
+                const key = `${versionId}:${slot.gospel}:${slot.chapter}:${slot.verse}`;
+                if (!verseCache[key]) {
+                    const txt = await getDecryptedVersePreview(versionId, slot.gospel, slot.chapter, slot.verse);
+                    if (txt) next[key] = txt;
+                }
+            }
+            if (!cancelled && Object.keys(next).length > 0) {
+                setVerseCache((prev) => ({ ...prev, ...next }));
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [subTab, selectedHarmony, versionId]);
+
+    // Opt-in Wikimedia museum photos for Archaeology Witnesses
+    useEffect(() => {
+        if (!archMediaOptIn || subTab !== 'archaeology') return;
+        let cancelled = false;
+        setArchLoading(true);
+        fetchCuratedWikimediaContext(ARCHAEOLOGY_WITNESSES.map((a) => a.wikiTopic))
+            .then((cards) => {
+                if (cancelled) return;
+                const map: Record<string, WikiContextCard> = {};
+                cards.forEach((c) => {
+                    const match = ARCHAEOLOGY_WITNESSES.find(
+                        (w) => w.wikiTopic.toLowerCase() === c.title.toLowerCase() || c.title.toLowerCase().includes(w.wikiTopic.toLowerCase().split(' ')[0])
+                    );
+                    if (match) map[match.id] = c;
+                });
+                setArchCards(map);
+                setArchLoading(false);
+            })
+            .catch(() => {
+                if (!cancelled) setArchLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [archMediaOptIn, subTab]);
+
+    const filteredProphecies = useMemo(
+        () =>
+            prophecyCat === 'All'
+                ? MESSIANIC_PROPHECIES
+                : MESSIANIC_PROPHECIES.filter((p) => p.category === prophecyCat),
+        [prophecyCat]
+    );
+
+    const filteredPM = useMemo(
+        () =>
+            pmFilter === 'All'
+                ? PARABLES_AND_MIRACLES
+                : PARABLES_AND_MIRACLES.filter((x) => x.kind === pmFilter),
+        [pmFilter]
+    );
+
+    return (
+        <div
+            data-testid="atlas-study-vault-studio"
+            className="w-full h-full flex flex-col overflow-hidden bg-light-background dark:bg-dark-background text-light-text-primary dark:text-dark-text-primary"
+        >
+            {/* Sub-Navigation Pills */}
+            <div className="px-4 py-2.5 border-b border-light-border dark:border-dark-border bg-light-surface/90 dark:bg-dark-surface/90 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                {([
+                    { id: 'names', label: 'Names of God', icon: Sparkles },
+                    { id: 'prophecies', label: 'Messianic Prophecies', icon: ScrollText },
+                    { id: 'harmony', label: 'Gospel Harmony', icon: Columns },
+                    { id: 'covenants', label: 'Covenants', icon: BookOpen },
+                    { id: 'parables', label: 'Parables & Miracles', icon: Lightbulb },
+                    { id: 'archaeology', label: 'Archaeology & MSS', icon: Landmark },
+                ] as const).map((t) => {
+                    const Icon = t.icon;
+                    const active = subTab === t.id;
+                    return (
+                        <button
+                            key={t.id}
+                            type="button"
+                            data-testid={`vault-tab-${t.id}`}
+                            onClick={() => setSubTab(t.id)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer transition-all ${
+                                active
+                                    ? 'bg-primary text-[#121212] shadow-sm'
+                                    : 'bg-light-background dark:bg-dark-background border border-light-border dark:border-dark-border opacity-75 hover:opacity-100'
+                            }`}
+                        >
+                            <Icon size={13} />
+                            <span>{t.label}</span>
+                        </button>
+                    );
+                })}
+            </div>
+
+            <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6">
+                <div className="max-w-6xl mx-auto space-y-5">
+                    {/* 1. NAMES & TITLES OF GOD & JESUS (WITH SPOKEN PRONUNCIATION!) */}
+                    {subTab === 'names' && (
+                        <>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h2 className="text-lg sm:text-xl font-black tracking-tight">
+                                        Names &amp; Titles of God &amp; Jesus
+                                    </h2>
+                                    <p className="text-xs opacity-75">
+                                        Tap the speaker icon to hear offline Hebrew/Greek pronunciation via Parchments’ phonetic engine, or tap Strong’s for full lexicon roots.
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        onSendToNote({
+                                            title: 'Names & Titles of God in Scripture',
+                                            reference: 'Genesis 1 – Revelation 22',
+                                            html: `<h2>Names &amp; Titles of God &amp; Jesus</h2>${buildAtlasHtmlTable(
+                                                ['Name', 'Original', 'Strong’s', 'Meaning', 'Key Reference'],
+                                                DIVINE_NAMES.map((n) => [n.name, n.originalScript, n.strongsId, n.meaning, n.firstOrKeyRef])
+                                            )}`,
+                                            summary: '16 foundational Hebrew & Greek names of God and Jesus.',
+                                            sourceWing: 'study-vault',
+                                        })
+                                    }
+                                    className="px-3 py-1.5 rounded-xl border border-light-border dark:border-dark-border hover:border-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                >
+                                    <PenLine size={12} className="text-primary" /> Insert Table to Note
+                                </button>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                                {DIVINE_NAMES.map((n) => {
+                                    const isSpeaking = speakingId === n.strongsId.toUpperCase();
+                                    return (
+                                        <div
+                                            key={n.id}
+                                            data-testid={`vault-name-card-${n.id}`}
+                                            className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-4 space-y-2 shadow-xs"
+                                        >
+                                            <div className="flex items-start justify-between gap-2">
+                                                <div>
+                                                    <h3 className="font-black text-sm">{n.name}</h3>
+                                                    <p className="text-[11px] opacity-65">
+                                                        {n.transliteration} · <em>/{n.pronunciation}/</em>
+                                                    </p>
+                                                </div>
+                                                <span className="text-lg font-serif text-primary shrink-0">
+                                                    {n.originalScript}
+                                                </span>
+                                            </div>
+                                            <p className="text-xs font-bold text-primary">{n.meaning}</p>
+                                            <p className="text-[11px] opacity-80 leading-relaxed">{n.devotionalNote}</p>
+                                            <div className="flex items-center gap-1.5 pt-1 flex-wrap">
+                                                <button
+                                                    type="button"
+                                                    data-testid={`vault-speak-${n.id}`}
+                                                    onClick={() =>
+                                                        strongsAudioService.speak({
+                                                            id: n.strongsId,
+                                                            lemma: n.originalScript,
+                                                            xlit: n.transliteration,
+                                                            pron: n.pronunciation,
+                                                        })
+                                                    }
+                                                    className={`px-2.5 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 cursor-pointer transition-all ${
+                                                        isSpeaking
+                                                            ? 'bg-emerald-500 text-white'
+                                                            : 'bg-primary text-[#121212] hover:bg-primary-hover'
+                                                    }`}
+                                                >
+                                                    <Volume2 size={11} /> {isSpeaking ? 'Speaking...' : 'Hear'}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => toggleStrongsModal(n.strongsId)}
+                                                    className="px-2 py-1 rounded-lg border border-light-border dark:border-dark-border hover:border-primary text-[10px] font-bold flex items-center gap-0.5 cursor-pointer"
+                                                >
+                                                    <Hash size={10} /> {n.strongsId}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => onOpenPassage(n.bookIdx, n.chapter, n.verse)}
+                                                    className="ml-auto text-[10px] font-black text-primary hover:underline cursor-pointer"
+                                                >
+                                                    {n.firstOrKeyRef} →
+                                                </button>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </>
+                    )}
+
+                    {/* 2. MESSIANIC PROPHECIES & NT FULFILLMENTS (LIVE DECRYPTED SIDE-BY-SIDE!) */}
+                    {subTab === 'prophecies' && (
+                        <>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h2 className="text-lg sm:text-xl font-black tracking-tight">
+                                        Messianic Prophecies &amp; New Testament Fulfillments
+                                    </h2>
+                                    <p className="text-xs opacity-75">
+                                        Live decrypted Old &amp; New Testament scripture displayed side-by-side from your active translation ({versionId.toUpperCase()}).
+                                    </p>
+                                </div>
+                                <div className="flex flex-wrap gap-1">
+                                    {(['All', 'Birth & Lineage', 'Ministry', 'Passion & Cross', 'Resurrection & Reign'] as const).map((cat) => (
+                                        <button
+                                            key={cat}
+                                            type="button"
+                                            onClick={() => setProphecyCat(cat)}
+                                            className={`px-2.5 py-1 rounded-lg text-[10px] font-black border cursor-pointer ${
+                                                prophecyCat === cat
+                                                    ? 'bg-primary/15 text-primary border-primary/40'
+                                                    : 'bg-light-surface dark:bg-dark-surface border-light-border dark:border-dark-border opacity-70'
+                                            }`}
+                                        >
+                                            {cat}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="space-y-3">
+                                {filteredProphecies.map((p) => {
+                                    const otTxt = verseCache[`${versionId}:${p.otBook}:${p.otChapter}:${p.otVerse}`];
+                                    const ntTxt = verseCache[`${versionId}:${p.ntBook}:${p.ntChapter}:${p.ntVerse}`];
+                                    return (
+                                        <div
+                                            key={p.id}
+                                            data-testid={`vault-prophecy-${p.id}`}
+                                            className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-4 space-y-2.5"
+                                        >
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <div>
+                                                    <span className="text-[9.5px] font-black uppercase tracking-wider text-primary">
+                                                        {p.category}
+                                                    </span>
+                                                    <h3 className="font-black text-sm">{p.theme}</h3>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        onSendToNote({
+                                                            title: `Prophecy — ${p.theme}`,
+                                                            reference: `${p.otRef} → ${p.ntRef}`,
+                                                            html: `<h3>${escapeAtlasHtml(p.theme)}</h3><blockquote><p><strong>${escapeAtlasHtml(p.otRef)}:</strong> ${escapeAtlasHtml(otTxt || p.summary)}</p></blockquote><blockquote><p><strong>${escapeAtlasHtml(p.ntRef)}:</strong> ${escapeAtlasHtml(ntTxt || '')}</p></blockquote>`,
+                                                            summary: `${p.otRef} → ${p.ntRef}`,
+                                                            sourceWing: 'study-vault',
+                                                        })
+                                                    }
+                                                    className="px-2.5 py-1 rounded-lg border border-light-border dark:border-dark-border hover:border-primary text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                                                >
+                                                    <PenLine size={10} /> Note
+                                                </button>
+                                            </div>
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                                <div className="p-3 rounded-xl bg-amber-500/8 border border-amber-500/25 space-y-1">
+                                                    <div className="flex items-center justify-between">
+                                                        <span className="text-[10px] font-black uppercase text-amber-500">
+                                                            OT Promise · {p.otRef}
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => onOpenPassage(p.otBookIdx, p.otChapter, p.otVerse)}
+                                                            className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
+                                                        >
+                                                            Read →
+                                                        </button>
+                                                    </div>
+                                                    <p className="font-serif text-xs leading-relaxed opacity-90">
+                                                        {otTxt || 'Loading encrypted scripture...'}
+                                                    </p>
+                                                </div>
+                                                <div className="p-3 rounded-xl bg-emerald-500/8 border border-emerald-500/25 space-y-1">
+                                                    <div className="flex items-center justify-between">
+                                                        <span className="text-[10px] font-black uppercase text-emerald-500">
+                                                            NT Fulfillment · {p.ntRef}
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => onOpenPassage(p.ntBookIdx, p.ntChapter, p.ntVerse)}
+                                                            className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
+                                                        >
+                                                            Read →
+                                                        </button>
+                                                    </div>
+                                                    <p className="font-serif text-xs leading-relaxed opacity-90">
+                                                        {ntTxt || 'Loading encrypted scripture...'}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <p className="text-[11px] opacity-75">{p.summary}</p>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </>
+                    )}
+
+                    {/* 3. GOSPEL HARMONY (4 COLUMNS DESKTOP/TABLET · GOSPEL PILLS MOBILE) */}
+                    {subTab === 'harmony' && (
+                        <>
+                            <div>
+                                <h2 className="text-lg sm:text-xl font-black tracking-tight">
+                                    Four-Gospel Harmony (Matthew · Mark · Luke · John)
+                                </h2>
+                                <p className="text-xs opacity-75">
+                                    Compare parallel Gospel accounts side-by-side in your live decrypted Bible library.
+                                </p>
+                            </div>
+
+                            <div className="flex gap-1.5 overflow-x-auto pb-1 custom-scrollbar">
+                                {GOSPEL_HARMONY_EVENTS.map((ev) => (
+                                    <button
+                                        key={ev.id}
+                                        type="button"
+                                        data-testid={`harmony-event-${ev.id}`}
+                                        onClick={() => setSelectedHarmonyId(ev.id)}
+                                        className={`px-3 py-2 rounded-xl border text-left shrink-0 cursor-pointer transition-all ${
+                                            ev.id === selectedHarmony.id
+                                                ? 'bg-primary/15 border-primary text-primary'
+                                                : 'bg-light-surface dark:bg-dark-surface border-light-border dark:border-dark-border opacity-80'
+                                        }`}
+                                    >
+                                        <span className="block text-[9px] font-black uppercase opacity-65">
+                                            {ev.phase}
+                                        </span>
+                                        <span className="block text-xs font-black">{ev.title}</span>
+                                    </button>
+                                ))}
+                            </div>
+
+                            <div className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-4 space-y-3">
+                                <div>
+                                    <h3 className="font-black text-base">{selectedHarmony.title}</h3>
+                                    <p className="text-xs opacity-75">
+                                        {selectedHarmony.location} · {selectedHarmony.summary}
+                                    </p>
+                                </div>
+
+                                {/* Mobile Gospel Pill Selector (<768px) */}
+                                <div className="flex md:hidden gap-1">
+                                    {(['Matthew', 'Mark', 'Luke', 'John'] as const).map((g) => (
+                                        <button
+                                            key={g}
+                                            type="button"
+                                            onClick={() => setMobileGospelFilter(g)}
+                                            className={`flex-1 py-1.5 rounded-lg text-xs font-black border cursor-pointer ${
+                                                mobileGospelFilter === g
+                                                    ? 'bg-primary text-[#121212] border-primary'
+                                                    : 'bg-light-background dark:bg-dark-background border-light-border dark:border-dark-border opacity-75'
+                                            }`}
+                                        >
+                                            {g}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                {/* 4-Column Desktop/Tablet Grid (single selected pill on mobile!) */}
+                                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+                                    {selectedHarmony.parallels.map((slot) => {
+                                        const txt = verseCache[`${versionId}:${slot.gospel}:${slot.chapter}:${slot.verse}`];
+                                        const hiddenOnMobile = slot.gospel !== mobileGospelFilter;
+                                        return (
+                                            <div
+                                                key={slot.gospel}
+                                                className={`${hiddenOnMobile ? 'hidden md:flex' : 'flex'} flex-col justify-between p-3.5 rounded-xl border border-light-border dark:border-dark-border bg-light-background/75 dark:bg-dark-background/75 space-y-2`}
+                                            >
+                                                <div className="space-y-1.5">
+                                                    <div className="flex items-center justify-between">
+                                                        <span className="font-black text-xs text-primary">
+                                                            {slot.gospel}
+                                                        </span>
+                                                        <span className="text-[10px] font-bold opacity-65">
+                                                            {slot.refLabel}
+                                                        </span>
+                                                    </div>
+                                                    <p className="font-serif text-xs leading-relaxed opacity-90">
+                                                        {txt || 'Decrypting parallel verse...'}
+                                                    </p>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => onOpenPassage(slot.bookIdx, slot.chapter, slot.verse)}
+                                                    className="text-[10px] font-black text-primary hover:underline text-left cursor-pointer pt-1"
+                                                >
+                                                    Open {slot.refLabel} in Threads →
+                                                </button>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        </>
+                    )}
+
+                    {/* 4. BIBLICAL COVENANTS SPINE */}
+                    {subTab === 'covenants' && (
+                        <>
+                            <div>
+                                <h2 className="text-lg sm:text-xl font-black tracking-tight">
+                                    The Seven Biblical Covenants Spine (Eden → New Covenant)
+                                </h2>
+                                <p className="text-xs opacity-75">
+                                    The redemptive backbone uniting all 66 books of Scripture into one cohesive promise.
+                                </p>
+                            </div>
+                            <div className="space-y-3">
+                                {BIBLICAL_COVENANTS.map((c, idx) => (
+                                    <div
+                                        key={c.id}
+                                        className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-4 space-y-2"
+                                        style={{ borderLeftWidth: '4px', borderLeftColor: c.color }}
+                                    >
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2">
+                                                <span className="w-6 h-6 rounded-full text-xs font-black text-[#121212] flex items-center justify-center" style={{ backgroundColor: c.color }}>
+                                                    {idx + 1}
+                                                </span>
+                                                <h3 className="font-black text-sm">{c.name}</h3>
+                                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-light-background dark:bg-dark-background opacity-80">
+                                                    {c.nature}
+                                                </span>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => onOpenPassage(c.bookIdx, c.chapter, c.verse)}
+                                                className="text-xs font-black text-primary hover:underline cursor-pointer"
+                                            >
+                                                {c.scriptureRef} →
+                                            </button>
+                                        </div>
+                                        <p className="text-[11px] opacity-75">
+                                            <strong>Mediator:</strong> {c.mediator} · <strong>Covenant Sign:</strong> {c.sign}
+                                        </p>
+                                        <p className="text-xs opacity-90"><strong>Promise:</strong> {c.corePromise}</p>
+                                        <p className="text-xs text-emerald-500 font-semibold">
+                                            <strong>Fulfillment in Christ:</strong> {c.christFulfillment}
+                                        </p>
+                                    </div>
+                                ))}
+                            </div>
+                        </>
+                    )}
+
+                    {/* 5. PARABLES & MIRACLES EXPLORER */}
+                    {subTab === 'parables' && (
+                        <>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h2 className="text-lg sm:text-xl font-black tracking-tight">
+                                        Parables &amp; Miracles Explorer
+                                    </h2>
+                                    <p className="text-xs opacity-75">
+                                        Filter iconic teachings and signs of Jesus with locations, Gospels, and instant Threads Reader access.
+                                    </p>
+                                </div>
+                                <div className="flex items-center gap-1">
+                                    {(['All', 'Parable', 'Miracle'] as const).map((f) => (
+                                        <button
+                                            key={f}
+                                            type="button"
+                                            onClick={() => setPmFilter(f)}
+                                            className={`px-3 py-1 rounded-xl text-xs font-black border cursor-pointer ${
+                                                pmFilter === f
+                                                    ? 'bg-primary text-[#121212] border-primary'
+                                                    : 'bg-light-surface dark:bg-dark-surface border-light-border dark:border-dark-border opacity-75'
+                                            }`}
+                                        >
+                                            {f === 'All' ? `All (${PARABLES_AND_MIRACLES.length})` : `${f}s`}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                                {filteredPM.map((item) => (
+                                    <div
+                                        key={item.id}
+                                        className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-3.5 space-y-1.5 flex flex-col justify-between"
+                                    >
+                                        <div className="space-y-1">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span
+                                                    className={`text-[9.5px] font-black uppercase px-2 py-0.5 rounded-full ${
+                                                        item.kind === 'Parable'
+                                                            ? 'bg-amber-500/15 text-amber-500'
+                                                            : 'bg-sky-500/15 text-sky-400'
+                                                    }`}
+                                                >
+                                                    {item.kind} · {item.theme}
+                                                </span>
+                                                <span className="text-[10px] opacity-60">{item.gospels}</span>
+                                            </div>
+                                            <h3 className="font-black text-sm">{item.title}</h3>
+                                            <p className="text-[10.5px] opacity-65">Location: {item.location}</p>
+                                            <p className="text-xs opacity-85 leading-relaxed">{item.takeaway}</p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => onOpenPassage(item.bookIdx, item.chapter, item.verse)}
+                                            className="pt-2 text-left text-[11px] font-black text-primary hover:underline cursor-pointer"
+                                        >
+                                            Read {item.scriptureRef} →
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        </>
+                    )}
+
+                    {/* 6. ARCHAEOLOGY & MANUSCRIPT WITNESSES (OPT-IN CREDITED WIKIMEDIA PHOTOS!) */}
+                    {subTab === 'archaeology' && (
+                        <>
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <h2 className="text-lg sm:text-xl font-black tracking-tight">
+                                        Biblical Archaeology &amp; Manuscript Witnesses
+                                    </h2>
+                                    <p className="text-xs opacity-75">
+                                        Ten verified museum inscriptions &amp; ancient manuscripts illuminating the historical reliability of Scripture.
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    data-testid="vault-arch-media-toggle"
+                                    onClick={() => setArchMediaOptIn((v) => !v)}
+                                    className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer ${
+                                        archMediaOptIn
+                                            ? 'bg-emerald-500 text-white'
+                                            : 'bg-primary/15 text-primary border border-primary/35'
+                                    }`}
+                                >
+                                    <ShieldCheck size={14} />
+                                    {archMediaOptIn ? 'Museum Photos: ON' : 'Load Museum Photos (Opt-In)'}
+                                </button>
+                            </div>
+
+                            {archLoading && (
+                                <div className="flex items-center gap-2 text-xs opacity-70">
+                                    <Loader2 size={15} className="animate-spin text-primary" />
+                                    <span>Loading credited Wikimedia Commons museum photographs...</span>
+                                </div>
+                            )}
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                                {ARCHAEOLOGY_WITNESSES.map((w) => {
+                                    const wiki = archCards[w.id];
+                                    return (
+                                        <div
+                                            key={w.id}
+                                            className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface overflow-hidden flex flex-col"
+                                        >
+                                            {archMediaOptIn && wiki?.thumbnailUrl && (
+                                                <img
+                                                    src={wiki.thumbnailUrl}
+                                                    alt={w.name}
+                                                    loading="lazy"
+                                                    className="w-full h-40 object-cover bg-black/10"
+                                                />
+                                            )}
+                                            <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
+                                                <div className="space-y-1.5">
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <span className="text-[9.5px] font-black uppercase px-2 py-0.5 rounded-full bg-primary/15 text-primary">
+                                                            {w.category} · {w.dateApprox}
+                                                        </span>
+                                                        <a
+                                                            href={w.wikiUrl}
+                                                            target="_blank"
+                                                            rel="noreferrer"
+                                                            className="text-[10px] font-bold text-primary inline-flex items-center gap-0.5 hover:underline"
+                                                        >
+                                                            Source <ExternalLink size={10} />
+                                                        </a>
+                                                    </div>
+                                                    <h3 className="font-black text-sm">{w.name}</h3>
+                                                    <p className="text-[11px] opacity-65">
+                                                        Found: {w.discoveredAt} · Held at: {w.museum}
+                                                    </p>
+                                                    <p className="text-xs opacity-85 leading-relaxed">{w.significance}</p>
+                                                </div>
+                                                <div className="pt-2 border-t border-light-border dark:border-dark-border flex items-center justify-between gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => onOpenPassage(w.bookIdx, w.chapter, w.verse)}
+                                                        className="text-[11px] font-black text-primary hover:underline cursor-pointer"
+                                                    >
+                                                        {w.scriptureLink} →
+                                                    </button>
+                                                    <span className="text-[9px] opacity-55">{w.licenseNote}</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+};
+export default BiblicalStudyVaultStudio;

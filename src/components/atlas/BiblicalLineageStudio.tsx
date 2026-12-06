@@ -10,7 +10,7 @@
  *  - Visual Dynastic Tree View for Kings of Judah (1 Davidic trunk) vs Israel (9 severed dynasties, individually clickable!)
  *  - Responsive `DesktopRecommendedBanner` on <768px Mobile for panoramic branching trees
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     GitBranch,
     Clock,
@@ -77,6 +77,11 @@ export const BiblicalLineageStudio: React.FC<BiblicalLineageStudioProps> = ({
     const [showAmExplainer, setShowAmExplainer] = useState(false);
     const [patriarchView, setPatriarchView] = useState<'bars' | 'curve' | 'tree' | 'table'>('bars');
     const [selectedPatriarchId, setSelectedPatriarchId] = useState<string>('methuselah');
+    const [hoverAM, setHoverAM] = useState<number | null>(null);
+    const [pinnedAM, setPinnedAM] = useState<number | null>(null);
+    const [hoveredRowId, setHoveredRowId] = useState<string | null>(null);
+    const trackOverlayRef = useRef<HTMLDivElement | null>(null);
+    const activeCursorAM = pinnedAM ?? hoverAM;
 
     // Tab 2: Genealogies
     const [selectedTreeId, setSelectedTreeId] = useState<string>(BIBLICAL_LINEAGE_TREES[0].id);
@@ -219,6 +224,25 @@ export const BiblicalLineageStudio: React.FC<BiblicalLineageStudioProps> = ({
 
     const maxAM = 2350;
     const floodPct = (1656 / maxAM) * 100;
+
+    const clientXToAM = useCallback((clientX: number): number | null => {
+        const el = trackOverlayRef.current;
+        if (!el) return null;
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0) return null;
+        const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+        return Math.round(ratio * maxAM);
+    }, []);
+
+    const aliveAtCursor = useMemo(() => {
+        if (activeCursorAM === null) return [];
+        return PATRIARCH_LIFESPANS.filter(
+            (p) => activeCursorAM >= p.birthAM && activeCursorAM <= p.deathAM
+        ).map((p) => ({
+            patriarch: p,
+            age: activeCursorAM - p.birthAM,
+        }));
+    }, [activeCursorAM]);
 
     const renderMonarchCard = (m: MonarchEntry) => (
         <div
@@ -598,61 +622,370 @@ export const BiblicalLineageStudio: React.FC<BiblicalLineageStudioProps> = ({
                             </button>
                         </div>
 
-                        {/* VIEW 1: OVERLAP BARS */}
+                        {/* VIEW 1: OVERLAP BARS WITH FATHERHOOD AGE MARKERS + LIVE TIMELINE SCRUBBER */}
                         {patriarchView === 'bars' && (
-                            <div className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-3 sm:p-4 space-y-1.5 relative overflow-x-auto">
-                                <div className="min-w-[540px] relative space-y-1.5">
-                                    {/* Vertical Flood Line Marker */}
-                                    <div
-                                        className="absolute top-0 bottom-0 border-l-2 border-dashed border-sky-400/75 pointer-events-none z-10"
-                                        style={{ left: `calc(110px + (100% - 110px) * ${(floodPct / 100).toFixed(4)})` }}
-                                    >
-                                        <span className="absolute -top-1 left-1 px-1.5 py-0.5 rounded bg-sky-500 text-white text-[9px] font-black whitespace-nowrap">
-                                            FLOOD ({eraMode === 'AM' ? 'AM 1656 · ~2348 BC' : '~2348 BC · AM 1656'})
+                            <div className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-3 sm:p-4 space-y-2.5">
+                                {/* Quick Historical Jump Milestones + Live Scrubber Readout Strip */}
+                                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-light-border/70 dark:border-dark-border/70">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="text-[10px] font-black uppercase tracking-wider opacity-60 mr-0.5">
+                                            Jump Scrubber:
                                         </span>
+                                        {[
+                                            { am: 930, label: 'Adam Dies (930)' },
+                                            { am: 987, label: 'Enoch Taken (987)' },
+                                            { am: 1656, label: 'Flood (1656)' },
+                                            { am: 1948, label: 'Abraham Born (1948)' },
+                                            { am: 2006, label: 'Noah Dies (2006)' },
+                                        ].map((preset) => {
+                                            const isPinned = pinnedAM === preset.am;
+                                            return (
+                                                <button
+                                                    key={preset.am}
+                                                    type="button"
+                                                    data-testid={`lineage-preset-${preset.am}`}
+                                                    onClick={() =>
+                                                        setPinnedAM((cur) => (cur === preset.am ? null : preset.am))
+                                                    }
+                                                    className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border cursor-pointer transition-colors ${
+                                                        isPinned
+                                                            ? 'bg-amber-500 text-[#121212] border-amber-500'
+                                                            : 'bg-light-background dark:bg-dark-background border-light-border dark:border-dark-border hover:border-primary/60'
+                                                    }`}
+                                                >
+                                                    {preset.label}
+                                                </button>
+                                            );
+                                        })}
+                                        {pinnedAM !== null && (
+                                            <button
+                                                type="button"
+                                                data-testid="lineage-clear-scrubber-btn"
+                                                onClick={() => setPinnedAM(null)}
+                                                className="px-2 py-0.5 rounded-lg text-[10px] font-black bg-red-500/15 text-red-500 hover:bg-red-500 hover:text-white cursor-pointer transition-colors"
+                                            >
+                                                Clear Pin
+                                            </button>
+                                        )}
                                     </div>
 
-                                    <div className="h-5" />
-                                    {PATRIARCH_LIFESPANS.map((p) => {
-                                        const startPct = (p.birthAM / maxAM) * 100;
-                                        const widthPct = Math.max(2, (p.lifespan / maxAM) * 100);
-                                        const isSel = p.id === selectedPatriarch.id;
-                                        const barColor =
-                                            p.era === 'Pre-Flood (Gen 5)'
-                                                ? '#f59e0b'
-                                                : p.era === 'Post-Flood (Gen 11)'
-                                                ? '#38bdf8'
-                                                : '#10b981';
-
-                                        return (
-                                            <button
-                                                key={p.id}
-                                                type="button"
-                                                data-testid={`patriarch-bar-${p.id}`}
-                                                onClick={() => setSelectedPatriarchId(p.id)}
-                                                className={`w-full flex items-center gap-2 py-0.5 px-1 rounded-lg transition-colors cursor-pointer ${
-                                                    isSel ? 'bg-primary/15 ring-1 ring-primary/40' : 'hover:bg-light-background dark:hover:bg-dark-background'
-                                                }`}
-                                            >
-                                                <span className="w-[104px] text-left text-[11px] font-bold truncate shrink-0">
-                                                    {p.name}
+                                    <div
+                                        data-testid="lineage-scrubber-summary"
+                                        className="text-[11px] font-bold flex items-center gap-1.5"
+                                    >
+                                        {activeCursorAM !== null ? (
+                                            <>
+                                                <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 font-black tabular-nums">
+                                                    {formatPatriarchYear(activeCursorAM, eraMode)}
+                                                    {pinnedAM !== null ? ' (Pinned)' : ''}
                                                 </span>
-                                                <div className="flex-1 h-5 bg-light-background/70 dark:bg-dark-background/70 rounded-full relative overflow-hidden">
-                                                    <div
-                                                        className="absolute top-0.5 bottom-0.5 rounded-full flex items-center justify-end pr-2 text-[9px] font-black text-[#121212] transition-all"
+                                                <span className="text-emerald-600 dark:text-emerald-400 font-black">
+                                                    {aliveAtCursor.length} Alive
+                                                </span>
+                                                {aliveAtCursor.length > 0 && (
+                                                    <span className="hidden md:inline opacity-75 truncate max-w-[280px]">
+                                                        (
+                                                        {aliveAtCursor
+                                                            .slice(0, 3)
+                                                            .map((a) => `${a.patriarch.name.split(' ')[0]} ${a.age}y`)
+                                                            .join(', ')}
+                                                        {aliveAtCursor.length > 3 ? ` +${aliveAtCursor.length - 3}` : ''})
+                                                    </span>
+                                                )}
+                                            </>
+                                        ) : (
+                                            <span className="opacity-65 text-[10px]">
+                                                Glide across bars to see ages at any year · Click ruler or preset to pin · Ticks mark son’s birth
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {/* Scrollable Aligned 3-Column Timeline Track */}
+                                <div className="overflow-x-auto custom-scrollbar">
+                                    <div
+                                        data-testid="lineage-bars-track-area"
+                                        className="min-w-[640px] relative space-y-1 select-none"
+                                        onMouseLeave={() => setHoverAM(null)}
+                                    >
+                                        {/* Shared Center Track Geometry Overlay (matches Center Track Column exactly: left 164px, right 92px) */}
+                                        <div
+                                            ref={trackOverlayRef}
+                                            aria-hidden="true"
+                                            className="pointer-events-none absolute top-0 bottom-0 z-10"
+                                            style={{ left: '164px', right: '92px' }}
+                                        >
+                                            {/* Flood AM 1656 Fixed Line */}
+                                            <div
+                                                className="absolute top-11 bottom-0 border-l-2 border-dashed border-sky-400/75"
+                                                style={{ left: `${floodPct}%` }}
+                                            >
+                                                <span className="absolute -top-5 -translate-x-1/2 px-1.5 py-0.5 rounded bg-sky-500 text-white text-[8.5px] font-black whitespace-nowrap shadow-xs">
+                                                    FLOOD ({eraMode === 'AM' ? 'AM 1656' : '~2348 BC'})
+                                                </span>
+                                            </div>
+
+                                            {/* Interactive Mouse / Touch / Keyboard Scrubber Vertical Line */}
+                                            {activeCursorAM !== null && (
+                                                <div
+                                                    data-testid="lineage-scrubber-line"
+                                                    className="absolute top-5 bottom-0 border-l-2 border-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.45)] transition-[left] duration-75 z-20"
+                                                    style={{ left: `${(activeCursorAM / maxAM) * 100}%` }}
+                                                >
+                                                    <span className="absolute -top-5 -translate-x-1/2 px-2 py-0.5 rounded-md bg-amber-400 text-[#121212] text-[9px] font-black whitespace-nowrap shadow-md tabular-nums">
+                                                        {formatPatriarchYear(activeCursorAM, eraMode)}
+                                                    </span>
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {/* Header Row + Interactive Click/Keyboard Timeline Ruler */}
+                                        <div className="flex items-end gap-2 pb-1">
+                                            <div className="w-[156px] shrink-0 text-[9.5px] font-black uppercase tracking-wider opacity-60 flex items-center justify-between pr-2.5">
+                                                <span>Patriarch</span>
+                                                <span>Son Born</span>
+                                            </div>
+                                            <div
+                                                role="slider"
+                                                tabIndex={0}
+                                                aria-label="Timeline year scrubber (0 to AM 2350)"
+                                                aria-valuemin={0}
+                                                aria-valuemax={maxAM}
+                                                aria-valuenow={activeCursorAM ?? 0}
+                                                data-testid="lineage-timeline-ruler"
+                                                onMouseMove={(e) => {
+                                                    const am = clientXToAM(e.clientX);
+                                                    if (am !== null) setHoverAM(am);
+                                                }}
+                                                onPointerMove={(e) => {
+                                                    if (e.buttons === 1 || e.pointerType === 'touch') {
+                                                        const am = clientXToAM(e.clientX);
+                                                        if (am !== null) setPinnedAM(am);
+                                                    }
+                                                }}
+                                                onClick={(e) => {
+                                                    const am = clientXToAM(e.clientX);
+                                                    if (am !== null) {
+                                                        setPinnedAM((cur) => (cur !== null && Math.abs(cur - am) < 12 ? null : am));
+                                                    }
+                                                }}
+                                                onKeyDown={(e) => {
+                                                    const step = e.shiftKey ? 50 : 10;
+                                                    if (e.key === 'ArrowRight') {
+                                                        e.preventDefault();
+                                                        setPinnedAM((cur) => Math.min(maxAM, (cur ?? 0) + step));
+                                                    } else if (e.key === 'ArrowLeft') {
+                                                        e.preventDefault();
+                                                        setPinnedAM((cur) => Math.max(0, (cur ?? 1656) - step));
+                                                    } else if (e.key === 'Escape') {
+                                                        setPinnedAM(null);
+                                                    }
+                                                }}
+                                                className="flex-1 h-11 relative border-b border-light-border dark:border-dark-border cursor-ew-resize focus:outline-none focus:ring-1 focus:ring-amber-400 rounded-t"
+                                                title="Click or drag along the ruler (or use Left/Right Arrow keys) to pin a year cursor"
+                                            >
+                                                {[0, 500, 1000, 1500, 2000, 2350].map((yr) => (
+                                                    <span
+                                                        key={yr}
+                                                        className="absolute bottom-0.5 text-[8.5px] font-bold opacity-55 whitespace-nowrap tabular-nums pointer-events-none"
                                                         style={{
-                                                            left: `${startPct}%`,
-                                                            width: `${widthPct}%`,
-                                                            backgroundColor: barColor,
-                                                            opacity: isSel ? 1 : 0.8,
+                                                            left: `${(yr / maxAM) * 100}%`,
+                                                            transform:
+                                                                yr === 0
+                                                                    ? 'translateX(2px)'
+                                                                    : yr === maxAM
+                                                                    ? 'translateX(-100%)'
+                                                                    : 'translateX(-50%)',
                                                         }}
                                                     >
-                                                        {p.lifespan}y
+                                                        {eraMode === 'AM' ? `AM ${yr}` : `~${4004 - yr}BC`}
+                                                    </span>
+                                                ))}
+                                            </div>
+                                            <div className="w-[84px] shrink-0 text-right text-[9.5px] font-black uppercase tracking-wider opacity-60 pr-1">
+                                                {activeCursorAM !== null ? 'Age @ Year' : 'Lifespan'}
+                                            </div>
+                                        </div>
+
+                                        {/* 23 Patriarch Track Rows */}
+                                        {PATRIARCH_LIFESPANS.map((p, idx) => {
+                                            const nextPatriarch = idx < PATRIARCH_LIFESPANS.length - 1 ? PATRIARCH_LIFESPANS[idx + 1] : null;
+                                            const startPct = (p.birthAM / maxAM) * 100;
+                                            const widthPct = Math.max(2.2, (p.lifespan / maxAM) * 100);
+                                            const isSel = p.id === selectedPatriarch.id;
+                                            const showConnector = isSel || hoveredRowId === p.id;
+                                            const barColor =
+                                                p.era === 'Pre-Flood (Gen 5)'
+                                                    ? '#f59e0b'
+                                                    : p.era === 'Post-Flood (Gen 11)'
+                                                    ? '#38bdf8'
+                                                    : '#10b981';
+
+                                            // Fatherhood coordinate along bar (use nextPatriarch.birthAM for exact cascading step alignment; clarifies Noah's Gen 5:32 500 vs Shem born at 502)
+                                            const sonBirthAM =
+                                                p.id === 'noah' && nextPatriarch
+                                                    ? nextPatriarch.birthAM
+                                                    : p.ageAtSon !== null
+                                                    ? p.birthAM + p.ageAtSon
+                                                    : null;
+                                            const sonAgeActual = sonBirthAM !== null ? sonBirthAM - p.birthAM : null;
+                                            const sonRelPct =
+                                                sonAgeActual !== null && p.lifespan > 0
+                                                    ? Math.max(4, Math.min(96, (sonAgeActual / p.lifespan) * 100))
+                                                    : null;
+                                            const inlineSonLabel =
+                                                p.id === 'noah'
+                                                    ? 'Shem @ 502'
+                                                    : p.id === 'jacob'
+                                                    ? 'Joseph @ 91'
+                                                    : nextPatriarch && p.ageAtSon !== null
+                                                    ? `${nextPatriarch.name.split(' ')[0]} @ ${p.ageAtSon}`
+                                                    : null;
+                                            const postSonWidthPct =
+                                                sonBirthAM !== null ? ((p.deathAM - sonBirthAM) / maxAM) * 100 : 0;
+
+                                            // Live Cursor Status at activeCursorAM
+                                            const cursorStatus =
+                                                activeCursorAM === null
+                                                    ? 'idle'
+                                                    : activeCursorAM < p.birthAM
+                                                    ? 'unborn'
+                                                    : activeCursorAM > p.deathAM
+                                                    ? 'deceased'
+                                                    : 'alive';
+                                            const liveAge =
+                                                cursorStatus === 'alive' && activeCursorAM !== null
+                                                    ? activeCursorAM - p.birthAM
+                                                    : null;
+                                            const cursorPctInTrack =
+                                                activeCursorAM !== null ? (activeCursorAM / maxAM) * 100 : null;
+
+                                            return (
+                                                <button
+                                                    key={p.id}
+                                                    type="button"
+                                                    data-testid={`patriarch-bar-${p.id}`}
+                                                    onClick={() => setSelectedPatriarchId(p.id)}
+                                                    onMouseEnter={() => setHoveredRowId(p.id)}
+                                                    onMouseLeave={() => setHoveredRowId((cur) => (cur === p.id ? null : cur))}
+                                                    className={`w-full flex items-center gap-2 py-0.5 rounded-lg transition-colors cursor-pointer text-left ${
+                                                        isSel
+                                                            ? 'bg-primary/15 ring-1 ring-primary/40'
+                                                            : cursorStatus === 'alive'
+                                                            ? 'bg-emerald-500/[0.06] hover:bg-emerald-500/12'
+                                                            : 'hover:bg-light-background dark:hover:bg-dark-background'
+                                                    }`}
+                                                >
+                                                    {/* Column 1: Patriarch Name + Fatherhood Age Pill */}
+                                                    <div className="w-[156px] shrink-0 flex items-center justify-between gap-1 pl-1.5 pr-1 min-w-0">
+                                                        <span className="text-[11px] font-bold truncate">{p.name}</span>
+                                                        <span
+                                                            data-testid={`patriarch-son-badge-${p.id}`}
+                                                            title={
+                                                                p.id === 'noah'
+                                                                    ? 'Gen 5:32: 500y when fathering began · Shem born at Noah age 502 (AM 1558)'
+                                                                    : p.ageAtSon !== null && nextPatriarch
+                                                                    ? `Fathered ${nextPatriarch.name} at age ${p.ageAtSon}`
+                                                                    : 'Fathered Ephraim & Manasseh in Egypt'
+                                                            }
+                                                            className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-light-background dark:bg-dark-background border border-light-border/70 dark:border-dark-border/70 opacity-85 shrink-0 tabular-nums"
+                                                        >
+                                                            {p.id === 'noah'
+                                                                ? '500/502'
+                                                                : p.ageAtSon !== null
+                                                                ? `@${p.ageAtSon}`
+                                                                : '—'}
+                                                        </span>
                                                     </div>
-                                                </div>
-                                            </button>
-                                        );
-                                    })}
+
+                                                    {/* Column 2: Interactive Track & Span Bar */}
+                                                    <div
+                                                        className="flex-1 h-[22px] bg-light-background/70 dark:bg-dark-background/70 rounded-full relative overflow-visible"
+                                                        onMouseMove={(e) => {
+                                                            const am = clientXToAM(e.clientX);
+                                                            if (am !== null) setHoverAM(am);
+                                                        }}
+                                                    >
+                                                        {/* Downward step-connector line from Fatherhood Tick to next generation start */}
+                                                        {showConnector && nextPatriarch && sonBirthAM !== null && (
+                                                            <div
+                                                                aria-hidden="true"
+                                                                className="pointer-events-none absolute top-2.5 h-5 border-l-2 border-dotted border-primary/80 z-20"
+                                                                style={{ left: `${(sonBirthAM / maxAM) * 100}%` }}
+                                                            />
+                                                        )}
+
+                                                        {/* Patriarch Lifespan Bar */}
+                                                        <div
+                                                            className="absolute top-0.5 bottom-0.5 rounded-full flex items-center text-[9px] font-black text-[#121212] transition-opacity overflow-hidden"
+                                                            style={{
+                                                                left: `${startPct}%`,
+                                                                width: `${widthPct}%`,
+                                                                backgroundColor: barColor,
+                                                                opacity:
+                                                                    cursorStatus === 'unborn' || cursorStatus === 'deceased'
+                                                                        ? 0.35
+                                                                        : isSel || cursorStatus === 'alive'
+                                                                        ? 1
+                                                                        : 0.82,
+                                                            }}
+                                                        >
+                                                            {/* Exact Tick & Node Where Next Son Was Born */}
+                                                            {sonRelPct !== null && (
+                                                                <span
+                                                                    aria-hidden="true"
+                                                                    className="absolute top-0 bottom-0 w-0.5 bg-slate-950/70"
+                                                                    style={{ left: `${sonRelPct}%` }}
+                                                                >
+                                                                    <span className="absolute top-1/2 -translate-y-1/2 -left-[3px] w-2 h-2 rounded-full bg-white border border-slate-950 shadow-xs" />
+                                                                </span>
+                                                            )}
+
+                                                            {/* Inline Son-Born Label when enough bar width remains after the tick */}
+                                                            {inlineSonLabel && postSonWidthPct >= 14 && sonRelPct !== null && (
+                                                                <span
+                                                                    className="absolute top-1/2 -translate-y-1/2 text-[8.5px] font-extrabold text-slate-950/85 whitespace-nowrap pointer-events-none"
+                                                                    style={{ left: `calc(${sonRelPct}% + 7px)` }}
+                                                                >
+                                                                    ↳ {inlineSonLabel}
+                                                                </span>
+                                                            )}
+                                                        </div>
+
+                                                        {/* Highlighted intersection dot on top of live bar when cursor intersects */}
+                                                        {cursorStatus === 'alive' && cursorPctInTrack !== null && (
+                                                            <span
+                                                                aria-hidden="true"
+                                                                className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-amber-300 border-2 border-slate-950 z-20 shadow"
+                                                                style={{ left: `${cursorPctInTrack}%` }}
+                                                            />
+                                                        )}
+                                                    </div>
+
+                                                    {/* Column 3: Dynamic Age at Cursor OR Total Lifespan */}
+                                                    <div
+                                                        data-testid={`patriarch-live-age-${p.id}`}
+                                                        className="w-[84px] shrink-0 text-right pr-1.5 tabular-nums"
+                                                    >
+                                                        {cursorStatus === 'idle' && (
+                                                            <span className="text-[11px] font-black opacity-80">{p.lifespan}y</span>
+                                                        )}
+                                                        {cursorStatus === 'alive' && liveAge !== null && (
+                                                            <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-black">
+                                                                {liveAge}y
+                                                            </span>
+                                                        )}
+                                                        {cursorStatus === 'deceased' && (
+                                                            <span className="text-[9.5px] font-bold opacity-45">† {p.lifespan}y</span>
+                                                        )}
+                                                        {cursorStatus === 'unborn' && (
+                                                            <span className="text-[10px] opacity-30">—</span>
+                                                        )}
+                                                    </div>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
                                 </div>
                             </div>
                         )}

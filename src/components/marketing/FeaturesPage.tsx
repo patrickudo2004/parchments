@@ -93,7 +93,7 @@ const EDITOR_FEATURES: FeatureDetailCard[] = [
         eyebrow: 'SMART SCRIPTURE AUTO-DETECTION · ZERO CONTEXT-SWITCHING',
         title: 'Live Decrypted Scripture Hover Tooltips & 1-Click Reference Scan',
         description:
-            'Write naturally and let Parchments turn every citation in your study notes—including complex ranges (`Psalm 23:1–3`), discontinuous verses (`1 Cor 14:4, 14–15`), and chained chapters (`Gen 6:13; 7:4`)—into living links. Hover any underlined reference to read the decrypted verse immediately in a crisp floating preview without leaving your manuscript, or click once to jump the docked Bible Reader straight to full chapter context.',
+            'Write naturally and let Parchments turn every citation in your study notes—including complex ranges (Psalm 23:1–3), discontinuous verses (1 Cor 14:4, 14–15), and chained chapters (Gen 6:13; 7:4)—into living links. Hover any underlined reference to read the decrypted verse immediately in a crisp floating preview without leaving your manuscript, or click once to jump the docked Bible Reader straight to full chapter context.',
         highlights: [
             'Real-time Scripture recognition & 1-click Auto-Scan across existing sermons and pasted notes',
             'Instant local decryption with active translation badge & automatic KJV fallback for OT/NT gaps',
@@ -110,9 +110,9 @@ const EDITOR_FEATURES: FeatureDetailCard[] = [
         eyebrow: '[[DOUBLE-BRACKET]] INLINE SCRIPTURE AUTO-QUOTE',
         title: 'Type [[Romans 8:28]] — Watch Full Scripture Expand Inline',
         description:
-            'Stop alt-tabbing to copy and paste verses from another browser window. Type double square brackets around any passage—such as `[[John 3:16]]`, `[[Psalm 23:1-3]]`, or `[[Romans 8:28]]`—and the instant you close the second bracket, Parchments pulls the decrypted text from your active translation and formats it into an attributed editorial blockquote right at your cursor.',
+            'Stop alt-tabbing to copy and paste verses from another browser window. Type double square brackets around any passage—such as [[John 3:16]], [[Psalm 23:1-3]], or [[Romans 8:28]]—and the instant you close the second bracket, Parchments pulls the decrypted text from your active translation and formats it into an attributed editorial blockquote right at your cursor.',
         highlights: [
-            'Expands single verses, continuous ranges, and multi-segment passages instantaneously on `]]`',
+            'Expands single verses, continuous ranges, and multi-segment passages instantaneously on ]]',
             'Automatically attaches clean translation attribution (e.g., — Romans 8:28 (KJV))',
             'Works 100% offline against your encrypted local Bible library or active online translation',
         ],
@@ -126,12 +126,12 @@ const EDITOR_FEATURES: FeatureDetailCard[] = [
         eyebrow: 'TIPTAP 3 PROSEMIRROR · IDE DOCUMENT TABS · GFM TABLES',
         title: 'Obsidian-Calibrated Editor, Resizable Tables & Document Tabs',
         description:
-            'Draft exegetical papers and multi-part sermon series in a typography-first rich text & Markdown studio. Juggle multiple manuscripts via draggable IDE Document Tabs with per-tab scroll memory (synced directly to your Sunday Pulpit Deck), build structured passage comparisons with Resizable TipTap Tables that round-trip losslessly to GitHub Flavored Markdown (`.md`), embed diagrams into `.assets/images/`, and manage YAML frontmatter cleanly.',
+            'Draft exegetical papers and multi-part sermon series in a typography-first rich text & Markdown studio. Juggle multiple manuscripts via draggable IDE Document Tabs with per-tab scroll memory (synced directly to your Sunday Pulpit Deck), build structured passage comparisons with Resizable TipTap Tables that round-trip losslessly to GitHub Flavored Markdown (.md), embed diagrams into .assets/images/, and manage YAML frontmatter cleanly.',
         highlights: [
-            'Resizable GFM Tables with full row/column controls & lossless local `.md` file round-tripping',
-            'Draggable IDE Document Tabs with pinning, scroll memory & instant sync to Pulpit Mode `Alt+1..4`',
+            'Resizable GFM Tables with full row/column controls & lossless local .md file round-tripping',
+            'Draggable IDE Document Tabs with pinning, scroll memory & instant sync to Pulpit Mode Alt+1..4',
             'Automated SBL, Chicago & Turabian academic citation formatting + collapsible YAML Frontmatter',
-            'Drag, paste, or insert study diagrams & photos stored cleanly in portable `.assets/images/`',
+            'Drag, paste, or insert study diagrams & photos stored cleanly in portable .assets/images/',
         ],
         image: '/screenshots/features-v030/feat_editor_tables_tabs.webp',
         imageAlt: 'Parchments three-pane workspace showing multiple IDE document tabs, auto-detected scripture citations, a resizable GFM comparison table, and synced Psalm 23 Bible pane.',
@@ -146,12 +146,12 @@ const PARALLEL_FEATURES: FeatureDetailCard[] = [
         eyebrow: 'TWO-TIER BIBLE LIBRARY · 1,500+ OFFLINE + YOUVERSION LICENSED',
         title: 'Juggle Up to 4 Synchronized Parallel Translations Side-by-Side',
         description:
-            'Compare classic English translations, modern publisher-licensed Bibles, and original Greek or Hebrew texts in synchronized side-by-side columns with verse-aligned scrolling. Stream modern licensed versions (NIV, NASB 2020, AMP & 1,400+ languages via YouVersion Platform, strictly RAM-only compliant with official publisher copyright footers) alongside 1,500+ free offline HelloAO downloads (KJV, BSB, ASV, WEB, Greek TR, LXX, Hebrew WLC) — or import your own Zefania, OSIS, Beblia, OpenSong XML, USFM `.zip`, or JSON church Bibles.',
+            'Compare classic English translations, modern publisher-licensed Bibles, and original Greek or Hebrew texts in synchronized side-by-side columns with verse-aligned scrolling. Stream modern licensed versions (NIV, NASB 2020, AMP & 1,400+ languages via YouVersion Platform, strictly RAM-only compliant with official publisher copyright footers) alongside 1,500+ free offline HelloAO downloads (KJV, BSB, ASV, WEB, Greek TR, LXX, Hebrew WLC) — or import your own Zefania, OSIS, Beblia, OpenSong XML, USFM .zip, or JSON church Bibles.',
         highlights: [
             'Synchronized 2–4 column Parallel Mode pairing KJV, BSB, Greek Textus Receptus, Hebrew WLC & modern versions',
             '1,500+ free offline translations stored locally with WebCrypto AES-GCM encryption',
             'Hybrid Online + Offline parallel viewing with automatic copyright & publisher attribution footers',
-            'Built-in Zefania, OSIS, Beblia, OpenSong XML, USFM `.zip` & JSON Bible importers + continuous paragraph flow mode',
+            'Built-in Zefania, OSIS, Beblia, OpenSong XML, USFM .zip & JSON Bible importers + continuous paragraph flow mode',
         ],
         image: '/screenshots/features-v030/feat_parallel_bibles.webp',
         imageAlt: 'Parchments 3-column Synchronized Parallel Bible aligning King James Version, Berean Standard Bible, and Greek Textus Receptus for John 1 beside the sermon manuscript.',
@@ -163,11 +163,11 @@ const PARALLEL_FEATURES: FeatureDetailCard[] = [
         eyebrow: 'MULTI-VERSE RANGE & CHERRY-PICK WORKFLOW',
         title: 'Select Ranges or Cherry-Pick Non-Contiguous Verses in One Tap',
         description:
-            'Gather exact textual evidence without fighting messy text cursors. Select continuous ranges with `Shift+Click`, cherry-pick scattered verses (`Psalms 23:1, 3–4`) with `Ctrl/Cmd+Click` or the mobile `+1v` button, and immediately Pin them to Research, Quote directly into your manuscript, Copy formatted in **SBL** or **Chicago** academic style, or inspect their TSK cross-references — available across Bible Reader, Mini Bible, and Lectio Mode.',
+            'Gather exact textual evidence without fighting messy text cursors. Select continuous ranges with Shift+Click, cherry-pick scattered verses (Psalms 23:1, 3–4) with Ctrl/Cmd+Click or the mobile +1v button, and immediately Pin them to Research, Quote directly into your manuscript, Copy formatted in SBL or Chicago academic style, or inspect their TSK cross-references — available across Bible Reader, Mini Bible, and Lectio Mode.',
         highlights: [
-            'Range (`Shift+Click`), cherry-pick (`Ctrl/Cmd+Click`), and touch-friendly `+1v` verse expansion',
+            'Range (Shift+Click), cherry-pick (Ctrl/Cmd+Click), and touch-friendly +1v verse expansion',
             'Floating action bar with 1-click Pin, Quote into Note, Copy, SBL, Chicago, and TSK jump',
-            'Formats discontinuous references accurately (`Psalms 23:1, 3–4`) when quoting or citing',
+            'Formats discontinuous references accurately (Psalms 23:1, 3–4) when quoting or citing',
         ],
         image: '/screenshots/features-v030/feat_multiverse_selection.webp',
         imageAlt: 'Parchments Bible Reader with Psalms 23 verses 1, 3, and 4 cherry-picked and the floating selection action bar showing Pin, Copy, SBL, Chicago, Quote, and TSK buttons.',
@@ -182,7 +182,7 @@ const LANGUAGE_FEATURES: FeatureDetailCard[] = [
         eyebrow: 'STEPBIBLE TAHOT & TAGNT · CC BY 4.0',
         title: 'True Hebrew & Greek Interlinear + Zero-Bloat Strong’s Audio',
         description:
-            'Inspect 446,917 Unicode-NFC normalized tokens spanning all 66 books right beside your manuscript. Every token displays original inflected script, transliteration, contextual English gloss, and decoded morphology badges — paired with 14,289 Strong’s lexicon entries, clickable root cross-references with Back/Forward history (`Alt+Left` / `Alt+Right`), and calibrated spoken pronunciation requiring 0 MB of audio downloads.',
+            'Inspect 446,917 Unicode-NFC normalized tokens spanning all 66 books right beside your manuscript. Every token displays original inflected script, transliteration, contextual English gloss, and decoded morphology badges — paired with 14,289 Strong’s lexicon entries, clickable root cross-references with Back/Forward history (Alt+Left / Alt+Right), and calibrated spoken pronunciation requiring 0 MB of audio downloads.',
         highlights: [
             '446,917 Hebrew (TAHOT) & Greek (TAGNT) interlinear tokens across all 66 books',
             'Optional Hebrew Right-to-Left reading toggle & tap-to-inspect morphology decoding',
@@ -214,11 +214,11 @@ const LANGUAGE_FEATURES: FeatureDetailCard[] = [
         eyebrow: 'CANONICAL CONCORDANCE · CTRL+K COMMAND PALETTE · SEMANTIC AI',
         title: 'Canonical “Group by Book” Density Maps & Instant Ctrl+K Search',
         description:
-            'Trace theological themes from Genesis to Revelation with zero result truncation. Switch the Bible Search pane to **By Book** to survey Old vs. New Testament occurrence totals and visual density bars across all matching books (such as 846 occurrences of “priest” across 36 books), or press `Ctrl/Cmd+K` anywhere to search personal notes, Scripture passages, Strong’s IDs (`H3548` / `G3056`), and offline neural semantic vectors (`all-MiniLM-L6-v2`) in milliseconds.',
+            'Trace theological themes from Genesis to Revelation with zero result truncation. Switch the Bible Search pane to By Book to survey Old vs. New Testament occurrence totals and visual density bars across all matching books (such as 846 occurrences of “priest” across 36 books), or press Ctrl/Cmd+K anywhere to search personal notes, Scripture passages, Strong’s IDs (H3548 / G3056), and offline neural semantic vectors (all-MiniLM-L6-v2) in milliseconds.',
         highlights: [
             'Zero-truncation canonical concordance with OT/NT counters, Exact Word toggle & per-book density bars',
             'Multi-book expansion with 1-click Expand All / Collapse All right beside your manuscript',
-            'Global `Ctrl+K` Command Palette searching notes, verses, Strong’s lexicon & offline MiniLM semantic AI',
+            'Global Ctrl+K Command Palette searching notes, verses, Strong’s lexicon & offline MiniLM semantic AI',
         ],
         image: '/screenshots/features-v030/feat_canonical_group_by_book.webp',
         imageAlt: 'Parchments Bible Search in By Book canonical mode displaying 846 occurrences of priest across 36 books with Old Testament and New Testament density bars.',
@@ -435,11 +435,11 @@ const PULPIT_FEATURES: FeatureDetailCard[] = [
         eyebrow: 'DEVOTIONAL CONTEMPLATIVE WORKSPACE',
         title: '5-Stage Lectio Divina Studio, Floating Quick Note & .ics Reminders',
         description:
-            'Slow down with structured daily Scripture reading across curated plans and the classic five movements of Lectio Divina (*Lectio, Meditatio, Oratio, Contemplatio, Actio*). Swap Scripture and journal panes left or right, open the Floating Quick Note or inline Mini Bible & Interlinear chips without losing stillness, and export RFC 5545 `.ics` morning calendar reminders or WhatsApp group reading schedules.',
+            'Slow down with structured daily Scripture reading across curated plans and the classic five movements of Lectio Divina (Lectio, Meditatio, Oratio, Contemplatio, Actio). Swap Scripture and journal panes left or right, open the Floating Quick Note or inline Mini Bible & Interlinear chips without losing stillness, and export RFC 5545 .ics morning calendar reminders or WhatsApp group reading schedules.',
         highlights: [
             'Split-screen reading & guided journaling with 1-click Left/Right pane swapping',
             'Inline Mini Bible, Interlinear lookup, Floating Quick Note, and built-in stillness timer',
-            'Export `.ics` calendar reminders and shareable WhatsApp reading plan schedules',
+            'Export .ics calendar reminders and shareable WhatsApp reading plan schedules',
         ],
         image: '/screenshots/features-v030/feat_lectio_mode.webp',
         imageAlt: 'Parchments Lectio Mode displaying Matthew 5 Beatitudes on the left beside a structured five-stage Lectio Study Journal on the right.',
@@ -451,7 +451,7 @@ const PULPIT_FEATURES: FeatureDetailCard[] = [
         eyebrow: 'SUNDAY MORNING STAGE TELEPROMPTER',
         title: 'Pulpit Presentation Mode with Pacing Timer & Clicker Protection',
         description:
-            'Step up to the lectern with complete calm. Pulpit Mode converts your open Document Tabs into an instant `Alt+1..4` Sunday Deck with massive scalable typography (up to 48px), Auto-Scroll or Paginate modes, a target countdown clock with 5-minute amber and pulsing red overtime warnings, an on-stage Mini Bible (`Alt+B`) for unscripted verses, OLED High-Contrast Amber lighting, and accidental-exit protection for Bluetooth pedals and clickers.',
+            'Step up to the lectern with complete calm. Pulpit Mode converts your open Document Tabs into an instant Alt+1..4 Sunday Deck with massive scalable typography (up to 48px), Auto-Scroll or Paginate modes, a target countdown clock with 5-minute amber and pulsing red overtime warnings, an on-stage Mini Bible (Alt+B) for unscripted verses, OLED High-Contrast Amber lighting, and accidental-exit protection for Bluetooth pedals and clickers.',
         highlights: [
             'Auto-Scroll teleprompter + Paginate modes with live speed & font-size controls',
             'Target countdown timer with 5-minute amber alert & pulsing red overtime cue',
@@ -471,9 +471,9 @@ const PRIVACY_FEATURES: FeatureDetailCard[] = [
         eyebrow: 'ON-DEVICE WHISPER WASM + THEOLOGICAL SPEECH NORMALIZER',
         title: 'Live Inline Theological Dictation & Acoustic Voice Notes Studio',
         description:
-            'Click **DICTATE** (or press `Ctrl+Shift+R`) to speak sermon outlines straight at your cursor—or capture full audio memos in the docked Voice Transcription Studio—powered 100% on-device by pre-bundled Whisper WebAssembly (`Tiny.en` & `Base.en`). Unlike generic OS voice typing, Parchments’ **Theological Speech Normalizer** accurately spells biblical names (*Melchizedek*, *Habakkuk*, *propitiation*, *Thessalonians*) and formats spoken citations (*"Hebrews chapter 7 verse 1 to 3"* → `Hebrews 7:1–3`) in real time with zero audio ever uploaded to the cloud.',
+            'Click DICTATE (or press Ctrl+Shift+R) to speak sermon outlines straight at your cursor—or capture full audio memos in the docked Voice Transcription Studio—powered 100% on-device by pre-bundled Whisper WebAssembly (Tiny.en & Base.en). Unlike generic OS voice typing, Parchments’ Theological Speech Normalizer accurately spells biblical names (Melchizedek, Habakkuk, propitiation, Thessalonians) and formats spoken citations (*"Hebrews chapter 7 verse 1 to 3"* → Hebrews 7:1–3) in real time with zero audio ever uploaded to the cloud.',
         highlights: [
-            'Live inline dictation (`Ctrl+Shift+R`) with pulsing acoustic microphone resonance right in the toolbar',
+            'Live inline dictation (Ctrl+Shift+R) with pulsing acoustic microphone resonance right in the toolbar',
             'Theological Speech Normalizer resolves tricky biblical names, Greek/Hebrew terms & spoken citations',
             'Pre-bundled on-device Whisper WebAssembly — works in Airplane Mode with zero API fees or cloud uploads',
             'Dedicated Voice Notes Studio with acoustic waveform playback & automatic folder transcription',
@@ -495,10 +495,10 @@ const PRIVACY_FEATURES: FeatureDetailCard[] = [
         eyebrow: 'ZERO THIRD-PARTY SERVERS OR RELAYS',
         title: 'Offline Air-Gap QR, Encrypted .parchment Files & Live Wi-Fi Co-Edit',
         description:
-            'Share richly formatted sermons and study outlines with your church team, seminary group, or iPad without uploading private ministry notes to any third-party cloud. Beam notes completely offline via single or animated multi-frame Air-Gap QR codes, lock `.parchment` archives with AES-256-GCM passphrases, or host a live local Wi-Fi Co-Edit & iPad/Browser Follow session powered by Parchments’ embedded Rust HTTP/WebSocket server with knock-to-join approval, per-peer Kick controls, and automatic pre-session Restore Backups.',
+            'Share richly formatted sermons and study outlines with your church team, seminary group, or iPad without uploading private ministry notes to any third-party cloud. Beam notes completely offline via single or animated multi-frame Air-Gap QR codes, lock .parchment archives with AES-256-GCM passphrases, or host a live local Wi-Fi Co-Edit & iPad/Browser Follow session powered by Parchments’ embedded Rust HTTP/WebSocket server with knock-to-join approval, per-peer Kick controls, and automatic pre-session Restore Backups.',
         highlights: [
             'Instant Offline Air-Gap QR & animated multi-frame QR streams (works with zero Wi-Fi)',
-            'AES-256-GCM passphrase-encrypted `.parchment` bundles via PBKDF2-SHA256',
+            'AES-256-GCM passphrase-encrypted .parchment bundles via PBKDF2-SHA256',
             'Embedded Rust local Wi-Fi Co-Edit & iPad Follow server with knock-to-join & 1-click Restore Backup',
         ],
         image: '/screenshots/features-v030/feat_share_airgap.webp',
@@ -511,10 +511,10 @@ const PRIVACY_FEATURES: FeatureDetailCard[] = [
         eyebrow: 'LOCAL MARKDOWN VAULT · 30-DAY TRASH · PUBLISHING EXPORT',
         title: 'Physical .md Disk Folders & Multi-Format Export (.docx, .pdf, .md)',
         description:
-            'Connect any folder on Windows, macOS, Linux, or persistent `Documents/Parchments` storage on Android so every note lives as a standard human-readable `.md` file with YAML frontmatter and `.assets/images/` diagrams — 100% interoperable with Obsidian, VS Code, and Git, protected by blast-radius Delete Protection with 30-day Trash recovery. When it is time to print or distribute, export cleanly to **Word (`.docx`)**, **PDF**, **Markdown (`.md`)**, **HTML**, or **Plain Text**, with optional inline Scripture verse expansion.',
+            'Connect any folder on Windows, macOS, Linux, or persistent Documents/Parchments storage on Android so every note lives as a standard human-readable .md file with YAML frontmatter and .assets/images/ diagrams — 100% interoperable with Obsidian, VS Code, and Git, protected by blast-radius Delete Protection with 30-day Trash recovery. When it is time to print or distribute, export cleanly to Word (.docx), PDF, Markdown (.md), HTML, or Plain Text, with optional inline Scripture verse expansion.',
         highlights: [
-            'Export to Word (`.docx`), print-ready `.pdf`, Markdown (`.md`), `.html`, and `.txt` with optional inline verses',
-            'Physical `.md` files + `.assets/images/` directly on your drive — zero proprietary database lock-in',
+            'Export to Word (.docx), print-ready .pdf, Markdown (.md), .html, and .txt with optional inline verses',
+            'Physical .md files + .assets/images/ directly on your drive — zero proprietary database lock-in',
             'Non-destructive 1-click migration between browser IndexedDB and local computer folders + 30-day Trash recovery',
         ],
         image: '/screenshots/features-v030/feat_export_modal.webp',
@@ -534,9 +534,9 @@ const PRIVACY_FEATURES: FeatureDetailCard[] = [
         eyebrow: 'NATIVE ANDROID APK & RESPONSIVE MOBILE SANCTUARY',
         title: 'Pocket Exegesis, Phone Folders & Wi-Fi QR Sync on Android & iOS',
         description:
-            'Take your entire sermon library and offline Bible workspace anywhere. Parchments runs natively on Android (`.apk`) with persistent `Documents/Parchments` phone folder storage and on iOS/iPadOS as an installable Safari PWA — featuring split-screen Bible & notes, full-viewport touch drawers, safe-area notch ergonomics, touch drag-and-drop file organization, and zero-cloud Wi-Fi QR pairing straight to your desktop workstation.',
+            'Take your entire sermon library and offline Bible workspace anywhere. Parchments runs natively on Android (.apk) with persistent Documents/Parchments phone folder storage and on iOS/iPadOS as an installable Safari PWA — featuring split-screen Bible & notes, full-viewport touch drawers, safe-area notch ergonomics, touch drag-and-drop file organization, and zero-cloud Wi-Fi QR pairing straight to your desktop workstation.',
         highlights: [
-            'Native Android APK with persistent `Documents/Parchments` local Markdown folder storage',
+            'Native Android APK with persistent Documents/Parchments local Markdown folder storage',
             'Split-view mobile Bible + Sermon Editor with collapsible bottom sheet & >=44px touch targets',
             'Instant Desktop ↔ Phone Wi-Fi & Air-Gap QR sharing with zero cloud accounts',
             'Works 100% offline in Airplane Mode — ideal for hospital visits, travel, and sanctuary prep',
@@ -831,7 +831,7 @@ export const FeaturesPage: React.FC = () => {
                         </h1>
 
                         <p className="text-base sm:text-lg text-white/65 max-w-3xl leading-relaxed">
-                            Uncropped, live screenshots of every capability inside Parchments — from instant Scripture hover tooltips, `[[double-bracket]]` auto-quotes, synchronized parallel Bibles, Hebrew/Greek interlinear, and offline theological voice dictation to the 8-studio Scripture Atlas, 6 Sanctuary Themes, Sunday Pulpit Mode, and zero-server Air-Gap QR sharing. Click any screenshot to inspect it at full resolution.
+                            Uncropped, live screenshots of every capability inside Parchments — from instant Scripture hover tooltips, [[double-bracket]] auto-quotes, synchronized parallel Bibles, Hebrew/Greek interlinear, and offline theological voice dictation to the 8-studio Scripture Atlas, 6 Sanctuary Themes, Sunday Pulpit Mode, and zero-server Air-Gap QR sharing. Click any screenshot to inspect it at full resolution.
                         </p>
 
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 border-t border-white/10">
@@ -900,7 +900,7 @@ export const FeaturesPage: React.FC = () => {
                             Living Scripture Editor: Tooltips, [[Auto-Quotes]] &amp; Tables
                         </h2>
                         <p className="text-sm sm:text-base text-white/65 leading-relaxed">
-                            Parchments is built around how pastors, scholars, and Bible students write every day. Auto-linked Scripture tooltips, `[[double-bracket]]` quote expansion, IDE Document Tabs, and lossless GFM Markdown tables keep your thoughts moving without ever breaking focus.
+                            Parchments is built around how pastors, scholars, and Bible students write every day. Auto-linked Scripture tooltips, [[double-bracket]] quote expansion, IDE Document Tabs, and lossless GFM Markdown tables keep your thoughts moving without ever breaking focus.
                         </p>
                     </div>
 
@@ -1266,7 +1266,7 @@ export const FeaturesPage: React.FC = () => {
                             Hands-Free AI, Zero-Server Sharing &amp; Lifetime Ownership
                         </h2>
                         <p className="text-sm sm:text-base text-white/65 leading-relaxed">
-                            Dictate biblical names and Scripture references 100% offline with on-device Whisper AI, share privately over Air-Gap QR or local Wi-Fi, keep portable `.md` files forever on Desktop and Android, and publish cleanly to Word or PDF.
+                            Dictate biblical names and Scripture references 100% offline with on-device Whisper AI, share privately over Air-Gap QR or local Wi-Fi, keep portable .md files forever on Desktop and Android, and publish cleanly to Word or PDF.
                         </p>
                     </div>
 

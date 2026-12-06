@@ -886,9 +886,10 @@ export const ScriptureAtlasMode: React.FC = () => {
                                     (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" className="underline">CC BY-SA 4.0</a>)
                                 </li>
                                 <li>
-                                    Opt-in Live Modern Map Tiles:{' '}
-                                    <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline hover:text-amber-500">© OpenStreetMap contributors (ODbL)</a> &amp;{' '}
-                                    <a href="https://carto.com/attributions" target="_blank" rel="noreferrer" className="underline hover:text-amber-500">© CARTO</a> (non-commercial opt-in basemap)
+                                    Opt-in Live Modern Map Vectors:{' '}
+                                    <a href="https://openfreemap.org/" target="_blank" rel="noreferrer" className="underline hover:text-amber-500">© OpenFreeMap</a>,{' '}
+                                    <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer" className="underline hover:text-amber-500">© OpenMapTiles</a> &amp;{' '}
+                                    <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline hover:text-amber-500">© OpenStreetMap contributors (ODbL)</a>
                                 </li>
                                 <li>
                                     Opt-in Museum Photography:{' '}

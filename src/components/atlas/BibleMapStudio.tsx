@@ -1,15 +1,15 @@
 /**
  * BibleMapStudio v2 — High-Resolution Natural Earth 1:50m (CC0) 2D Topographic Vector Bible Map
- * with Compare-to-Today's-Map (Offline Modern Borders + Opt-in Online CARTO/OpenStreetMap Tile Overlay),
+ * with Compare-to-Today's-Map (Offline Modern Borders + Zero-API-Key OpenFreeMap & MapLibre GL JS Overlay),
  * Ornate Compass Rose (N/S/E/W), Distance & Walking-Days Ruler, Location Confidence ⓘ Explainer,
  * 31 Whole-Bible Character Journeys (incl. 7 Churches of Revelation), 6 Empires, 12 Tribes & 26 Battles!
  *
  * Attributions:
  *  - Offline coastlines & borders: Natural Earth 1:50m (CC0 Public Domain) via world-atlas
  *  - Biblical site coordinates & confidence: OpenBible.info Bible Geocoding Data (CC BY 4.0)
- *  - Optional Live Modern Map tiles: © OpenStreetMap contributors, © CARTO (opt-in online only)
+ *  - Optional Live Modern Map: © OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors (ODbL)
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     ZoomIn,
     ZoomOut,
@@ -59,6 +59,9 @@ import {
     escapeAtlasHtml,
 } from '@/lib/atlas/atlasNoteBridge';
 import { fetchCuratedWikimediaContext, type WikiContextCard } from '@/lib/atlas/atlasDataService';
+import type { LiveMapStatus } from './LiveMapLibreUnderlay';
+
+const LiveMapLibreUnderlay = lazy(() => import('./LiveMapLibreUnderlay'));
 
 interface Ne50mCountry {
     id: string;
@@ -70,7 +73,7 @@ interface Ne50mPayload {
     countries: Ne50mCountry[];
 }
 
-// Web Mercator projection utilities (enables sub-pixel alignment with OpenStreetMap / CARTO tiles!)
+// Web Mercator projection utilities (matches MapLibre GL JS & standard OpenMapTiles Mercator math)
 function lonToWorldX(lon: number): number {
     return (lon + 180) / 360;
 }
@@ -87,20 +90,20 @@ function worldYToLat(wy: number): number {
     return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
 }
 
-// Module-level caches for instant re-renders
+// Module-level cache for instant re-renders
 let cachedNe50m: Ne50mCountry[] | null = null;
-const tileImageCache = new Map<string, HTMLImageElement | 'loading' | 'error'>();
-const MAX_TILE_CACHE_ENTRIES = 160;
 
-function setTileCacheEntry(key: string, value: HTMLImageElement | 'loading' | 'error') {
-    if (tileImageCache.has(key)) {
-        tileImageCache.delete(key);
-    } else if (tileImageCache.size >= MAX_TILE_CACHE_ENTRIES) {
-        const oldestKey = tileImageCache.keys().next().value;
-        if (oldestKey) tileImageCache.delete(oldestKey);
-    }
-    tileImageCache.set(key, value);
-}
+const MODERN_ANCHOR_CITIES: Array<{ name: string; lon: number; lat: number }> = [
+    { name: 'Tel Aviv', lon: 34.78, lat: 32.08 },
+    { name: 'Amman', lon: 35.93, lat: 31.95 },
+    { name: 'Beirut', lon: 35.50, lat: 33.89 },
+    { name: 'Cairo', lon: 31.24, lat: 30.04 },
+    { name: 'Baghdad', lon: 44.37, lat: 33.31 },
+    { name: 'Istanbul', lon: 28.98, lat: 41.01 },
+    { name: 'Ankara', lon: 32.86, lat: 39.93 },
+    { name: 'Athens', lon: 23.73, lat: 37.98 },
+    { name: 'Rome', lon: 12.50, lat: 41.90 },
+];
 
 interface BibleMapStudioProps {
     isDark: boolean;
@@ -125,11 +128,13 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
 }) => {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
-    const isMountedRef = useRef(true);
+    const liveCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const lastAppliedDeepLinkRef = useRef<string>('');
     const [canvasSize, setCanvasSize] = useState({ width: 920, height: 580 });
     const [ne50mCountries, setNe50mCountries] = useState<Ne50mCountry[] | null>(cachedNe50m);
-    const [tileRenderTick, setTileRenderTick] = useState(0);
+    const [liveMapStatus, setLiveMapStatus] = useState<LiveMapStatus>('loading');
+    const [liveMapErrorMsg, setLiveMapErrorMsg] = useState<string | null>(null);
+    const [liveResetNonce, setLiveResetNonce] = useState(0);
     const [showPinConfidenceHelp, setShowPinConfidenceHelp] = useState(false);
 
     // Web Mercator camera: zoomLevel ~ 4.2 (full Bible World) .. 10.5 (street-level Jerusalem!)
@@ -152,10 +157,19 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
     // Compare to Today's Map & Ruler Tools
     const [showModernBorders, setShowModernBorders] = useState(true);
     const [liveModernTiles, setLiveModernTiles] = useState(false);
-    const [modernOpacity, setModernOpacity] = useState(0.72);
+    const [modernOpacity, setModernOpacity] = useState(0.92);
     const [rulerActive, setRulerActive] = useState(false);
     const [rulerPoints, setRulerPoints] = useState<BiblicalPlace[]>([]);
     const [showConfidenceInfo, setShowConfidenceInfo] = useState(false);
+
+    const handleLiveStatusChange = useCallback((status: LiveMapStatus, detail?: string) => {
+        setLiveMapStatus(status);
+        setLiveMapErrorMsg(status === 'error' ? detail || 'Live map unavailable' : null);
+    }, []);
+
+    const handleLiveCanvasReady = useCallback((canvas: HTMLCanvasElement | null) => {
+        liveCanvasRef.current = canvas;
+    }, []);
 
     // Active Selections & Map Layers
     const [activeJourneyId, setActiveJourneyId] = useState<string | null>(
@@ -269,27 +283,18 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
         setMobileDrawerOpen(false);
     }, []);
 
-    // Track unmount & retry errored map tiles when network reconnects
+    // Retry Live Map automatically if connection returns after an offline error
     useEffect(() => {
-        isMountedRef.current = true;
         const onOnline = () => {
-            let cleared = false;
-            for (const [k, v] of tileImageCache.entries()) {
-                if (v === 'error') {
-                    tileImageCache.delete(k);
-                    cleared = true;
-                }
-            }
-            if (cleared && isMountedRef.current) {
-                setTileRenderTick((t) => t + 1);
+            if (liveModernTiles && liveMapStatus === 'error') {
+                setLiveMapStatus('loading');
+                setLiveMapErrorMsg(null);
+                setLiveResetNonce((n) => n + 1);
             }
         };
         window.addEventListener('online', onOnline);
-        return () => {
-            isMountedRef.current = false;
-            window.removeEventListener('online', onOnline);
-        };
-    }, []);
+        return () => window.removeEventListener('online', onOnline);
+    }, [liveModernTiles, liveMapStatus]);
 
     // Apply deep-links ONCE per distinct deep-link request (never reset on window/canvas resize!)
     useEffect(() => {
@@ -362,7 +367,7 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
         return () => obs.disconnect();
     }, []);
 
-    // 60 FPS HiDPI 2D Topographic Vector + Optional Live Modern Tile Canvas Renderer
+    // 60 FPS HiDPI 2D Topographic Vector Canvas Renderer (composites cleanly over OpenFreeMap MapLibre GL underlay)
     useEffect(() => {
         const canvas = canvasRef.current;
         if (!canvas) return;
@@ -374,27 +379,34 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
         canvas.width = Math.floor(w * dpr);
         canvas.height = Math.floor(h * dpr);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
 
         const proj = (lon: number, lat: number) => lonLatToScreen(lon, lat, w, h, camera);
-        const worldPx = 256 * Math.pow(2, camera.zoom);
-        const centerWX = lonToWorldX(camera.lon) * worldPx;
-        const centerWY = latToWorldY(camera.lat) * worldPx;
+        const liveUnderlayReady = liveModernTiles && liveMapStatus === 'ready';
+        const baseLayerAlpha = liveUnderlayReady ? Math.max(0, 1 - modernOpacity) : 1;
 
-        // 1. Sea / Ocean Backdrop
-        const seaGrad = ctx.createLinearGradient(0, 0, 0, h);
-        if (isDark) {
-            seaGrad.addColorStop(0, '#071326');
-            seaGrad.addColorStop(1, '#0b1c36');
-        } else {
-            seaGrad.addColorStop(0, '#cfe2ec');
-            seaGrad.addColorStop(1, '#bfd7e4');
+        // 1. Sea / Ocean Backdrop (fades transparently when OpenFreeMap Live Map is active)
+        if (baseLayerAlpha > 0.02) {
+            ctx.save();
+            ctx.globalAlpha = baseLayerAlpha;
+            const seaGrad = ctx.createLinearGradient(0, 0, 0, h);
+            if (isDark) {
+                seaGrad.addColorStop(0, '#071326');
+                seaGrad.addColorStop(1, '#0b1c36');
+            } else {
+                seaGrad.addColorStop(0, '#cfe2ec');
+                seaGrad.addColorStop(1, '#bfd7e4');
+            }
+            ctx.fillStyle = seaGrad;
+            ctx.fillRect(0, 0, w, h);
+            ctx.restore();
         }
-        ctx.fillStyle = seaGrad;
-        ctx.fillRect(0, 0, w, h);
 
         // 2. Cartographic Lat/Lon Graticule
         ctx.save();
-        ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.08)' : 'rgba(100, 82, 54, 0.09)';
+        ctx.strokeStyle = isDark
+            ? `rgba(148, 163, 184, ${liveUnderlayReady ? 0.14 : 0.08})`
+            : `rgba(100, 82, 54, ${liveUnderlayReady ? 0.13 : 0.09})`;
         ctx.lineWidth = 0.8;
         const step = camera.zoom >= 6.8 ? 2 : 5;
         for (let lon = 5; lon <= 58; lon += step) {
@@ -415,18 +427,16 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
         }
         ctx.restore();
 
-        // 3. High-Res Natural Earth 1:50m Vector Landmasses (with instant fallback)
+        // 3. High-Res Natural Earth 1:50m Vector Landmasses & Modern Political Borders
         ctx.save();
         if (ne50mCountries && ne50mCountries.length > 0) {
-            ctx.fillStyle = isDark ? '#162033' : '#f1e7d2';
-            ctx.strokeStyle = showModernBorders
+            const borderStroke = showModernBorders
                 ? isDark
-                    ? 'rgba(224, 180, 90, 0.34)'
-                    : 'rgba(140, 104, 54, 0.42)'
+                    ? 'rgba(251, 191, 36, 0.36)'
+                    : 'rgba(140, 104, 54, 0.44)'
                 : isDark
                     ? 'rgba(224, 180, 90, 0.14)'
                     : 'rgba(140, 104, 54, 0.18)';
-            ctx.lineWidth = showModernBorders ? 0.95 : 0.65;
 
             for (const country of ne50mCountries) {
                 for (const ring of country.rings) {
@@ -438,11 +448,21 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                         else ctx.lineTo(x, y);
                     }
                     ctx.closePath();
-                    ctx.fill();
-                    ctx.stroke();
+                    if (baseLayerAlpha > 0.02) {
+                        ctx.globalAlpha = baseLayerAlpha;
+                        ctx.fillStyle = isDark ? '#162033' : '#f1e7d2';
+                        ctx.fill();
+                    }
+                    if (!liveUnderlayReady || showModernBorders) {
+                        ctx.globalAlpha = liveUnderlayReady ? 0.55 : 1;
+                        ctx.strokeStyle = borderStroke;
+                        ctx.lineWidth = showModernBorders ? 0.95 : 0.65;
+                        ctx.stroke();
+                    }
                 }
             }
-        } else {
+        } else if (baseLayerAlpha > 0.02) {
+            ctx.globalAlpha = baseLayerAlpha;
             for (const poly of MAP_LANDMASSES) {
                 if (poly.points.length < 3) continue;
                 ctx.beginPath();
@@ -461,63 +481,28 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
         }
         ctx.restore();
 
-        // 4. Opt-In Online LIVE MODERN MAP Overlay (CARTO Positron / Dark Matter — OpenStreetMap!)
-        if (liveModernTiles) {
-            const tileZ = Math.max(4, Math.min(11, Math.round(camera.zoom)));
-            const n = Math.pow(2, tileZ);
-            const scale = worldPx / (256 * n);
-            const tileDrawSize = 256 * scale;
-
-            const leftWX = centerWX - w / 2;
-            const rightWX = centerWX + w / 2;
-            const topWY = centerWY - h / 2;
-            const bottomWY = centerWY + h / 2;
-
-            const minTX = Math.max(0, Math.floor(leftWX / tileDrawSize));
-            const maxTX = Math.min(n - 1, Math.floor(rightWX / tileDrawSize));
-            const minTY = Math.max(0, Math.floor(topWY / tileDrawSize));
-            const maxTY = Math.min(n - 1, Math.floor(bottomWY / tileDrawSize));
-
-            const styleSlug = isDark ? 'dark_all' : 'rastertiles/voyager';
-            ctx.save();
-            ctx.globalAlpha = modernOpacity;
-            for (let tx = minTX; tx <= maxTX; tx++) {
-                for (let ty = minTY; ty <= maxTY; ty++) {
-                    const key = `${styleSlug}/${tileZ}/${tx}/${ty}`;
-                    const cached = tileImageCache.get(key);
-                    const dx = w / 2 + tx * tileDrawSize - centerWX;
-                    const dy = h / 2 + ty * tileDrawSize - centerWY;
-                    if (cached && cached !== 'loading' && cached !== 'error') {
-                        ctx.drawImage(cached, dx, dy, tileDrawSize + 0.6, tileDrawSize + 0.6);
-                    } else if (!cached) {
-                        setTileCacheEntry(key, 'loading');
-                        const img = new Image();
-                        img.crossOrigin = 'anonymous';
-                        const sub = ['a', 'b', 'c', 'd'][(tx + ty) % 4];
-                        img.onload = () => {
-                            setTileCacheEntry(key, img);
-                            if (isMountedRef.current) setTileRenderTick((t) => t + 1);
-                        };
-                        img.onerror = () => {
-                            setTileCacheEntry(key, 'error');
-                        };
-                        img.src = `https://${sub}.basemaps.cartocdn.com/${styleSlug}/${tileZ}/${tx}/${ty}.png`;
-                    }
-                }
-            }
-            ctx.restore();
-        }
-
-        // 5. Modern Country Names Watermark (when Modern Borders ON & live tiles aren't fully opaque)
-        if (showModernBorders && (!liveModernTiles || modernOpacity < 0.45)) {
+        // 4. Offline Modern Country Names & Modern Capital Anchors (visible offline or at low Live blend)
+        if (showModernBorders && (!liveUnderlayReady || modernOpacity < 0.45)) {
             ctx.save();
             ctx.textAlign = 'center';
             ctx.font = '700 9.5px Inter, system-ui, sans-serif';
-            ctx.fillStyle = isDark ? 'rgba(224, 180, 90, 0.34)' : 'rgba(110, 82, 42, 0.44)';
+            ctx.fillStyle = isDark ? 'rgba(224, 180, 90, 0.36)' : 'rgba(110, 82, 42, 0.46)';
             for (const mc of MODERN_COUNTRY_LABELS) {
                 const p = proj(mc.lon, mc.lat);
                 if (p.x < 0 || p.x > w || p.y < 0 || p.y > h) continue;
                 ctx.fillText(mc.name, p.x, p.y);
+            }
+            if (camera.zoom >= 5.2) {
+                ctx.font = 'italic 600 8.5px Inter, system-ui, sans-serif';
+                ctx.fillStyle = isDark ? 'rgba(56, 189, 248, 0.48)' : 'rgba(30, 80, 120, 0.55)';
+                for (const city of MODERN_ANCHOR_CITIES) {
+                    const p = proj(city.lon, city.lat);
+                    if (p.x < 0 || p.x > w || p.y < 0 || p.y > h) continue;
+                    ctx.beginPath();
+                    ctx.rect(p.x - 1.5, p.y - 1.5, 3, 3);
+                    ctx.fill();
+                    ctx.fillText(city.name, p.x, p.y + 10);
+                }
             }
             ctx.restore();
         }
@@ -555,7 +540,7 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
         }
 
         // 7. Inland Seas & Major Biblical Rivers (drawn cleanly unless covered by opaque live tiles)
-        if (!liveModernTiles || modernOpacity < 0.7) {
+        if (!liveUnderlayReady || modernOpacity < 0.7) {
             ctx.save();
             for (const water of MAP_INLAND_WATERS) {
                 ctx.beginPath();
@@ -589,7 +574,7 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
         }
 
         // 8. Geographic Sea & River Labels
-        if (!liveModernTiles || modernOpacity < 0.55) {
+        if (!liveUnderlayReady || modernOpacity < 0.55) {
             const seaLabels: Array<{ text: string; lon: number; lat: number; minZoom: number }> = [
                 { text: 'MEDITERRANEAN SEA', lon: 25.0, lat: 33.8, minZoom: 3.5 },
                 { text: 'RED SEA', lon: 36.4, lat: 24.5, minZoom: 3.5 },
@@ -869,8 +854,8 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
         ne50mCountries,
         showModernBorders,
         liveModernTiles,
+        liveMapStatus,
         modernOpacity,
-        tileRenderTick,
         rulerActive,
         rulerPoints,
         activeJourney,
@@ -1035,9 +1020,40 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
         }
     };
 
-    const mapCreditHtml = liveModernTiles
-        ? '<p><em>Map Data: Natural Earth (CC0) · OpenBible.info (CC BY 4.0) · © OpenStreetMap contributors · © CARTO</em></p>'
-        : '<p><em>Map Data: Natural Earth 1:50m (CC0) · OpenBible.info (CC BY 4.0)</em></p>';
+    const captureCompositeMapSnapshot = useCallback((): string | undefined => {
+        const overlay = canvasRef.current;
+        if (!overlay) return undefined;
+        const underlay = liveCanvasRef.current;
+        if (
+            liveModernTiles &&
+            liveMapStatus === 'ready' &&
+            underlay &&
+            underlay.width > 0 &&
+            underlay.height > 0
+        ) {
+            try {
+                const comp = document.createElement('canvas');
+                comp.width = overlay.width;
+                comp.height = overlay.height;
+                const cctx = comp.getContext('2d');
+                if (cctx) {
+                    cctx.fillStyle = isDark ? '#071326' : '#cfe2ec';
+                    cctx.fillRect(0, 0, comp.width, comp.height);
+                    cctx.drawImage(underlay, 0, 0, comp.width, comp.height);
+                    cctx.drawImage(overlay, 0, 0, comp.width, comp.height);
+                    return comp.toDataURL('image/png');
+                }
+            } catch {
+                // Fall back to overlay snapshot if WebGL readback fails
+            }
+        }
+        return captureCanvasSnapshot(overlay);
+    }, [liveModernTiles, liveMapStatus, isDark]);
+
+    const mapCreditHtml =
+        liveModernTiles && liveMapStatus === 'ready'
+            ? '<p><em>Map Data: Natural Earth (CC0) · OpenBible.info (CC BY 4.0) · © OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors</em></p>'
+            : '<p><em>Map Data: Natural Earth 1:50m (CC0) · OpenBible.info (CC BY 4.0)</em></p>';
 
     const handleSendJourneyToNote = (includeSnapshot: boolean) => {
         if (!activeJourney) return;
@@ -1052,7 +1068,7 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
             reference: activeJourney.scriptureSpan,
             html,
             summary: `${activeJourney.stops.length} stops · ${activeJourney.distanceNote}`,
-            imageDataUrl: includeSnapshot ? captureCanvasSnapshot(canvasRef.current) : undefined,
+            imageDataUrl: includeSnapshot ? captureCompositeMapSnapshot() : undefined,
             sourceWing: 'bible-map',
         });
     };
@@ -1073,7 +1089,7 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
             reference: battle.scriptureRef,
             html,
             summary: `${battle.dateApprox} · Victor: ${battle.victor}`,
-            imageDataUrl: captureCanvasSnapshot(canvasRef.current),
+            imageDataUrl: captureCompositeMapSnapshot(),
             sourceWing: 'bible-battles',
         });
     };
@@ -1098,7 +1114,7 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
             reference: ref,
             html: `<h2>${escapeAtlasHtml(title)}</h2><p>${escapeAtlasHtml(selectedPlace?.summary || activeEmpire?.summary || 'Topographic Bible map view from Scripture Atlas Lab.')}</p>${mapCreditHtml}`,
             summary: ref,
-            imageDataUrl: captureCanvasSnapshot(canvasRef.current),
+            imageDataUrl: captureCompositeMapSnapshot(),
             sourceWing: 'bible-map',
         });
     };
@@ -1165,28 +1181,43 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                                         ? 'bg-sky-500/20 text-sky-400 border-sky-500/40'
                                         : 'border-light-border dark:border-dark-border opacity-65'
                                 }`}
-                                title="Opt-in online OpenStreetMap / CARTO modern map overlay"
+                                title="Opt-in online OpenFreeMap / OpenStreetMap modern vector map overlay (zero API key)"
                             >
                                 <Globe size={10} /> Live Map
                             </button>
                         </div>
                     </div>
                     {liveModernTiles && (
-                        <div className="flex items-center gap-2 text-[10px]">
-                            <span className="opacity-65 shrink-0">Blend:</span>
-                            <input
-                                type="range"
-                                aria-label="Modern map overlay opacity"
-                                min={0.15}
-                                max={1}
-                                step={0.05}
-                                value={modernOpacity}
-                                onChange={(e) => setModernOpacity(parseFloat(e.target.value))}
-                                className="flex-1 accent-sky-500 cursor-pointer"
-                            />
-                            <span className="font-mono text-[9.5px] opacity-75 w-8 text-right">
-                                {Math.round(modernOpacity * 100)}%
-                            </span>
+                        <div className="space-y-1">
+                            <div className="flex items-center gap-2 text-[10px]">
+                                <span className="opacity-65 shrink-0">Blend:</span>
+                                <input
+                                    type="range"
+                                    aria-label="Modern map overlay opacity"
+                                    min={0.15}
+                                    max={1}
+                                    step={0.05}
+                                    value={modernOpacity}
+                                    onChange={(e) => setModernOpacity(parseFloat(e.target.value))}
+                                    className="flex-1 accent-sky-500 cursor-pointer"
+                                />
+                                <span className="font-mono text-[9.5px] opacity-75 w-8 text-right">
+                                    {Math.round(modernOpacity * 100)}%
+                                </span>
+                            </div>
+                            {liveMapStatus === 'loading' && (
+                                <p className="text-[9.5px] text-sky-500 font-semibold flex items-center gap-1">
+                                    <Loader2 size={10} className="animate-spin" /> Loading OpenFreeMap vectors...
+                                </p>
+                            )}
+                            {liveMapStatus === 'error' && (
+                                <p
+                                    data-testid="map-live-fallback-notice"
+                                    className="text-[9.5px] text-amber-600 dark:text-amber-400 font-semibold leading-tight"
+                                >
+                                    {liveMapErrorMsg || 'Live map unavailable offline'} — using crisp Natural Earth borders.
+                                </p>
+                            )}
                         </div>
                     )}
                 </div>
@@ -1451,7 +1482,7 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                                                     reference: emp.scriptureLink,
                                                     html: `<h2>${escapeAtlasHtml(emp.name)} (${escapeAtlasHtml(emp.period)})</h2><p><strong>Capital:</strong> ${escapeAtlasHtml(emp.capital)} · <strong>Scripture:</strong> ${escapeAtlasHtml(emp.scriptureLink)}</p><p>${escapeAtlasHtml(emp.summary)}</p>`,
                                                     summary: `${emp.period} · Capital: ${emp.capital}`,
-                                                    imageDataUrl: captureCanvasSnapshot(canvasRef.current),
+                                                    imageDataUrl: captureCompositeMapSnapshot(),
                                                     sourceWing: 'bible-map',
                                                 });
                                             }}
@@ -1506,7 +1537,7 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
             {/* Open-License Cartographic Attribution Footer */}
             <div className="px-3 py-2 border-t border-light-border dark:border-dark-border text-[9.5px] opacity-70 leading-snug shrink-0">
                 Natural Earth 1:50m (CC0) · OpenBible.info (CC BY 4.0)
-                {liveModernTiles && ' · © OpenStreetMap & CARTO'}
+                {liveModernTiles && ' · © OpenFreeMap · OpenStreetMap'}
             </div>
         </div>
     );
@@ -1523,6 +1554,19 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
 
             {/* Interactive 2D Map Stage */}
             <div ref={containerRef} className="flex-1 min-w-0 h-full relative overflow-hidden select-none">
+                {liveModernTiles && (
+                    <Suspense fallback={null}>
+                        <LiveMapLibreUnderlay
+                            key={liveResetNonce}
+                            isDark={isDark}
+                            camera={camera}
+                            width={canvasSize.width}
+                            height={canvasSize.height}
+                            onStatusChange={handleLiveStatusChange}
+                            onCanvasReady={handleLiveCanvasReady}
+                        />
+                    </Suspense>
+                )}
                 <canvas
                     ref={canvasRef}
                     data-testid="bible-map-canvas"
@@ -1534,7 +1578,7 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                         dragRef.current.active = false;
                         setHoveredPlace(null);
                     }}
-                    className={`w-full h-full block touch-none ${rulerActive ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
+                    className={`relative z-[5] w-full h-full block touch-none ${rulerActive ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
                 />
 
                 {/* Top-Left Mobile Drawer Trigger + Desktop Preset Views */}
@@ -1959,12 +2003,30 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                     </div>
                 )}
 
-                {/* Mandatory On-Canvas OSM + CARTO Attribution Pill (visible on Desktop & Mobile whenever Live Modern Map is ON!) */}
+                {/* Mandatory On-Canvas OpenFreeMap + OpenMapTiles + OSM Attribution Pill */}
                 {liveModernTiles && (
                     <div
                         data-testid="map-osm-attribution"
-                        className="absolute bottom-2 right-2 z-20 px-2 py-0.5 rounded-md bg-light-surface/90 dark:bg-dark-surface/90 border border-light-border dark:border-dark-border text-[9px] font-semibold backdrop-blur-sm shadow-sm flex items-center gap-1"
+                        className="absolute bottom-2 right-2 z-20 px-2 py-0.5 rounded-md bg-light-surface/92 dark:bg-dark-surface/92 border border-light-border dark:border-dark-border text-[9px] font-semibold backdrop-blur-sm shadow-sm flex items-center gap-1 flex-wrap"
                     >
+                        <a
+                            href="https://openfreemap.org/"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline hover:text-primary"
+                        >
+                            © OpenFreeMap
+                        </a>
+                        <span>·</span>
+                        <a
+                            href="https://openmaptiles.org/"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline hover:text-primary"
+                        >
+                            © OpenMapTiles
+                        </a>
+                        <span>·</span>
                         <a
                             href="https://www.openstreetmap.org/copyright"
                             target="_blank"
@@ -1972,15 +2034,6 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                             className="underline hover:text-primary"
                         >
                             © OpenStreetMap contributors
-                        </a>
-                        <span>·</span>
-                        <a
-                            href="https://carto.com/attributions"
-                            target="_blank"
-                            rel="noreferrer"
-                            className="underline hover:text-primary"
-                        >
-                            © CARTO
                         </a>
                     </div>
                 )}

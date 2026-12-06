@@ -81,6 +81,7 @@
     "html5-qrcode": "^2.3.8",
     "lodash": "^4.17.21",
     "lucide-react": "^0.562.0",
+    "maplibre-gl": "^6.21.0",
     "markdown-it": "^15.0.2",
     "qrcode.react": "^4.2.0",
     "react": "^19.2.0",

@@ -3,7 +3,7 @@
  * Searches simultaneously across:
  *  - All 66 Bible Books
  *  - All 30 Character Journeys & 26 Biblical Battles
- *  - All 10 Historical & Prophesied Dimension Blueprints
+ *  - All 14 Historical & Prophesied Dimension Blueprints & Cutaway Plates
  *  - All Patriarchs, Genealogies, Priesthood, Judges, Kings & Herods
  *  - All 12 Timeline Epochs & 7 Biblical Feasts
  *  - Names of God, Messianic Prophecies, Parables/Miracles & Archaeology Witnesses!

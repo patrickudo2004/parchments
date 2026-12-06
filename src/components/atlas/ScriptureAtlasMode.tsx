@@ -284,9 +284,6 @@ export const ScriptureAtlasMode: React.FC = () => {
                         <div className="leading-tight">
                             <div className="flex items-center gap-1.5">
                                 <span className="font-black text-sm tracking-tight">Scripture Atlas</span>
-                                <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-amber-500/20 text-amber-500 border border-amber-500/30">
-                                    Lab
-                                </span>
                             </div>
                         </div>
                     </div>
@@ -837,7 +834,7 @@ export const ScriptureAtlasMode: React.FC = () => {
                             </button>
                         </div>
                         <p className="text-xs leading-relaxed opacity-85">
-                            Parchments&apos; <strong>Scripture Atlas Lab</strong> combines a 60 FPS Radial Halo Ring, Canonical Library Wall, 2D Topographic Bible Map, Architectural Scale Studio, Genealogies &amp; Kings, Live Biblical/Hebrew/Greek Calendar, and Study Vault over your offline cross-reference graph ({graph?.totalVerseLinks.toLocaleString() || '310,231'} weighted links).
+                            Parchments&apos; <strong>Scripture Atlas</strong> combines a 60 FPS Radial Halo Ring, Canonical Library Wall, 2D Topographic Bible Map, Architectural Scale Studio, Genealogies &amp; Kings, Live Biblical/Hebrew/Greek Calendar, and Study Vault over your offline cross-reference graph ({graph?.totalVerseLinks.toLocaleString() || '310,231'} weighted links).
                         </p>
                         <div
                             className={`rounded-xl p-3.5 border space-y-2 text-xs ${

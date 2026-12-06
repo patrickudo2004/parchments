@@ -143,7 +143,7 @@ export const MenuBar: React.FC = () => {
                     `).run();
                 }
                 break;
-            case 'Scripture Atlas Lab': openScriptureAtlas(); break;
+            case 'Scripture Atlas': openScriptureAtlas(); break;
             case 'Word Count': {
                 const t = liveEditor?.getText() || '';
                 showToast(`Word Count: ${(t.trim() ? t.trim().split(/\s+/).length : 0).toLocaleString()} words`, 'info');
@@ -198,7 +198,7 @@ export const MenuBar: React.FC = () => {
                 { label: 'Zoom In', shortcut: 'Ctrl++' },
                 { label: 'Zoom Out', shortcut: 'Ctrl+-' },
                 { type: 'separator' },
-                { label: 'Scripture Atlas Lab', shortcut: '' },
+                { label: 'Scripture Atlas', shortcut: '' },
             ]
         },
         {
@@ -215,7 +215,7 @@ export const MenuBar: React.FC = () => {
         {
             label: 'Tools',
             items: [
-                { label: 'Scripture Atlas Lab', shortcut: '' },
+                { label: 'Scripture Atlas', shortcut: '' },
                 { label: 'Strong\'s Lookup', shortcut: '' },
                 { label: 'Voice Dictation', shortcut: 'Ctrl+Shift+R' },
                 { type: 'separator' },

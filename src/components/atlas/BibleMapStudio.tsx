@@ -1112,7 +1112,7 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
         onSendToNote({
             title,
             reference: ref,
-            html: `<h2>${escapeAtlasHtml(title)}</h2><p>${escapeAtlasHtml(selectedPlace?.summary || activeEmpire?.summary || 'Topographic Bible map view from Scripture Atlas Lab.')}</p>${mapCreditHtml}`,
+            html: `<h2>${escapeAtlasHtml(title)}</h2><p>${escapeAtlasHtml(selectedPlace?.summary || activeEmpire?.summary || 'Topographic Bible map view from Scripture Atlas.')}</p>${mapCreditHtml}`,
             summary: ref,
             imageDataUrl: captureCompositeMapSnapshot(),
             sourceWing: 'bible-map',

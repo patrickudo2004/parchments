@@ -104,7 +104,7 @@ export const TopBar: React.FC = () => {
                     data-testid="topbar-atlas-btn"
                     onClick={() => openScriptureAtlas()}
                     className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-500/12 text-indigo-600 dark:text-indigo-300 border border-indigo-500/25 text-xs font-black uppercase tracking-widest rounded-full hover:bg-indigo-500/20 transition-all active:scale-95 shrink-0 cursor-pointer"
-                    title="Scripture Atlas (Experimental Visual Bible Explorer)"
+                    title="Scripture Atlas — Visual Bible Explorer, Maps, Scale, Lineages & Calendar"
                 >
                     <Compass size={13} />
                     <span className="hidden md:inline">Atlas</span>

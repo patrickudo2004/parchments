@@ -24,6 +24,7 @@ import {
     ScrollText,
     Table as TableIcon,
     Keyboard,
+    Columns,
 } from 'lucide-react';
 
 interface GalleryImage {
@@ -52,7 +53,6 @@ interface ThemePresetItem {
     mode: 'Light' | 'Dark';
     surfaceHex: string;
     accentHex: string;
-    textHex: string;
     description: string;
     image: string;
 }
@@ -67,16 +67,172 @@ interface FeatureDetailCard {
     imageAlt: string;
     imageCaption: string;
     badge?: string;
+    isPortrait?: boolean;
+    altView?: {
+        labelA: string;
+        labelB: string;
+        srcB: string;
+        altB: string;
+        captionB: string;
+    };
 }
 
 const NAV_SECTIONS = [
-    { id: 'atlas', num: '01', label: 'Scripture Atlas', icon: Compass },
-    { id: 'themes', num: '02', label: 'Sanctuary Themes', icon: Palette },
-    { id: 'languages', num: '03', label: 'Bible & Languages', icon: Languages },
-    { id: 'editor', num: '04', label: 'Editorial Studio', icon: FileText },
-    { id: 'pulpit', num: '05', label: 'Lectio & Pulpit', icon: Presentation },
-    { id: 'privacy', num: '06', label: 'AI, Sharing & Vault', icon: ShieldCheck },
+    { id: 'editor', num: '01', label: 'Living Editor', icon: FileText },
+    { id: 'parallel', num: '02', label: 'Parallel & Library', icon: Columns },
+    { id: 'languages', num: '03', label: 'Languages & Search', icon: Languages },
+    { id: 'atlas', num: '04', label: 'Scripture Atlas', icon: Compass },
+    { id: 'themes', num: '05', label: 'Sanctuary Themes', icon: Palette },
+    { id: 'pulpit', num: '06', label: 'Lectio & Pulpit', icon: Presentation },
+    { id: 'privacy', num: '07', label: 'Dictation, Share & Vault', icon: ShieldCheck },
 ] as const;
+
+const EDITOR_FEATURES: FeatureDetailCard[] = [
+    {
+        id: 'hover-tooltips',
+        eyebrow: 'SMART SCRIPTURE AUTO-DETECTION · ZERO CONTEXT-SWITCHING',
+        title: 'Live Decrypted Scripture Hover Tooltips & 1-Click Reference Scan',
+        description:
+            'Write naturally and let Parchments turn every citation in your study notes—including complex ranges (`Psalm 23:1–3`), discontinuous verses (`1 Cor 14:4, 14–15`), and chained chapters (`Gen 6:13; 7:4`)—into living links. Hover any underlined reference to read the decrypted verse immediately in a crisp floating preview without leaving your manuscript, or click once to jump the docked Bible Reader straight to full chapter context.',
+        highlights: [
+            'Real-time Scripture recognition & 1-click Auto-Scan across existing sermons and pasted notes',
+            'Instant local decryption with active translation badge & automatic KJV fallback for OT/NT gaps',
+            'Multi-segment parsing with clean omitted-verse dividers (e.g., vv. 2–13 omitted)',
+            'On iPad & tablets in Pulpit Mode, tap any reference to launch a distraction-free Stage Modal',
+        ],
+        image: '/screenshots/features-v030/feat_scripture_hover_tooltip.webp',
+        imageAlt: 'Parchments study workspace displaying a live decrypted Psalms 23:1-3 KJV tooltip hovering directly over an auto-linked Scripture reference in the sermon manuscript.',
+        imageCaption: 'Hovering Psalm 23:1–3 pops the decrypted verse instantly over the manuscript with zero cloud calls.',
+        badge: 'Live Popovers',
+    },
+    {
+        id: 'double-bracket',
+        eyebrow: '[[DOUBLE-BRACKET]] INLINE SCRIPTURE AUTO-QUOTE',
+        title: 'Type [[Romans 8:28]] — Watch Full Scripture Expand Inline',
+        description:
+            'Stop alt-tabbing to copy and paste verses from another browser window. Type double square brackets around any passage—such as `[[John 3:16]]`, `[[Psalm 23:1-3]]`, or `[[Romans 8:28]]`—and the instant you close the second bracket, Parchments pulls the decrypted text from your active translation and formats it into an attributed editorial blockquote right at your cursor.',
+        highlights: [
+            'Expands single verses, continuous ranges, and multi-segment passages instantaneously on `]]`',
+            'Automatically attaches clean translation attribution (e.g., — Romans 8:28 (KJV))',
+            'Works 100% offline against your encrypted local Bible library or active online translation',
+        ],
+        image: '/screenshots/features-v030/feat_double_bracket_expanded.webp',
+        imageAlt: 'Parchments editor showing an expanded Romans 8:28 Scripture blockquote generated inline using the double-bracket auto-quote trigger.',
+        imageCaption: 'Typing [[Romans 8:28]] automatically replaces the bracket trigger with a formatted, attributed Scripture blockquote.',
+        badge: '[[Auto-Quote]]',
+    },
+    {
+        id: 'tables-tabs',
+        eyebrow: 'TIPTAP 3 PROSEMIRROR · IDE DOCUMENT TABS · GFM TABLES',
+        title: 'Obsidian-Calibrated Editor, Resizable Tables & Document Tabs',
+        description:
+            'Draft exegetical papers and multi-part sermon series in a typography-first rich text & Markdown studio. Juggle multiple manuscripts via draggable IDE Document Tabs with per-tab scroll memory (synced directly to your Sunday Pulpit Deck), build structured passage comparisons with Resizable TipTap Tables that round-trip losslessly to GitHub Flavored Markdown (`.md`), embed diagrams into `.assets/images/`, and manage YAML frontmatter cleanly.',
+        highlights: [
+            'Resizable GFM Tables with full row/column controls & lossless local `.md` file round-tripping',
+            'Draggable IDE Document Tabs with pinning, scroll memory & instant sync to Pulpit Mode `Alt+1..4`',
+            'Automated SBL, Chicago & Turabian academic citation formatting + collapsible YAML Frontmatter',
+            'Drag, paste, or insert study diagrams & photos stored cleanly in portable `.assets/images/`',
+        ],
+        image: '/screenshots/features-v030/feat_editor_tables_tabs.webp',
+        imageAlt: 'Parchments three-pane workspace showing multiple IDE document tabs, auto-detected scripture citations, a resizable GFM comparison table, and synced Psalm 23 Bible pane.',
+        imageCaption: 'IDE Document Tabs, resizable GFM comparison tables, and synced Bible reader in one calm workspace.',
+        badge: 'Lossless GFM',
+    },
+];
+
+const PARALLEL_FEATURES: FeatureDetailCard[] = [
+    {
+        id: 'parallel-bibles',
+        eyebrow: 'TWO-TIER BIBLE LIBRARY · 1,500+ OFFLINE + YOUVERSION LICENSED',
+        title: 'Juggle Up to 4 Synchronized Parallel Translations Side-by-Side',
+        description:
+            'Compare classic English translations, modern publisher-licensed Bibles, and original Greek or Hebrew texts in synchronized side-by-side columns with verse-aligned scrolling. Stream modern licensed versions (NIV, NASB 2020, AMP & 1,400+ languages via YouVersion Platform, strictly RAM-only compliant with official publisher copyright footers) alongside 1,500+ free offline HelloAO downloads (KJV, BSB, ASV, WEB, Greek TR, LXX, Hebrew WLC) — or import your own Zefania, OSIS, Beblia, OpenSong XML, USFM `.zip`, or JSON church Bibles.',
+        highlights: [
+            'Synchronized 2–4 column Parallel Mode pairing KJV, BSB, Greek Textus Receptus, Hebrew WLC & modern versions',
+            '1,500+ free offline translations stored locally with WebCrypto AES-GCM encryption',
+            'Hybrid Online + Offline parallel viewing with automatic copyright & publisher attribution footers',
+            'Built-in Zefania, OSIS, Beblia, OpenSong XML, USFM `.zip` & JSON Bible importers + continuous paragraph flow mode',
+        ],
+        image: '/screenshots/features-v030/feat_parallel_bibles.webp',
+        imageAlt: 'Parchments 3-column Synchronized Parallel Bible aligning King James Version, Berean Standard Bible, and Greek Textus Receptus for John 1 beside the sermon manuscript.',
+        imageCaption: '3-column synchronized Parallel Bible comparing KJV, BSB, and original Greek Textus Receptus on John 1.',
+        badge: '1,500+ Bibles',
+    },
+    {
+        id: 'multiverse-selection',
+        eyebrow: 'MULTI-VERSE RANGE & CHERRY-PICK WORKFLOW',
+        title: 'Select Ranges or Cherry-Pick Non-Contiguous Verses in One Tap',
+        description:
+            'Gather exact textual evidence without fighting messy text cursors. Select continuous ranges with `Shift+Click`, cherry-pick scattered verses (`Psalms 23:1, 3–4`) with `Ctrl/Cmd+Click` or the mobile `+1v` button, and immediately Pin them to Research, Quote directly into your manuscript, Copy formatted in **SBL** or **Chicago** academic style, or inspect their TSK cross-references — available across Bible Reader, Mini Bible, and Lectio Mode.',
+        highlights: [
+            'Range (`Shift+Click`), cherry-pick (`Ctrl/Cmd+Click`), and touch-friendly `+1v` verse expansion',
+            'Floating action bar with 1-click Pin, Quote into Note, Copy, SBL, Chicago, and TSK jump',
+            'Formats discontinuous references accurately (`Psalms 23:1, 3–4`) when quoting or citing',
+        ],
+        image: '/screenshots/features-v030/feat_multiverse_selection.webp',
+        imageAlt: 'Parchments Bible Reader with Psalms 23 verses 1, 3, and 4 cherry-picked and the floating selection action bar showing Pin, Copy, SBL, Chicago, Quote, and TSK buttons.',
+        imageCaption: 'Cherry-picked Psalms 23:1, 3–4 with instant SBL/Chicago citation, Pin, Quote, and TSK actions.',
+        badge: 'Cherry-Pick Bar',
+    },
+];
+
+const LANGUAGE_FEATURES: FeatureDetailCard[] = [
+    {
+        id: 'interlinear',
+        eyebrow: 'STEPBIBLE TAHOT & TAGNT · CC BY 4.0',
+        title: 'True Hebrew & Greek Interlinear + Zero-Bloat Strong’s Audio',
+        description:
+            'Inspect 446,917 Unicode-NFC normalized tokens spanning all 66 books right beside your manuscript. Every token displays original inflected script, transliteration, contextual English gloss, and decoded morphology badges — paired with 14,289 Strong’s lexicon entries, clickable root cross-references with Back/Forward history (`Alt+Left` / `Alt+Right`), and calibrated spoken pronunciation requiring 0 MB of audio downloads.',
+        highlights: [
+            '446,917 Hebrew (TAHOT) & Greek (TAGNT) interlinear tokens across all 66 books',
+            'Optional Hebrew Right-to-Left reading toggle & tap-to-inspect morphology decoding',
+            'Listen button on all 14,289 Strong’s entries + 1-click Insert into Note or Pin to Research',
+        ],
+        image: '/screenshots/features-v030/feat_interlinear_strongs.webp',
+        imageAlt: 'Parchments STEPBible Greek Interlinear of John 1 alongside Strongs G3056 logos lexicon entry with Hear pronunciation button.',
+        imageCaption: 'John 1 STEPBible Greek Interlinear with live Strong’s G3056 (lógos) definition & spoken audio.',
+        badge: '446,917 Tokens',
+    },
+    {
+        id: 'tsk',
+        eyebrow: '31,102 VERSES · 500,000+ CONNECTIONS',
+        title: 'Treasury of Scripture Knowledge, Matthew Henry & Easton’s Dictionary',
+        description:
+            'Open the TSK Cross-References, Commentary, or Dictionary sidebars at any time without hitting a blank dead end — every reference pane syncs automatically to your active reading passage, provides direct verse search pills, and decrypts every cross-referenced passage on the fly with smart translation fallback.',
+        highlights: [
+            '500,000+ Treasury of Scripture Knowledge cross-references ranked by relevance offline',
+            'Full Matthew Henry Commentary & Easton’s Bible Dictionary integrated in the right dock',
+            'One-click Expand, Copy, Pin, or Insert any cross-referenced passage straight into your sermon',
+        ],
+        image: '/screenshots/features-v030/feat_tsk_crossrefs.webp',
+        imageAlt: 'Parchments Treasury of Scripture Knowledge cross-reference sidebar displaying 20 ranked cross-references for John 3:16 alongside the active study note.',
+        imageCaption: 'Live TSK cross-references for John 3:16 with decrypted verse previews and 1-click note insertion.',
+        badge: '500k+ Links',
+    },
+    {
+        id: 'search',
+        eyebrow: 'CANONICAL CONCORDANCE · CTRL+K COMMAND PALETTE · SEMANTIC AI',
+        title: 'Canonical “Group by Book” Density Maps & Instant Ctrl+K Search',
+        description:
+            'Trace theological themes from Genesis to Revelation with zero result truncation. Switch the Bible Search pane to **By Book** to survey Old vs. New Testament occurrence totals and visual density bars across all matching books (such as 846 occurrences of “priest” across 36 books), or press `Ctrl/Cmd+K` anywhere to search personal notes, Scripture passages, Strong’s IDs (`H3548` / `G3056`), and offline neural semantic vectors (`all-MiniLM-L6-v2`) in milliseconds.',
+        highlights: [
+            'Zero-truncation canonical concordance with OT/NT counters, Exact Word toggle & per-book density bars',
+            'Multi-book expansion with 1-click Expand All / Collapse All right beside your manuscript',
+            'Global `Ctrl+K` Command Palette searching notes, verses, Strong’s lexicon & offline MiniLM semantic AI',
+        ],
+        image: '/screenshots/features-v030/feat_canonical_group_by_book.webp',
+        imageAlt: 'Parchments Bible Search in By Book canonical mode displaying 846 occurrences of priest across 36 books with Old Testament and New Testament density bars.',
+        imageCaption: 'Canonical “By Book (36)” concordance view mapping 846 occurrences of “priest” across OT & NT.',
+        badge: 'Zero Truncation',
+        altView: {
+            labelA: 'Canonical By Book',
+            labelB: 'Ctrl+K Global Palette',
+            srcB: '/screenshots/features-v030/feat_command_palette.webp',
+            altB: 'Parchments Ctrl+K Command Palette showing instant canonical Scripture matches and matching local notes for shepherd.',
+            captionB: 'Global Ctrl+K Command Palette searching Scripture passages, Strong’s IDs, and personal study notes simultaneously.',
+        },
+    },
+];
 
 const ATLAS_STUDIOS: AtlasStudioItem[] = [
     {
@@ -223,7 +379,6 @@ const SANCTUARY_THEMES: ThemePresetItem[] = [
         mode: 'Light',
         surfaceHex: '#FAF7F0',
         accentHex: '#B8862D',
-        textHex: '#231F1A',
         description: 'Warm archival vellum tone calibrated for long morning reading sessions without harsh white glare.',
         image: '/screenshots/features-v030/theme_linen.webp',
     },
@@ -233,7 +388,6 @@ const SANCTUARY_THEMES: ThemePresetItem[] = [
         mode: 'Light',
         surfaceHex: '#FFFFFF',
         accentHex: '#A67C2E',
-        textHex: '#18181B',
         description: 'High-contrast scholarly editorial white modeled after printed academic commentaries and monographs.',
         image: '/screenshots/features-v030/theme_paper.webp',
     },
@@ -243,7 +397,6 @@ const SANCTUARY_THEMES: ThemePresetItem[] = [
         mode: 'Light',
         surfaceHex: '#F3EAD8',
         accentHex: '#9A6B24',
-        textHex: '#2B2115',
         description: 'Low-blue-light aged manuscript palette designed for afternoon exegesis and architectural plate inspection.',
         image: '/screenshots/features-v030/theme_sepia.webp',
     },
@@ -253,7 +406,6 @@ const SANCTUARY_THEMES: ThemePresetItem[] = [
         mode: 'Dark',
         surfaceHex: '#0B101E',
         accentHex: '#E5B84B',
-        textHex: '#F1F5F9',
         description: 'Signature deep nocturnal slate paired with warm gold scripture markers — balanced contrast for evening study.',
         image: '/screenshots/features-v030/theme_cosmic.webp',
     },
@@ -263,7 +415,6 @@ const SANCTUARY_THEMES: ThemePresetItem[] = [
         mode: 'Dark',
         surfaceHex: '#131417',
         accentHex: '#D4AF37',
-        textHex: '#F4F4F5',
         description: 'Neutral matte graphite workspace with zero color cast for distraction-free writing and translation comparison.',
         image: '/screenshots/features-v030/theme_midnight.webp',
     },
@@ -273,96 +424,8 @@ const SANCTUARY_THEMES: ThemePresetItem[] = [
         mode: 'Dark',
         surfaceHex: '#000000',
         accentHex: '#E5B84B',
-        textHex: '#FAFAFA',
         description: 'Pure #000000 pixel-off canvas ideal for OLED tablets, dimly lit sanctuaries, and late-night sermon review.',
         image: '/screenshots/features-v030/theme_oled.webp',
-    },
-];
-
-const LANGUAGE_FEATURES: FeatureDetailCard[] = [
-    {
-        id: 'interlinear',
-        eyebrow: 'STEPBIBLE TAHOT & TAGNT · CC BY 4.0',
-        title: 'True Hebrew & Greek Interlinear + Zero-Bloat Strong’s Audio',
-        description:
-            'Inspect 446,917 Unicode-NFC normalized tokens spanning all 66 books right beside your manuscript. Every token displays original inflected script, transliteration, contextual English gloss, and decoded morphology badges — paired with 14,289 Strong’s lexicon entries, clickable root cross-references with Back/Forward history (Alt+Left / Alt+Right), and calibrated spoken pronunciation requiring 0 MB of audio downloads.',
-        highlights: [
-            '446,917 Hebrew (TAHOT) & Greek (TAGNT) interlinear tokens across all 66 books',
-            'Optional Hebrew Right-to-Left reading toggle & tap-to-inspect morphology decoding',
-            'Listen button on all 14,289 Strong’s entries + 1-click Insert into Note or Pin to Research',
-        ],
-        image: '/screenshots/features-v030/feat_interlinear_strongs.webp',
-        imageAlt: 'Parchments STEPBible Greek Interlinear of John 1 alongside Strongs G3056 logos lexicon entry with Hear pronunciation button.',
-        imageCaption: 'John 1 STEPBible Greek Interlinear with live Strong’s G3056 (lógos) definition & spoken audio.',
-        badge: '446,917 Tokens',
-    },
-    {
-        id: 'tsk',
-        eyebrow: '31,102 VERSES · 500,000+ CONNECTIONS',
-        title: 'Treasury of Scripture Knowledge, Matthew Henry & Easton’s Dictionary',
-        description:
-            'Open the TSK Cross-References, Commentary, or Dictionary sidebars at any time without hitting a blank dead end — every reference pane syncs automatically to your active reading passage, provides direct verse search pills, and decrypts every cross-referenced passage on the fly with smart translation fallback.',
-        highlights: [
-            '500,000+ Treasury of Scripture Knowledge cross-references indexed offline',
-            'Full Matthew Henry Commentary & Easton’s Bible Dictionary integrated in the right dock',
-            'Multi-verse selection (Shift+Click ranges, Ctrl/Cmd+Click cherry-pick) across Reader, Mini Bible & Lectio',
-        ],
-        image: '/screenshots/features-v030/feat_tsk_crossrefs.webp',
-        imageAlt: 'Parchments Treasury of Scripture Knowledge cross-reference sidebar displaying decrypted cross-referenced passages alongside the active study note.',
-        imageCaption: 'Live TSK cross-references with decrypted verse previews and 1-click note insertion.',
-        badge: '500k+ Links',
-    },
-    {
-        id: 'parallel',
-        eyebrow: 'TWO-TIER BIBLE LIBRARY & IMPORTERS',
-        title: 'YouVersion Licensed Bibles + 1,500+ Offline Translations + 4-Column Parallel',
-        description:
-            'Read publisher-licensed modern translations (NIV, NASB 2020, AMP & 1,400+ languages via YouVersion Platform, strictly RAM-only compliant with publisher copyright footers) side-by-side with 1,500+ free offline HelloAO downloads (KJV, BSB, ASV, WEB, Greek TR, LXX, Hebrew WLC) — or import your own Zefania, OSIS, Beblia, OpenSong XML, USFM `.zip`, or JSON church Bibles into encrypted local storage.',
-        highlights: [
-            'Hybrid Online + Offline 4-Column Parallel Reader with synchronized scroll physics',
-            '1,500+ downloadable offline translations encrypted at rest with WebCrypto AES-GCM',
-            'Built-in Zefania, OSIS, Beblia, OpenSong XML, USFM .zip & JSON Bible importers',
-        ],
-        image: '/screenshots/parallel_bible_desktop.png',
-        imageAlt: 'Parchments Parallel Bible reader aligning Greek Textus Receptus alongside King James Version with synchronized scrolling.',
-        imageCaption: 'Synchronized multi-column translation bench pairing original languages with English versions.',
-        badge: '1,500+ Offline',
-    },
-];
-
-const EDITORIAL_FEATURES: FeatureDetailCard[] = [
-    {
-        id: 'tables-tabs',
-        eyebrow: 'TIPTAP 3 PROSEMIRROR + GFM MARKDOWN',
-        title: 'Obsidian-Calibrated Editor, Resizable Tables & IDE Document Tabs',
-        description:
-            'Draft sermons, commentaries, and lexical outlines in a typography-first rich text & Markdown studio. Manage multiple open manuscripts using draggable IDE Document Tabs with per-tab scroll memory, build structured comparisons with TipTap Resizable Tables that round-trip cleanly to GitHub Flavored Markdown (`.md`), and expand `[[Psalm 23:1-3]]` into formatted blockquotes inline.',
-        highlights: [
-            'Resizable GFM Tables with full row/column controls and lossless .md file sync',
-            'IDE-style Document Tabs (drag-to-reorder, pin, scroll memory) linked to Pulpit Deck',
-            '1-Click Auto-Scan links complex citations (1 Cor 14:4, 14-15; Gen 6:13; 7:4) with instant hover popovers',
-            'SBL, Chicago & Turabian academic citation formatter + collapsible YAML frontmatter drawer',
-        ],
-        image: '/screenshots/features-v030/feat_editor_tables_tabs.webp',
-        imageAlt: 'Parchments Editorial Studio showing multiple document tabs, auto-detected scripture citations, a resizable GFM theological table, and synced Psalm 23 Bible pane.',
-        imageCaption: 'Three-pane workspace with IDE Document Tabs, TipTap GFM comparison table, and synced Bible reader.',
-        badge: 'Lossless GFM',
-    },
-    {
-        id: 'search',
-        eyebrow: 'CTRL+K COMMAND PALETTE & SEMANTIC AI',
-        title: 'Canonical “Group by Book” Search & Offline Neural Discovery',
-        description:
-            'Press `Ctrl/Cmd+K` anywhere to search your entire offline Bible library, personal study notes, and Strong’s lexicon simultaneously. Switch between List view and Canonical Group by Book to visualize Old vs. New Testament concentration bars with zero result truncation — or activate offline neural semantic search (`all-MiniLM-L6-v2`) to locate notes by concept even when exact words differ.',
-        highlights: [
-            'Zero-truncation full-canon search with per-book density sparklines and OT/NT breakdown',
-            'Instant jump to any verse, Strong’s ID (e.g. H3548 / G3056), note title, or Atlas studio',
-            'Pre-bundled on-device all-MiniLM-L6-v2 semantic vector search with zero cloud queries',
-        ],
-        image: '/screenshots/features-v030/feat_command_palette.webp',
-        imageAlt: 'Parchments Ctrl+K Command Palette showing instant search results across local notes and Bible verses.',
-        imageCaption: 'Instant Ctrl+K search spanning personal study notes, Scripture passages, and Strong’s numbers.',
-        badge: 'Zero Truncation',
     },
 ];
 
@@ -370,13 +433,13 @@ const PULPIT_FEATURES: FeatureDetailCard[] = [
     {
         id: 'lectio',
         eyebrow: 'DEVOTIONAL CONTEMPLATIVE WORKSPACE',
-        title: '5-Stage Lectio Divina Studio, Reading Plans & Calendar Reminders',
+        title: '5-Stage Lectio Divina Studio, Floating Quick Note & .ics Reminders',
         description:
             'Slow down with structured daily Scripture reading across curated plans and the classic five movements of Lectio Divina (*Lectio, Meditatio, Oratio, Contemplatio, Actio*). Swap Scripture and journal panes left or right, open the Floating Quick Note or inline Mini Bible & Interlinear chips without losing stillness, and export RFC 5545 `.ics` morning calendar reminders or WhatsApp group reading schedules.',
         highlights: [
             'Split-screen reading & guided journaling with 1-click Left/Right pane swapping',
             'Inline Mini Bible, Interlinear lookup, Floating Quick Note, and built-in stillness timer',
-            'Export .ics calendar reminders and shareable WhatsApp reading plan schedules',
+            'Export `.ics` calendar reminders and shareable WhatsApp reading plan schedules',
         ],
         image: '/screenshots/features-v030/feat_lectio_mode.webp',
         imageAlt: 'Parchments Lectio Mode displaying Matthew 5 Beatitudes on the left beside a structured five-stage Lectio Study Journal on the right.',
@@ -404,21 +467,28 @@ const PULPIT_FEATURES: FeatureDetailCard[] = [
 
 const PRIVACY_FEATURES: FeatureDetailCard[] = [
     {
-        id: 'voice-ai',
-        eyebrow: 'ON-DEVICE WHISPER WASM + THEOLOGICAL NORMALIZER',
-        title: 'Offline Theological Voice Dictation & Acoustic Voice Notes Studio',
+        id: 'voice-dictation',
+        eyebrow: 'ON-DEVICE WHISPER WASM + THEOLOGICAL SPEECH NORMALIZER',
+        title: 'Live Inline Theological Dictation & Acoustic Voice Notes Studio',
         description:
-            'Dictate outlines hands-free or record voice memos with real-time waveform visualization and variable-speed playback — powered 100% on-device by pre-bundled Whisper WebAssembly (`Tiny.en` & `Base.en`). Our custom Theological Speech Normalizer accurately spells biblical names (*Melchizedek*, *Habakkuk*, *propitiation*, *Thessalonians*) and converts spoken verses (*"John chapter 3 verse 16"*) directly into clickable Scripture citations with zero audio ever leaving your device.',
+            'Click **DICTATE** (or press `Ctrl+Shift+R`) to speak sermon outlines straight at your cursor—or capture full audio memos in the docked Voice Transcription Studio—powered 100% on-device by pre-bundled Whisper WebAssembly (`Tiny.en` & `Base.en`). Unlike generic OS voice typing, Parchments’ **Theological Speech Normalizer** accurately spells biblical names (*Melchizedek*, *Habakkuk*, *propitiation*, *Thessalonians*) and formats spoken citations (*"Hebrews chapter 7 verse 1 to 3"* → `Hebrews 7:1–3`) in real time with zero audio ever uploaded to the cloud.',
         highlights: [
-            'Pre-bundled on-device Whisper WebAssembly — works in Airplane Mode with zero API fees',
-            'Theological Speech Normalizer resolves tricky Greek, Hebrew & biblical proper nouns',
-            'Spoken citation parser turns natural speech into clickable linked Scripture references',
-            'Dedicated Voice Notes Studio with acoustic waveform playback & auto-save to target folders',
+            'Live inline dictation (`Ctrl+Shift+R`) with pulsing acoustic microphone resonance right in the toolbar',
+            'Theological Speech Normalizer resolves tricky biblical names, Greek/Hebrew terms & spoken citations',
+            'Pre-bundled on-device Whisper WebAssembly — works in Airplane Mode with zero API fees or cloud uploads',
+            'Dedicated Voice Notes Studio with acoustic waveform playback & automatic folder transcription',
         ],
-        image: '/screenshots/features-v030/feat_voice_ai.webp',
-        imageAlt: 'Parchments Voice Transcription panel docked beside the sermon editor and John 3 Bible reader showing 100% on-device audio processing.',
-        imageCaption: '100% on-device Voice Transcription Studio docked directly alongside your manuscript and Bible.',
-        badge: '0 Cloud Calls',
+        image: '/screenshots/features-v030/feat_inline_dictation.webp',
+        imageAlt: 'Parchments sermon editor with live red LISTENING dictation active, transcribing Melchizedek, propitiation, Habakkuk, and auto-linked Scripture references alongside the on-device Voice Studio.',
+        imageCaption: 'Live on-device inline theological dictation capturing Melchizedek, propitiation & linked Scripture citations.',
+        badge: '100% On-Device AI',
+        altView: {
+            labelA: 'Live Inline Dictation',
+            labelB: 'Voice Notes Studio',
+            srcB: '/screenshots/features-v030/feat_voice_ai.webp',
+            altB: 'Parchments Voice Notes Studio panel docked beside the manuscript and John 3 Bible reader showing 100% on-device audio recording.',
+            captionB: 'Standalone Voice Notes Studio docked beside your manuscript for recording sermon memos offline.',
+        },
     },
     {
         id: 'sharing',
@@ -428,7 +498,7 @@ const PRIVACY_FEATURES: FeatureDetailCard[] = [
             'Share richly formatted sermons and study outlines with your church team, seminary group, or iPad without uploading private ministry notes to any third-party cloud. Beam notes completely offline via single or animated multi-frame Air-Gap QR codes, lock `.parchment` archives with AES-256-GCM passphrases, or host a live local Wi-Fi Co-Edit & iPad/Browser Follow session powered by Parchments’ embedded Rust HTTP/WebSocket server with knock-to-join approval, per-peer Kick controls, and automatic pre-session Restore Backups.',
         highlights: [
             'Instant Offline Air-Gap QR & animated multi-frame QR streams (works with zero Wi-Fi)',
-            'AES-256-GCM passphrase-encrypted .parchment bundles via PBKDF2-SHA256',
+            'AES-256-GCM passphrase-encrypted `.parchment` bundles via PBKDF2-SHA256',
             'Embedded Rust local Wi-Fi Co-Edit & iPad Follow server with knock-to-join & 1-click Restore Backup',
         ],
         image: '/screenshots/features-v030/feat_share_airgap.webp',
@@ -438,26 +508,51 @@ const PRIVACY_FEATURES: FeatureDetailCard[] = [
     },
     {
         id: 'vault-export',
-        eyebrow: 'TRUE DATA SOVEREIGNTY · DESKTOP & ANDROID',
-        title: 'Local Markdown (.md) Vault, 30-Day Trash & Multi-Format Publishing',
+        eyebrow: 'LOCAL MARKDOWN VAULT · 30-DAY TRASH · PUBLISHING EXPORT',
+        title: 'Physical .md Disk Folders & Multi-Format Export (.docx, .pdf, .md)',
         description:
-            'Connect any folder on Windows, macOS, Linux, or persistent `Documents/Parchments` storage on Android. Every sermon is saved as standard human-readable `.md` Markdown with YAML frontmatter and portable `.assets/images/` diagrams — interoperable with Obsidian, VS Code, and Git — protected by blast-radius Delete Protection with 30-day Trash recovery and 1-click export to Markdown, Word (`.docx`), PDF, HTML, and Plain Text.',
+            'Connect any folder on Windows, macOS, Linux, or persistent `Documents/Parchments` storage on Android so every note lives as a standard human-readable `.md` file with YAML frontmatter and `.assets/images/` diagrams — 100% interoperable with Obsidian, VS Code, and Git, protected by blast-radius Delete Protection with 30-day Trash recovery. When it is time to print or distribute, export cleanly to **Word (`.docx`)**, **PDF**, **Markdown (`.md`)**, **HTML**, or **Plain Text**, with optional inline Scripture verse expansion.',
         highlights: [
-            'Physical .md files with YAML frontmatter & portable .assets/images/ on your own disk',
-            'Non-destructive 1-click migration between browser IndexedDB and local computer folders',
-            'Blast-radius Delete Protection with 30-day Trash recovery & multi-format .docx / .pdf / .md export',
+            'Export to Word (`.docx`), print-ready `.pdf`, Markdown (`.md`), `.html`, and `.txt` with optional inline verses',
+            'Physical `.md` files + `.assets/images/` directly on your drive — zero proprietary database lock-in',
+            'Non-destructive 1-click migration between browser IndexedDB and local computer folders + 30-day Trash recovery',
         ],
-        image: '/screenshots/scenarios/scenario9_local_folder_connected.png',
-        imageAlt: 'Parchments Storage Foundation panel connected directly to a local hard drive Markdown folder for full data ownership.',
-        imageCaption: 'Direct local filesystem folder connection keeping your life’s study notes portable forever.',
+        image: '/screenshots/features-v030/feat_export_modal.webp',
+        imageAlt: 'Parchments Export Options dialog configured for Word Document (.docx) with Include Scripture Text enabled and King James Version selected.',
+        imageCaption: 'Multi-format export dialog with optional automatic inline Scripture verse expansion.',
         badge: 'Zero Lock-In',
+        altView: {
+            labelA: 'Publishing Export (.docx/.pdf)',
+            labelB: 'Local .md Disk Folder',
+            srcB: '/screenshots/scenarios/scenario9_local_folder_connected.png',
+            altB: 'Parchments Storage Foundation settings showing an active local computer folder connection for physical Markdown storage.',
+            captionB: 'Direct local folder connection writing standard .md files compatible with Obsidian, VS Code & Git.',
+        },
+    },
+    {
+        id: 'mobile-android',
+        eyebrow: 'NATIVE ANDROID APK & RESPONSIVE MOBILE SANCTUARY',
+        title: 'Pocket Exegesis, Phone Folders & Wi-Fi QR Sync on Android & iOS',
+        description:
+            'Take your entire sermon library and offline Bible workspace anywhere. Parchments runs natively on Android (`.apk`) with persistent `Documents/Parchments` phone folder storage and on iOS/iPadOS as an installable Safari PWA — featuring split-screen Bible & notes, full-viewport touch drawers, safe-area notch ergonomics, touch drag-and-drop file organization, and zero-cloud Wi-Fi QR pairing straight to your desktop workstation.',
+        highlights: [
+            'Native Android APK with persistent `Documents/Parchments` local Markdown folder storage',
+            'Split-view mobile Bible + Sermon Editor with collapsible bottom sheet & >=44px touch targets',
+            'Instant Desktop ↔ Phone Wi-Fi & Air-Gap QR sharing with zero cloud accounts',
+            'Works 100% offline in Airplane Mode — ideal for hospital visits, travel, and sanctuary prep',
+        ],
+        image: '/screenshots/features-v030/feat_mobile_workspace.webp',
+        imageAlt: 'Parchments mobile workspace at 390px displaying Psalms 23 split above the sermon editor with Pulpit Mode, voice dictation, and bottom navigation bar.',
+        imageCaption: 'Native mobile split workspace showing Psalms 23, sermon notes, Pulpit quick launch, and touch dock.',
+        badge: 'Android & PWA',
+        isPortrait: true,
     },
 ];
 
 const ARCHITECTURE_SPECS = [
     {
         icon: ShieldCheck,
-        title: 'AES-GCM Encrypted Scripture DB',
+        title: 'WebCrypto AES-GCM Scripture DB',
         detail: 'All offline Bible verses are encrypted locally with WebCrypto AES-GCM and decrypted strictly at render time.',
     },
     {
@@ -477,7 +572,7 @@ const ARCHITECTURE_SPECS = [
     },
     {
         icon: TableIcon,
-        title: 'Rich Visual & Tabular Notes',
+        title: 'Visual Notes & GFM Tables',
         detail: 'Drag, paste, or insert diagrams and photos into .assets/images/ alongside resizable GFM tables, callouts, and inline Scripture cards.',
     },
     {
@@ -489,10 +584,11 @@ const ARCHITECTURE_SPECS = [
 
 export const FeaturesPage: React.FC = () => {
     const prefersReducedMotion = useReducedMotion();
-    const [activeSection, setActiveSection] = useState<string>('atlas');
+    const [activeSection, setActiveSection] = useState<string>('editor');
     const [activeAtlasId, setActiveAtlasId] = useState<string>('halo');
     const [scaleAltView, setScaleAltView] = useState<'a' | 'b'>('a');
     const [activeThemeId, setActiveThemeId] = useState<string>('sepia');
+    const [cardAltStates, setCardAltStates] = useState<Record<string, 'a' | 'b'>>({});
     const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
     const activeAtlas = useMemo(
@@ -504,43 +600,37 @@ export const FeaturesPage: React.FC = () => {
         [activeThemeId]
     );
 
-    // Master lightbox gallery indexing every screenshot on the page for seamless keyboard browsing
+    const allDetailCards = useMemo(
+        () => [...EDITOR_FEATURES, ...PARALLEL_FEATURES, ...LANGUAGE_FEATURES, ...PULPIT_FEATURES, ...PRIVACY_FEATURES],
+        []
+    );
+
+    // Master lightbox gallery indexing every screenshot across the page
     const galleryImages: GalleryImage[] = useMemo(() => {
         const list: GalleryImage[] = [];
+        for (const f of [...EDITOR_FEATURES, ...PARALLEL_FEATURES, ...LANGUAGE_FEATURES]) {
+            list.push({ src: f.image, title: f.title, category: f.eyebrow, caption: f.imageCaption });
+            if (f.altView) {
+                list.push({ src: f.altView.srcB, title: `${f.title} — ${f.altView.labelB}`, category: f.eyebrow, caption: f.altView.captionB });
+            }
+        }
         for (const st of ATLAS_STUDIOS) {
-            list.push({
-                src: st.image,
-                title: `Scripture Atlas · ${st.label}`,
-                category: '01 · Scripture Atlas',
-                caption: st.headline,
-            });
+            list.push({ src: st.image, title: `Scripture Atlas · ${st.label}`, category: '04 · Scripture Atlas', caption: st.headline });
             if (st.altImage) {
-                list.push({
-                    src: st.altImage.srcB,
-                    title: `Scripture Atlas · ${st.altImage.labelB}`,
-                    category: '01 · Scripture Atlas',
-                    caption: st.headline,
-                });
+                list.push({ src: st.altImage.srcB, title: `Scripture Atlas · ${st.altImage.labelB}`, category: '04 · Scripture Atlas', caption: st.headline });
             }
         }
         for (const th of SANCTUARY_THEMES) {
-            list.push({
-                src: th.image,
-                title: `Sanctuary Theme · ${th.name} (${th.mode})`,
-                category: '02 · Sanctuary Themes',
-                caption: th.description,
-            });
+            list.push({ src: th.image, title: `Sanctuary Theme · ${th.name} (${th.mode})`, category: '05 · Sanctuary Themes', caption: th.description });
         }
-        for (const f of [...LANGUAGE_FEATURES, ...EDITORIAL_FEATURES, ...PULPIT_FEATURES, ...PRIVACY_FEATURES]) {
-            list.push({
-                src: f.image,
-                title: f.title,
-                category: f.eyebrow,
-                caption: f.imageCaption,
-            });
+        for (const f of [...PULPIT_FEATURES, ...PRIVACY_FEATURES]) {
+            list.push({ src: f.image, title: f.title, category: f.eyebrow, caption: f.imageCaption });
+            if (f.altView) {
+                list.push({ src: f.altView.srcB, title: `${f.title} — ${f.altView.labelB}`, category: f.eyebrow, caption: f.altView.captionB });
+            }
         }
         return list;
-    }, []);
+    }, [allDetailCards]);
 
     const openLightboxBySrc = useCallback(
         (src: string) => {
@@ -560,7 +650,6 @@ export const FeaturesPage: React.FC = () => {
         [galleryImages.length]
     );
 
-    // Keyboard navigation for Lightbox
     useEffect(() => {
         if (lightboxIndex === null) return;
         const onKeyDown = (e: KeyboardEvent) => {
@@ -576,7 +665,6 @@ export const FeaturesPage: React.FC = () => {
         };
     }, [lightboxIndex, closeLightbox, nextLightbox, prevLightbox]);
 
-    // Scroll-spy for the sticky editorial category bar
     useEffect(() => {
         const ids = NAV_SECTIONS.map((s) => s.id);
         const elements = ids
@@ -618,79 +706,117 @@ export const FeaturesPage: React.FC = () => {
             ? activeAtlas.altImage.altB
             : activeAtlas.alt;
 
-    const fadeTransition = prefersReducedMotion ? { duration: 0.01 } : { duration: 0.22 };
+    const fadeTransition = prefersReducedMotion ? { duration: 0.01 } : { duration: 0.20 };
 
-    const renderEditorialBlock = (item: FeatureDetailCard, reversed: boolean) => (
-        <motion.article
-            key={item.id}
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 18 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: '-80px' }}
-            transition={{ duration: 0.35 }}
-            className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start py-12 border-t border-white/10 first:border-t-0 first:pt-0"
-        >
-            {/* Copy Column */}
-            <div className={`lg:col-span-5 space-y-5 ${reversed ? 'lg:order-2' : 'lg:order-1'}`}>
-                <div className="flex flex-wrap items-center gap-3">
-                    <span className="text-[11px] font-mono font-bold uppercase tracking-widest text-primary">
-                        {item.eyebrow}
-                    </span>
-                    {item.badge && (
-                        <span className="px-2.5 py-0.5 text-[11px] font-semibold bg-[#121216] border border-white/15 text-white/80 rounded">
-                            {item.badge}
+    const renderEditorialBlock = (item: FeatureDetailCard, reversed: boolean) => {
+        const mode = cardAltStates[item.id] || 'a';
+        const shownSrc = item.altView && mode === 'b' ? item.altView.srcB : item.image;
+        const shownAlt = item.altView && mode === 'b' ? item.altView.altB : item.imageAlt;
+        const shownCap = item.altView && mode === 'b' ? item.altView.captionB : item.imageCaption;
+
+        return (
+            <motion.article
+                key={item.id}
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 18 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, margin: '-80px' }}
+                transition={{ duration: 0.32 }}
+                className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start py-12 border-t border-white/10 first:border-t-0 first:pt-0"
+            >
+                {/* Copy Column */}
+                <div className={`lg:col-span-5 space-y-5 ${reversed ? 'lg:order-2' : 'lg:order-1'}`}>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <span className="text-[11px] font-mono font-bold uppercase tracking-widest text-primary">
+                            {item.eyebrow}
                         </span>
-                    )}
+                        {item.badge && (
+                            <span className="px-2.5 py-0.5 text-[11px] font-semibold bg-[#121216] border border-white/15 text-white/80 rounded">
+                                {item.badge}
+                            </span>
+                        )}
+                    </div>
+
+                    <h3 className="text-2xl sm:text-3xl font-bold tracking-tight text-white leading-tight">
+                        {item.title}
+                    </h3>
+
+                    <p className="text-sm sm:text-base text-white/65 leading-relaxed">
+                        {item.description}
+                    </p>
+
+                    <ul className="space-y-2.5 pt-2">
+                        {item.highlights.map((h, i) => (
+                            <li key={i} className="flex items-start gap-2.5 text-sm text-white/80 leading-snug">
+                                <Check size={16} className="text-primary shrink-0 mt-0.5" aria-hidden="true" />
+                                <span>{h}</span>
+                            </li>
+                        ))}
+                    </ul>
                 </div>
 
-                <h3 className="text-2xl sm:text-3xl font-bold tracking-tight text-white leading-tight">
-                    {item.title}
-                </h3>
+                {/* Clean Uncropped Screenshot Column (Zero Bezels, Zero Glassmorphism) */}
+                <figure className={`lg:col-span-7 ${reversed ? 'lg:order-1' : 'lg:order-2'}`}>
+                    {item.altView && (
+                        <div className="flex items-center justify-between gap-2 mb-3">
+                            <div className="inline-flex items-center border border-white/15 rounded overflow-hidden">
+                                <button
+                                    type="button"
+                                    onClick={() => setCardAltStates((s) => ({ ...s, [item.id]: 'a' }))}
+                                    className={`px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+                                        mode === 'a'
+                                            ? 'bg-primary text-[#121212]'
+                                            : 'bg-[#0c0c0f] text-white/65 hover:text-white'
+                                    }`}
+                                >
+                                    {item.altView.labelA}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setCardAltStates((s) => ({ ...s, [item.id]: 'b' }))}
+                                    className={`px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+                                        mode === 'b'
+                                            ? 'bg-primary text-[#121212]'
+                                            : 'bg-[#0c0c0f] text-white/65 hover:text-white'
+                                    }`}
+                                >
+                                    {item.altView.labelB}
+                                </button>
+                            </div>
+                        </div>
+                    )}
 
-                <p className="text-sm sm:text-base text-white/65 leading-relaxed">
-                    {item.description}
-                </p>
-
-                <ul className="space-y-2.5 pt-2">
-                    {item.highlights.map((h, i) => (
-                        <li key={i} className="flex items-start gap-2.5 text-sm text-white/80 leading-snug">
-                            <Check size={16} className="text-primary shrink-0 mt-0.5" aria-hidden="true" />
-                            <span>{h}</span>
-                        </li>
-                    ))}
-                </ul>
-            </div>
-
-            {/* Clean Uncropped Screenshot Column (Zero Bezels, Zero Glassmorphism) */}
-            <figure className={`lg:col-span-7 ${reversed ? 'lg:order-1' : 'lg:order-2'}`}>
-                <button
-                    type="button"
-                    onClick={() => openLightboxBySrc(item.image)}
-                    className="group relative block w-full text-left bg-[#0c0c0f] border border-white/10 hover:border-primary/50 rounded-lg overflow-hidden transition-colors cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                    aria-label={`Inspect full-resolution screenshot: ${item.title}`}
-                >
-                    <img
-                        src={item.image}
-                        alt={item.imageAlt}
-                        loading="lazy"
-                        className="w-full h-auto block"
-                    />
-                    <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#050505]/90 border border-white/15 text-[11px] font-mono text-white/85 rounded opacity-90 group-hover:opacity-100 group-hover:border-primary/60 group-hover:text-primary transition-colors">
-                        <Maximize2 size={12} aria-hidden="true" />
-                        <span>Inspect</span>
-                    </span>
-                </button>
-                <figcaption className="mt-3 text-xs text-white/45 font-mono">
-                    {item.imageCaption}
-                </figcaption>
-            </figure>
-        </motion.article>
-    );
+                    <button
+                        type="button"
+                        onClick={() => openLightboxBySrc(shownSrc)}
+                        className={`group relative block w-full text-left bg-[#0c0c0f] border border-white/10 hover:border-primary/50 rounded-lg overflow-hidden transition-colors cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                            item.isPortrait ? 'max-w-[360px] mx-auto lg:mx-0' : ''
+                        }`}
+                        aria-label={`Inspect full-resolution screenshot: ${item.title}`}
+                    >
+                        <img
+                            src={shownSrc}
+                            alt={shownAlt}
+                            loading="lazy"
+                            className="w-full h-auto block"
+                        />
+                        <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#050505]/90 border border-white/15 text-[11px] font-mono text-white/85 rounded opacity-90 group-hover:opacity-100 group-hover:border-primary/60 group-hover:text-primary transition-colors">
+                            <Maximize2 size={12} aria-hidden="true" />
+                            <span>Inspect</span>
+                        </span>
+                    </button>
+                    <figcaption className="mt-3 text-xs text-white/45 font-mono">
+                        {shownCap}
+                    </figcaption>
+                </figure>
+            </motion.article>
+        );
+    };
 
     const activeLightboxItem = lightboxIndex !== null ? galleryImages[lightboxIndex] : null;
 
     return (
         <MarketingLayout>
-            {/* Editorial Page Header (Clean, High-Contrast, Zero Clutter) */}
+            {/* Editorial Page Header */}
             <section className="pt-14 sm:pt-20 pb-12 border-b border-white/10 bg-[#050505]">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6">
                     <div className="max-w-4xl space-y-6">
@@ -701,30 +827,29 @@ export const FeaturesPage: React.FC = () => {
                         </div>
 
                         <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white leading-[1.06]">
-                            Every tool for deep Scripture study, built into one offline sanctuary.
+                            Every tool for daily Bible study, sermon writing, and deep exegesis.
                         </h1>
 
                         <p className="text-base sm:text-lg text-white/65 max-w-3xl leading-relaxed">
-                            Uncropped, live screenshots of every studio inside Parchments — from the 8-module Scripture Atlas and 446,917-token Hebrew/Greek Interlinear to 6 Sanctuary Themes, GFM Tables, Lectio Divina, Sunday Pulpit Mode, on-device Whisper AI, and zero-server Air-Gap QR sharing. Click any screenshot to inspect it at full resolution.
+                            Uncropped, live screenshots of every capability inside Parchments — from instant Scripture hover tooltips, `[[double-bracket]]` auto-quotes, synchronized parallel Bibles, Hebrew/Greek interlinear, and offline theological voice dictation to the 8-studio Scripture Atlas, 6 Sanctuary Themes, Sunday Pulpit Mode, and zero-server Air-Gap QR sharing. Click any screenshot to inspect it at full resolution.
                         </p>
 
-                        {/* Quick Spec Numbers Row */}
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 border-t border-white/10">
                             <div>
-                                <div className="text-2xl sm:text-3xl font-black text-white tabular-nums">310,231</div>
-                                <div className="text-xs text-white/50 mt-0.5">Weighted Cross-References</div>
+                                <div className="text-2xl sm:text-3xl font-black text-white tabular-nums">1,500+</div>
+                                <div className="text-xs text-white/50 mt-0.5">Offline &amp; Licensed Bibles</div>
                             </div>
                             <div>
                                 <div className="text-2xl sm:text-3xl font-black text-white tabular-nums">446,917</div>
-                                <div className="text-xs text-white/50 mt-0.5">Hebrew & Greek Tokens</div>
+                                <div className="text-xs text-white/50 mt-0.5">Hebrew &amp; Greek Tokens</div>
                             </div>
                             <div>
-                                <div className="text-2xl sm:text-3xl font-black text-white tabular-nums">1,500+</div>
-                                <div className="text-xs text-white/50 mt-0.5">Offline & Licensed Bibles</div>
+                                <div className="text-2xl sm:text-3xl font-black text-white tabular-nums">500k+</div>
+                                <div className="text-xs text-white/50 mt-0.5">TSK &amp; Atlas Cross-Refs</div>
                             </div>
                             <div>
                                 <div className="text-2xl sm:text-3xl font-black text-primary tabular-nums">$0</div>
-                                <div className="text-xs text-white/50 mt-0.5">Free & Open Source (GPL v3)</div>
+                                <div className="text-xs text-white/50 mt-0.5">Free &amp; Open Source (GPL v3)</div>
                             </div>
                         </div>
                     </div>
@@ -746,7 +871,7 @@ export const FeaturesPage: React.FC = () => {
                                     key={sec.id}
                                     type="button"
                                     onClick={() => scrollToSection(sec.id)}
-                                    className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded border transition-colors cursor-pointer touch-manipulation ${
+                                    className={`shrink-0 inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded border transition-colors cursor-pointer touch-manipulation ${
                                         isActive
                                             ? 'bg-primary text-[#121212] border-primary'
                                             : 'bg-[#0c0c0f] text-white/65 border-white/10 hover:text-white hover:border-white/25'
@@ -763,14 +888,83 @@ export const FeaturesPage: React.FC = () => {
             </nav>
 
             {/* ================================================================= */}
-            {/* SECTION 01: SCRIPTURE ATLAS (INTERACTIVE 8-STUDIO EXPLORER)        */}
+            {/* SECTION 01: LIVING SCRIPTURE EDITOR (CORE SIGNATURE WORKFLOW)     */}
             {/* ================================================================= */}
-            <section id="atlas" className="py-16 sm:py-24 border-b border-white/10 bg-[#050505]">
+            <section id="editor" className="py-16 sm:py-24 border-b border-white/10 bg-[#050505]">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6">
+                    <div className="max-w-3xl space-y-3 mb-14">
+                        <div className="text-xs font-mono font-bold uppercase tracking-widest text-primary">
+                            01 · Core Writing &amp; Scripture Intelligence
+                        </div>
+                        <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white">
+                            Living Scripture Editor: Tooltips, [[Auto-Quotes]] &amp; Tables
+                        </h2>
+                        <p className="text-sm sm:text-base text-white/65 leading-relaxed">
+                            Parchments is built around how pastors, scholars, and Bible students write every day. Auto-linked Scripture tooltips, `[[double-bracket]]` quote expansion, IDE Document Tabs, and lossless GFM Markdown tables keep your thoughts moving without ever breaking focus.
+                        </p>
+                    </div>
+
+                    <div>
+                        {EDITOR_FEATURES.map((item, idx) => renderEditorialBlock(item, idx % 2 === 1))}
+                    </div>
+                </div>
+            </section>
+
+            {/* ================================================================= */}
+            {/* SECTION 02: PARALLEL BIBLES & MULTI-VERSE SELECTION               */}
+            {/* ================================================================= */}
+            <section id="parallel" className="py-16 sm:py-24 border-b border-white/10 bg-[#070709]">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6">
+                    <div className="max-w-3xl space-y-3 mb-14">
+                        <div className="text-xs font-mono font-bold uppercase tracking-widest text-primary">
+                            02 · Translation Comparison &amp; Bible Library
+                        </div>
+                        <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white">
+                            Parallel Bible Juggling &amp; Multi-Verse Selection
+                        </h2>
+                        <p className="text-sm sm:text-base text-white/65 leading-relaxed">
+                            Compare up to four translations side-by-side with synchronized scrolling—blending offline public-domain Bibles, original Greek and Hebrew texts, publisher-licensed YouVersion versions, and custom church imports—then cherry-pick exact verses straight into your study.
+                        </p>
+                    </div>
+
+                    <div>
+                        {PARALLEL_FEATURES.map((item, idx) => renderEditorialBlock(item, idx % 2 === 1))}
+                    </div>
+                </div>
+            </section>
+
+            {/* ================================================================= */}
+            {/* SECTION 03: ORIGINAL LANGUAGES, 500K TSK & CANONICAL SEARCH       */}
+            {/* ================================================================= */}
+            <section id="languages" className="py-16 sm:py-24 border-b border-white/10 bg-[#050505]">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6">
+                    <div className="max-w-3xl space-y-3 mb-14">
+                        <div className="text-xs font-mono font-bold uppercase tracking-widest text-primary">
+                            03 · Original Languages, Cross-References &amp; Concordance
+                        </div>
+                        <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white">
+                            Seminary-Grade Exegesis &amp; Full-Canon Search
+                        </h2>
+                        <p className="text-sm sm:text-base text-white/65 leading-relaxed">
+                            Inspect 446,917 Hebrew and Greek interlinear tokens with Strong’s audio pronunciation, explore 500,000+ Treasury of Scripture Knowledge cross-references and commentaries, and run zero-truncation canonical “Group by Book” word studies completely offline.
+                        </p>
+                    </div>
+
+                    <div>
+                        {LANGUAGE_FEATURES.map((item, idx) => renderEditorialBlock(item, idx % 2 === 1))}
+                    </div>
+                </div>
+            </section>
+
+            {/* ================================================================= */}
+            {/* SECTION 04: SCRIPTURE ATLAS (INTERACTIVE 8-STUDIO EXPLORER)       */}
+            {/* ================================================================= */}
+            <section id="atlas" className="py-16 sm:py-24 border-b border-white/10 bg-[#070709]">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-10">
                     <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
                         <div className="space-y-3 max-w-3xl">
                             <div className="text-xs font-mono font-bold uppercase tracking-widest text-primary">
-                                01 · New in v{APP_VERSION} — Visual Bible Explorer
+                                04 · New in v{APP_VERSION} — Visual Bible Explorer
                             </div>
                             <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white">
                                 Scripture Atlas: 8 Integrated Visual Studios
@@ -786,7 +980,6 @@ export const FeaturesPage: React.FC = () => {
                         </div>
                     </div>
 
-                    {/* 8-Studio Flat Editorial Tab Strip */}
                     <div
                         role="tablist"
                         aria-label="Scripture Atlas Studios"
@@ -819,9 +1012,7 @@ export const FeaturesPage: React.FC = () => {
                         })}
                     </div>
 
-                    {/* Active Studio Stage: Clean Uncropped Screenshot + Editorial Details */}
                     <div className="bg-[#0a0a0d] border border-white/10 rounded-lg overflow-hidden">
-                        {/* Sub-header Bar */}
                         <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10 bg-[#0e0e12]">
                             <div className="flex flex-wrap items-center gap-3">
                                 <span className="text-xs font-mono uppercase tracking-wider text-primary font-bold">
@@ -870,7 +1061,6 @@ export const FeaturesPage: React.FC = () => {
                             </div>
                         </div>
 
-                        {/* Uncropped Full-Width Screenshot */}
                         <div className="bg-[#050507] border-b border-white/10">
                             <AnimatePresence mode="wait">
                                 <motion.button
@@ -893,7 +1083,6 @@ export const FeaturesPage: React.FC = () => {
                             </AnimatePresence>
                         </div>
 
-                        {/* Studio Spec Details */}
                         <div className="p-5 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
                             <div className="lg:col-span-6 space-y-4">
                                 <h3 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
@@ -933,13 +1122,13 @@ export const FeaturesPage: React.FC = () => {
             </section>
 
             {/* ================================================================= */}
-            {/* SECTION 02: 6 SANCTUARY THEMES (LIVE INTERACTIVE SWATCH PREVIEWER) */}
+            {/* SECTION 05: 6 SANCTUARY THEMES (LIVE SWATCH PREVIEWER)            */}
             {/* ================================================================= */}
-            <section id="themes" className="py-16 sm:py-24 border-b border-white/10 bg-[#070709]">
+            <section id="themes" className="py-16 sm:py-24 border-b border-white/10 bg-[#050505]">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-10">
                     <div className="max-w-3xl space-y-3">
                         <div className="text-xs font-mono font-bold uppercase tracking-widest text-primary">
-                            02 · App-Wide Visual Comfort
+                            05 · App-Wide Visual Comfort
                         </div>
                         <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white">
                             6 Sanctuary Themes, Tuned for Every Hour of Study
@@ -949,7 +1138,6 @@ export const FeaturesPage: React.FC = () => {
                         </p>
                     </div>
 
-                    {/* Theme Swatch Selector Bar */}
                     <div
                         role="tablist"
                         aria-label="Parchments Sanctuary Themes"
@@ -993,7 +1181,6 @@ export const FeaturesPage: React.FC = () => {
                         })}
                     </div>
 
-                    {/* Live Theme Workspace Preview */}
                     <div className="border border-white/10 rounded-lg overflow-hidden bg-[#0a0a0d]">
                         <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#0e0e12]">
                             <div className="flex items-center gap-3 text-xs">
@@ -1044,62 +1231,16 @@ export const FeaturesPage: React.FC = () => {
             </section>
 
             {/* ================================================================= */}
-            {/* SECTION 03: DEEP BIBLE & ORIGINAL LANGUAGES                       */}
+            {/* SECTION 06: LECTIO DIVINA & SUNDAY PULPIT                         */}
             {/* ================================================================= */}
-            <section id="languages" className="py-16 sm:py-24 border-b border-white/10 bg-[#050505]">
+            <section id="pulpit" className="py-16 sm:py-24 border-b border-white/10 bg-[#070709]">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6">
                     <div className="max-w-3xl space-y-3 mb-14">
                         <div className="text-xs font-mono font-bold uppercase tracking-widest text-primary">
-                            03 · Original Languages & Reference Library
+                            06 · From Morning Devotion to Sunday Morning
                         </div>
                         <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white">
-                            Seminary-Grade Exegesis, Completely Offline
-                        </h2>
-                        <p className="text-sm sm:text-base text-white/65 leading-relaxed">
-                            Compare original Hebrew and Greek texts with over 1,500 offline and publisher-licensed Bible translations, inspect morphology and Strong’s definitions with audio pronunciation, and trace 500,000+ cross-references without paying for locked library add-ons.
-                        </p>
-                    </div>
-
-                    <div>
-                        {LANGUAGE_FEATURES.map((item, idx) => renderEditorialBlock(item, idx % 2 === 1))}
-                    </div>
-                </div>
-            </section>
-
-            {/* ================================================================= */}
-            {/* SECTION 04: EDITORIAL STUDIO & CANONICAL SEARCH                   */}
-            {/* ================================================================= */}
-            <section id="editor" className="py-16 sm:py-24 border-b border-white/10 bg-[#070709]">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6">
-                    <div className="max-w-3xl space-y-3 mb-14">
-                        <div className="text-xs font-mono font-bold uppercase tracking-widest text-primary">
-                            04 · Writing & Discovery
-                        </div>
-                        <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white">
-                            Editorial Studio & Full-Canon Intelligence
-                        </h2>
-                        <p className="text-sm sm:text-base text-white/65 leading-relaxed">
-                            Write freely in rich text while Parchments keeps clean Markdown underneath — complete with IDE Document Tabs, resizable GFM tables, automatic Scripture linking, and instant full-canon concordance search.
-                        </p>
-                    </div>
-
-                    <div>
-                        {EDITORIAL_FEATURES.map((item, idx) => renderEditorialBlock(item, idx % 2 === 1))}
-                    </div>
-                </div>
-            </section>
-
-            {/* ================================================================= */}
-            {/* SECTION 05: LECTIO DIVINA & SUNDAY PULPIT                         */}
-            {/* ================================================================= */}
-            <section id="pulpit" className="py-16 sm:py-24 border-b border-white/10 bg-[#050505]">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6">
-                    <div className="max-w-3xl space-y-3 mb-14">
-                        <div className="text-xs font-mono font-bold uppercase tracking-widest text-primary">
-                            05 · From Morning Devotion to Sunday Morning
-                        </div>
-                        <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white">
-                            Lectio Divina & Stage-Ready Pulpit Delivery
+                            Lectio Divina &amp; Stage-Ready Pulpit Delivery
                         </h2>
                         <p className="text-sm sm:text-base text-white/65 leading-relaxed">
                             Move seamlessly from quiet devotional contemplation during the week to a reliable, high-contrast preaching teleprompter on Sunday morning — with zero notifications, zero lag, and zero internet dependency.
@@ -1113,19 +1254,19 @@ export const FeaturesPage: React.FC = () => {
             </section>
 
             {/* ================================================================= */}
-            {/* SECTION 06: OFFLINE AI, PRIVATE SHARING & LOCAL VAULT             */}
+            {/* SECTION 07: OFFLINE DICTATION, SHARING, VAULT & MOBILE            */}
             {/* ================================================================= */}
-            <section id="privacy" className="py-16 sm:py-24 border-b border-white/10 bg-[#070709]">
+            <section id="privacy" className="py-16 sm:py-24 border-b border-white/10 bg-[#050505]">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6">
                     <div className="max-w-3xl space-y-3 mb-14">
                         <div className="text-xs font-mono font-bold uppercase tracking-widest text-primary">
-                            06 · On-Device AI, Sharing & Sovereignty
+                            07 · Offline Dictation, Private Sharing, Vault &amp; Mobile
                         </div>
                         <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white">
-                            Built for Complete Privacy & Lifetime Ownership
+                            Hands-Free AI, Zero-Server Sharing &amp; Lifetime Ownership
                         </h2>
                         <p className="text-sm sm:text-base text-white/65 leading-relaxed">
-                            Your sermons, pastoral notes, and voice recordings belong strictly on your own hardware. Dictate offline with on-device Whisper AI, share via Air-Gap QR or local Wi-Fi, and keep portable Markdown files forever.
+                            Dictate biblical names and Scripture references 100% offline with on-device Whisper AI, share privately over Air-Gap QR or local Wi-Fi, keep portable `.md` files forever on Desktop and Android, and publish cleanly to Word or PDF.
                         </p>
                     </div>
 
@@ -1138,7 +1279,7 @@ export const FeaturesPage: React.FC = () => {
             {/* ================================================================= */}
             {/* ARCHITECTURAL SPECIFICATION GRID                                  */}
             {/* ================================================================= */}
-            <section className="py-16 sm:py-24 border-b border-white/10 bg-[#050505]">
+            <section className="py-16 sm:py-24 border-b border-white/10 bg-[#070709]">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-10">
                     <div className="max-w-2xl space-y-2">
                         <div className="text-xs font-mono font-bold uppercase tracking-widest text-primary">
@@ -1167,7 +1308,7 @@ export const FeaturesPage: React.FC = () => {
             {/* ================================================================= */}
             {/* CLOSING EDITORIAL CALL TO ACTION                                  */}
             {/* ================================================================= */}
-            <section className="py-20 sm:py-24 bg-[#070709]">
+            <section className="py-20 sm:py-24 bg-[#050505]">
                 <div className="max-w-5xl mx-auto px-4 sm:px-6 text-center space-y-7">
                     <div className="text-xs font-mono uppercase tracking-widest text-primary">
                         Ready in Seconds · Zero Account Required
@@ -1176,7 +1317,7 @@ export const FeaturesPage: React.FC = () => {
                         Open Parchments v{APP_VERSION} Right Now
                     </h2>
                     <p className="text-base text-white/60 max-w-2xl mx-auto">
-                        Launch the full offline workspace directly inside your browser, or download native desktop & mobile installers for Windows, macOS Universal, Linux, and Android.
+                        Launch the full offline workspace directly inside your browser, or download native desktop &amp; mobile installers for Windows, macOS Universal, Linux, and Android.
                     </p>
                     <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
                         <a
@@ -1221,7 +1362,6 @@ export const FeaturesPage: React.FC = () => {
                         onClick={closeLightbox}
                         className="fixed inset-0 z-[100] bg-black/95 flex flex-col justify-between p-4 sm:p-6"
                     >
-                        {/* Top Lightbox Header */}
                         <div
                             onClick={(e) => e.stopPropagation()}
                             className="flex items-center justify-between gap-4 max-w-7xl w-full mx-auto pb-3 border-b border-white/10"
@@ -1263,7 +1403,6 @@ export const FeaturesPage: React.FC = () => {
                             </div>
                         </div>
 
-                        {/* Center Full-Res Image */}
                         <div
                             onClick={(e) => e.stopPropagation()}
                             className="flex-1 flex items-center justify-center overflow-hidden py-4"
@@ -1275,7 +1414,6 @@ export const FeaturesPage: React.FC = () => {
                             />
                         </div>
 
-                        {/* Bottom Caption */}
                         <div
                             onClick={(e) => e.stopPropagation()}
                             className="max-w-4xl w-full mx-auto text-center text-xs sm:text-sm text-white/65 pt-2"

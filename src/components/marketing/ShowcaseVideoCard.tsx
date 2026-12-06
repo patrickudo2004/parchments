@@ -3,12 +3,14 @@ import { Volume2, VolumeX, RotateCcw } from 'lucide-react';
 import { APP_VERSION } from '@/lib/version';
 
 const TOUR_CHAPTERS = [
-    { label: '1. Scripture Atlas: Halo, Arc & Map', sec: 2.6 },
-    { label: '2. Scale Cutaways & Patriarchs', sec: 12.0 },
-    { label: '3. Tables, Notes & 6 Themes', sec: 21.0 },
-    { label: '4. STEPBible Greek/Hebrew & 500k TSK', sec: 29.5 },
-    { label: '5. Lectio Divina & Ctrl+K Search', sec: 36.5 },
-    { label: '6. Voice AI, Pulpit & Air-Gap QR', sec: 43.0 },
+    { label: '1. Hover Tooltips & [[Quotes]]', sec: 2.6 },
+    { label: '2. Parallel & Multi-Verse', sec: 13.0 },
+    { label: '3. Greek/Hebrew & Group by Book', sec: 22.8 },
+    { label: '4. Scripture Atlas: Halo, Arc & Map', sec: 32.8 },
+    { label: '5. Scale Cutaways & Patriarchs', sec: 44.2 },
+    { label: '6. 6 Themes & Lectio Divina', sec: 53.6 },
+    { label: '7. Offline Dictation & Pulpit', sec: 61.6 },
+    { label: '8. Air-Gap QR & .md Export', sec: 69.2 },
 ];
 
 export const ShowcaseVideoCard: React.FC = () => {
@@ -42,7 +44,7 @@ export const ShowcaseVideoCard: React.FC = () => {
                         <span className="w-2.5 h-2.5 rounded-full bg-amber-500/80" />
                         <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/80" />
                         <span className="ml-2 font-mono text-[11px] text-white/70 font-semibold">
-                            🎬 54-Second Full Product Showcase (v{APP_VERSION})
+                            🎬 80-Second Complete Product Tour (v{APP_VERSION})
                         </span>
                     </div>
 

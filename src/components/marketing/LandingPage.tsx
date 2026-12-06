@@ -168,6 +168,25 @@ const SCENARIO_ITEMS: ScenarioItem[] = [
             'High-contrast Pulpit Scripture Modal for stage reading without losing prompter scroll position',
             '100% offline local decryption—zero external server latency or tracking'
         ]
+    },
+    {
+        id: 'atlas',
+        label: 'Scripture Atlas',
+        badge: 'New in v0.3.0',
+        scenarioTitle: 'Scenario 8: Visual Bible Explorer — Halo, Maps, Scale & Lineages',
+        device: 'Desktop & Tablet Workstation',
+        image: '/screenshots/features-v030/atlas_arc_hover.webp',
+        headline: '310,231 Cross-References, 2D Bible Maps, 14 Cutaways & Live Patriarch Scrubber',
+        caption: 'Hover across 310,231 cross-reference arcs at 60 FPS, trace 31 biblical journeys & 6 empires offline, inspect 14 illustrated temple & ark cutaways, and scrub overlapping patriarchal lifespans from Adam to Joseph.',
+        altText: 'Parchments Scripture Atlas Linear Arc Diagram illuminating 30 live cross-reference arcs branching from Psalms 56 across the Old and New Testaments.',
+        story: 'See the entire architecture of Scripture without leaving your offline study desk. Move your mouse across the Radial Halo or Linear Arc to illuminate intertextual threads, explore Natural Earth 50m offline maps (with optional zero-key OpenFreeMap tiles), inspect 14 illustrated architectural cutaways, or drag the Patriarch Scrubber to watch every living patriarch’s age simultaneously.',
+        highlights: [
+            '60 FPS Radial Halo & Linear Arc hovering over 310,231 weighted cross-reference links',
+            '2D Bible Map with 31 journeys, 6 ancient empires, 12 tribes, 26 battles & zero-key live map',
+            '14 original illustrated Scale Cutaways (Noah’s Ark, Tabernacle, Solomon’s & Ezekiel’s Temples)',
+            'Interactive Patriarch Lifespan Scrubber with fatherhood markers, 10 Family Trees & 39 Kings',
+            'Live Hebrew & Greek Calendar, 7 Feasts & Study Vault with spoken audio + 1-click Insert into Note'
+        ]
     }
 ];
 
@@ -714,7 +733,7 @@ export const LandingPage: React.FC = () => {
                     <div
                         role="tablist"
                         aria-label="Parchments Feature Scenarios"
-                        className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-2.5 mb-10"
+                        className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-10"
                     >
                         {SCENARIO_ITEMS.map((item) => {
                             const isActive = item.id === activeScenarioId;

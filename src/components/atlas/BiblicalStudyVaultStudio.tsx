@@ -21,17 +21,22 @@ import {
     ShieldCheck,
     ExternalLink,
     Loader2,
+    Music,
+    Info,
+    ChevronDown,
+    ChevronUp,
 } from 'lucide-react';
 import {
     DIVINE_NAMES,
     MESSIANIC_PROPHECIES,
     GOSPEL_HARMONY_EVENTS,
     BIBLICAL_COVENANTS,
+    BIBLICAL_MUSICAL_INSTRUMENTS,
     PARABLES_AND_MIRACLES,
     ARCHAEOLOGY_WITNESSES,
     type MessianicProphecyEntry,
 } from '@/lib/atlas/atlasStudyVaultData';
-import { getDecryptedVersePreview, fetchCuratedWikimediaContext, type WikiContextCard } from '@/lib/atlas/atlasDataService';
+import { getDecryptedVersePreview, fetchMuseumWitnessMedia, type WikiContextCard } from '@/lib/atlas/atlasDataService';
 import { strongsAudioService } from '@/lib/bible/strongsAudioService';
 import { useUIStore } from '@/stores/uiStore';
 import {
@@ -40,7 +45,8 @@ import {
     escapeAtlasHtml,
 } from '@/lib/atlas/atlasNoteBridge';
 
-export type StudyVaultSubTab = 'names' | 'prophecies' | 'harmony' | 'covenants' | 'parables' | 'archaeology';
+export type StudyVaultSubTab = 'names' | 'prophecies' | 'harmony' | 'covenants' | 'instruments' | 'parables' | 'archaeology';
+type YhwhStyle = 'yahweh' | 'jehovah' | 'adonai';
 
 interface BiblicalStudyVaultStudioProps {
     isDark: boolean;
@@ -59,6 +65,10 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
     const { toggleStrongsModal } = useUIStore();
     const [subTab, setSubTab] = useState<StudyVaultSubTab>(initialSubTab);
     const [speakingId, setSpeakingId] = useState<string | null>(null);
+    const [yhwhStyle, setYhwhStyle] = useState<YhwhStyle>('yahweh');
+    const [showYhwhNote, setShowYhwhNote] = useState(false);
+    const [expandedCovenantId, setExpandedCovenantId] = useState<string | null>('cov-abrahamic');
+    const [instFilter, setInstFilter] = useState<'All' | 'Strings' | 'Wind & Brass' | 'Percussion'>('All');
 
     // Messianic Prophecies live decrypted text cache
     const [prophecyCat, setProphecyCat] = useState<'All' | MessianicProphecyEntry['category']>('All');
@@ -140,21 +150,21 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
         };
     }, [subTab, selectedHarmony, versionId]);
 
-    // Opt-in Wikimedia museum photos for Archaeology Witnesses
+    // Opt-in Multi-Source Museum Photos (The Met Open Access CC0 + Wikimedia Commons + Wikipedia REST) keyed 1-to-1!
     useEffect(() => {
         if (!archMediaOptIn || subTab !== 'archaeology') return;
         let cancelled = false;
         setArchLoading(true);
-        fetchCuratedWikimediaContext(ARCHAEOLOGY_WITNESSES.map((a) => a.wikiTopic))
-            .then((cards) => {
+        fetchMuseumWitnessMedia(
+            ARCHAEOLOGY_WITNESSES.map((w) => ({
+                id: w.id,
+                wikiTopic: w.wikiTopic,
+                commonsFile: w.commonsFile,
+                metObjectId: w.metObjectId,
+            }))
+        )
+            .then((map) => {
                 if (cancelled) return;
-                const map: Record<string, WikiContextCard> = {};
-                cards.forEach((c) => {
-                    const match = ARCHAEOLOGY_WITNESSES.find(
-                        (w) => w.wikiTopic.toLowerCase() === c.title.toLowerCase() || c.title.toLowerCase().includes(w.wikiTopic.toLowerCase().split(' ')[0])
-                    );
-                    if (match) map[match.id] = c;
-                });
                 setArchCards(map);
                 setArchLoading(false);
             })
@@ -194,6 +204,7 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                     { id: 'prophecies', label: 'Messianic Prophecies', icon: ScrollText },
                     { id: 'harmony', label: 'Gospel Harmony', icon: Columns },
                     { id: 'covenants', label: 'Covenants', icon: BookOpen },
+                    { id: 'instruments', label: 'Musical Instruments', icon: Music },
                     { id: 'parables', label: 'Parables & Miracles', icon: Lightbulb },
                     { id: 'archaeology', label: 'Archaeology & MSS', icon: Landmark },
                 ] as const).map((t) => {
@@ -220,41 +231,90 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
 
             <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6">
                 <div className="max-w-6xl mx-auto space-y-5">
-                    {/* 1. NAMES & TITLES OF GOD & JESUS (WITH SPOKEN PRONUNCIATION!) */}
+                    {/* 1. NAMES & TITLES OF GOD & JESUS (FULL-PHRASE PRONUNCIATION + YHWH STYLE + CLICKABLE ORIGINAL SCRIPT!) */}
                     {subTab === 'names' && (
                         <>
-                            <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-start justify-between gap-3">
                                 <div>
                                     <h2 className="text-lg sm:text-xl font-black tracking-tight">
                                         Names &amp; Titles of God &amp; Jesus
                                     </h2>
                                     <p className="text-xs opacity-75">
-                                        Tap the speaker icon to hear offline Hebrew/Greek pronunciation via Parchments’ phonetic engine, or tap Strong’s for full lexicon roots.
+                                        Tap <strong>Hear</strong> for full-phrase pronunciation (including compound names &amp; Alpha &amp; Omega), or tap ANY Hebrew/Greek script to open Strong’s Lexicon!
                                     </p>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        onSendToNote({
-                                            title: 'Names & Titles of God in Scripture',
-                                            reference: 'Genesis 1 – Revelation 22',
-                                            html: `<h2>Names &amp; Titles of God &amp; Jesus</h2>${buildAtlasHtmlTable(
-                                                ['Name', 'Original', 'Strong’s', 'Meaning', 'Key Reference'],
-                                                DIVINE_NAMES.map((n) => [n.name, n.originalScript, n.strongsId, n.meaning, n.firstOrKeyRef])
-                                            )}`,
-                                            summary: '16 foundational Hebrew & Greek names of God and Jesus.',
-                                            sourceWing: 'study-vault',
-                                        })
-                                    }
-                                    className="px-3 py-1.5 rounded-xl border border-light-border dark:border-dark-border hover:border-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                                >
-                                    <PenLine size={12} className="text-primary" /> Insert Table to Note
-                                </button>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                    {/* YHWH Pronunciation Preference */}
+                                    <div className="flex items-center p-0.5 rounded-xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface text-[10.5px]">
+                                        <span className="px-2 font-black opacity-60">YHWH:</span>
+                                        {(['yahweh', 'jehovah', 'adonai'] as const).map((st) => (
+                                            <button
+                                                key={st}
+                                                type="button"
+                                                data-testid={`yhwh-style-${st}`}
+                                                onClick={() => setYhwhStyle(st)}
+                                                className={`px-2 py-1 rounded-lg font-black capitalize cursor-pointer transition-colors ${
+                                                    yhwhStyle === st ? 'bg-primary text-[#121212]' : 'opacity-70 hover:opacity-100'
+                                                }`}
+                                            >
+                                                {st}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <button
+                                        type="button"
+                                        data-testid="yhwh-info-btn"
+                                        onClick={() => setShowYhwhNote((v) => !v)}
+                                        className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold flex items-center gap-1 cursor-pointer ${
+                                            showYhwhNote
+                                                ? 'bg-sky-500/20 border-sky-400 text-sky-400'
+                                                : 'border-light-border dark:border-dark-border opacity-80'
+                                        }`}
+                                    >
+                                        <Info size={12} /> About YHWH
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            onSendToNote({
+                                                title: 'Names & Titles of God in Scripture',
+                                                reference: 'Genesis 1 – Revelation 22',
+                                                html: `<h2>Names &amp; Titles of God &amp; Jesus</h2>${buildAtlasHtmlTable(
+                                                    ['Name', 'Original', 'Strong’s', 'Meaning', 'Key Reference'],
+                                                    DIVINE_NAMES.map((n) => [n.name, n.originalScript, n.strongsId, n.meaning, n.firstOrKeyRef])
+                                                )}`,
+                                                summary: '16 foundational Hebrew & Greek names of God and Jesus.',
+                                                sourceWing: 'study-vault',
+                                            })
+                                        }
+                                        className="px-3 py-1.5 rounded-xl border border-light-border dark:border-dark-border hover:border-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                    >
+                                        <PenLine size={12} className="text-primary" /> Insert Table
+                                    </button>
+                                </div>
                             </div>
+
+                            {showYhwhNote && (
+                                <div
+                                    data-testid="yhwh-scholarly-note"
+                                    className="rounded-2xl border border-sky-500/40 bg-sky-500/10 p-3.5 text-xs space-y-1"
+                                >
+                                    <p className="font-black text-sky-400">
+                                        Tetragrammaton (יהוה · YHWH) — Why Yahweh, Jehovah, and Adonai?
+                                    </p>
+                                    <p className="leading-relaxed opacity-90">
+                                        Ancient Hebrew wrote only four consonants (<strong>Y-H-W-H</strong>). Out of reverence, Jewish readers pronounced <strong>Adonai</strong> (“Lord”) aloud. Centuries later, Masoretic scribes placed the vowels of <em>Adonai</em> under <em>YHWH</em> as a reminder — which Renaissance Latin scholars combined into <strong>Jehovah</strong> (featured in classic KJV &amp; hymns). Modern Semitic scholarship reconstructs the original biblical pronunciation as <strong>Yahweh</strong>. Choose whichever respectful style you prefer above!
+                                    </p>
+                                </div>
+                            )}
 
                             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
                                 {DIVINE_NAMES.map((n) => {
-                                    const isSpeaking = speakingId === n.strongsId.toUpperCase();
+                                    const speakKey = `DIVINE:${n.id}`;
+                                    const isSpeaking = speakingId === speakKey.toUpperCase();
+                                    const resolvedSpoken = n.usesYhwhPrefix
+                                        ? `${yhwhStyle === 'yahweh' ? 'yahweh' : yhwhStyle === 'jehovah' ? 'jehovah' : 'adonai'}${n.yhwhSuffixPhonetic ? ` ${n.yhwhSuffixPhonetic}` : ''}`
+                                        : n.spokenPhonetic;
                                     return (
                                         <div
                                             key={n.id}
@@ -268,9 +328,15 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                                         {n.transliteration} · <em>/{n.pronunciation}/</em>
                                                     </p>
                                                 </div>
-                                                <span className="text-lg font-serif text-primary shrink-0">
+                                                <button
+                                                    type="button"
+                                                    data-testid={`vault-script-strongs-${n.id}`}
+                                                    onClick={() => toggleStrongsModal(n.strongsId)}
+                                                    title={`Click to open Strong's ${n.strongsId}`}
+                                                    className="text-lg font-serif text-primary hover:underline shrink-0 cursor-pointer px-1.5 py-0.5 rounded-lg hover:bg-primary/15 transition-colors"
+                                                >
                                                     {n.originalScript}
-                                                </span>
+                                                </button>
                                             </div>
                                             <p className="text-xs font-bold text-primary">{n.meaning}</p>
                                             <p className="text-[11px] opacity-80 leading-relaxed">{n.devotionalNote}</p>
@@ -279,12 +345,12 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                                     type="button"
                                                     data-testid={`vault-speak-${n.id}`}
                                                     onClick={() =>
-                                                        strongsAudioService.speak({
-                                                            id: n.strongsId,
-                                                            lemma: n.originalScript,
-                                                            xlit: n.transliteration,
-                                                            pron: n.pronunciation,
-                                                        })
+                                                        strongsAudioService.speakCustomPhrase(
+                                                            speakKey,
+                                                            resolvedSpoken,
+                                                            n.originalScript,
+                                                            n.testament === 'OT'
+                                                        )
                                                     }
                                                     className={`px-2.5 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 cursor-pointer transition-all ${
                                                         isSpeaking
@@ -520,7 +586,7 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                         </>
                     )}
 
-                    {/* 4. BIBLICAL COVENANTS SPINE */}
+                    {/* 4. BIBLICAL COVENANTS SPINE (DEEP EXPANDABLE RATIFICATION CEREMONY & CLAUSES!) */}
                     {subTab === 'covenants' && (
                         <>
                             <div>
@@ -528,43 +594,179 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                     The Seven Biblical Covenants Spine (Eden → New Covenant)
                                 </h2>
                                 <p className="text-xs opacity-75">
-                                    The redemptive backbone uniting all 66 books of Scripture into one cohesive promise.
+                                    Expand any covenant to study its parties, biblical ratification ceremony, treaty clauses, cross-references, and fulfillment in Christ.
                                 </p>
                             </div>
                             <div className="space-y-3">
-                                {BIBLICAL_COVENANTS.map((c, idx) => (
-                                    <div
-                                        key={c.id}
-                                        className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-4 space-y-2"
-                                        style={{ borderLeftWidth: '4px', borderLeftColor: c.color }}
-                                    >
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <div className="flex items-center gap-2">
-                                                <span className="w-6 h-6 rounded-full text-xs font-black text-[#121212] flex items-center justify-center" style={{ backgroundColor: c.color }}>
-                                                    {idx + 1}
-                                                </span>
-                                                <h3 className="font-black text-sm">{c.name}</h3>
-                                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-light-background dark:bg-dark-background opacity-80">
-                                                    {c.nature}
-                                                </span>
+                                {BIBLICAL_COVENANTS.map((c, idx) => {
+                                    const isOpen = expandedCovenantId === c.id;
+                                    return (
+                                        <div
+                                            key={c.id}
+                                            data-testid={`vault-covenant-${c.id}`}
+                                            className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-4 space-y-2"
+                                            style={{ borderLeftWidth: '4px', borderLeftColor: c.color }}
+                                        >
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                    <span className="w-6 h-6 rounded-full text-xs font-black text-[#121212] flex items-center justify-center shrink-0" style={{ backgroundColor: c.color }}>
+                                                        {idx + 1}
+                                                    </span>
+                                                    <h3 className="font-black text-sm">{c.name}</h3>
+                                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-light-background dark:bg-dark-background opacity-80">
+                                                        {c.nature}
+                                                    </span>
+                                                </div>
+                                                <div className="flex items-center gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setExpandedCovenantId(isOpen ? null : c.id)}
+                                                        className="px-2.5 py-1 rounded-lg border border-light-border dark:border-dark-border hover:border-primary text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                                                    >
+                                                        {isOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+                                                        {isOpen ? 'Hide Ceremony' : 'Ceremony & Clauses'}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => onOpenPassage(c.bookIdx, c.chapter, c.verse)}
+                                                        className="text-xs font-black text-primary hover:underline cursor-pointer"
+                                                    >
+                                                        {c.scriptureRef} →
+                                                    </button>
+                                                </div>
                                             </div>
-                                            <button
-                                                type="button"
-                                                onClick={() => onOpenPassage(c.bookIdx, c.chapter, c.verse)}
-                                                className="text-xs font-black text-primary hover:underline cursor-pointer"
-                                            >
-                                                {c.scriptureRef} →
-                                            </button>
+                                            <p className="text-[11px] opacity-75">
+                                                <strong>Mediator:</strong> {c.mediator} · <strong>Covenant Sign:</strong> {c.sign}
+                                            </p>
+                                            <p className="text-xs opacity-90"><strong>Promise:</strong> {c.corePromise}</p>
+                                            <p className="text-xs text-emerald-500 font-semibold">
+                                                <strong>Fulfillment in Christ:</strong> {c.christFulfillment}
+                                            </p>
+
+                                            {isOpen && (
+                                                <div className="pt-2.5 mt-2 border-t border-light-border dark:border-dark-border grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px]">
+                                                    <div className="p-2.5 rounded-xl bg-light-background dark:bg-dark-background space-y-1">
+                                                        <span className="block text-[9.5px] font-black uppercase text-primary">
+                                                            Covenant Parties &amp; Ratification Ceremony
+                                                        </span>
+                                                        <p className="opacity-85"><strong>Parties:</strong> {c.parties}</p>
+                                                        <p className="opacity-85 leading-relaxed">{c.ratificationCeremony}</p>
+                                                    </div>
+                                                    <div className="p-2.5 rounded-xl bg-light-background dark:bg-dark-background space-y-1">
+                                                        <span className="block text-[9.5px] font-black uppercase text-primary">
+                                                            Terms, Obligations &amp; Key Cross-References
+                                                        </span>
+                                                        <p className="opacity-85 leading-relaxed">{c.obligationsAndClauses}</p>
+                                                        <div className="flex flex-wrap gap-1 pt-1">
+                                                            {c.keyCrossRefs.map((ref) => (
+                                                                <span key={ref} className="px-1.5 py-0.5 rounded bg-primary/15 text-primary text-[9.5px] font-black">
+                                                                    {ref}
+                                                                </span>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            )}
                                         </div>
-                                        <p className="text-[11px] opacity-75">
-                                            <strong>Mediator:</strong> {c.mediator} · <strong>Covenant Sign:</strong> {c.sign}
-                                        </p>
-                                        <p className="text-xs opacity-90"><strong>Promise:</strong> {c.corePromise}</p>
-                                        <p className="text-xs text-emerald-500 font-semibold">
-                                            <strong>Fulfillment in Christ:</strong> {c.christFulfillment}
-                                        </p>
-                                    </div>
-                                ))}
+                                    );
+                                })}
+                            </div>
+                        </>
+                    )}
+
+                    {/* 4B. BIBLICAL MUSICAL INSTRUMENTS (PSALM 150 · TEMPLE ORCHESTRA) */}
+                    {subTab === 'instruments' && (
+                        <>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h2 className="text-lg sm:text-xl font-black tracking-tight flex items-center gap-2">
+                                        <Music size={18} className="text-primary" />
+                                        Biblical Musical Instruments (David’s Lyre → Psalm 150 Orchestra)
+                                    </h2>
+                                    <p className="text-xs opacity-75">
+                                        Every instrument named in Temple worship — hear its Hebrew pronunciation, tap to inspect Strong’s, or read the passage!
+                                    </p>
+                                </div>
+                                <div className="flex items-center gap-1 flex-wrap">
+                                    {(['All', 'Strings', 'Wind & Brass', 'Percussion'] as const).map((fam) => (
+                                        <button
+                                            key={fam}
+                                            type="button"
+                                            onClick={() => setInstFilter(fam)}
+                                            className={`px-2.5 py-1 rounded-xl text-xs font-black border cursor-pointer ${
+                                                instFilter === fam
+                                                    ? 'bg-primary text-[#121212] border-primary'
+                                                    : 'bg-light-surface dark:bg-dark-surface border-light-border dark:border-dark-border opacity-75'
+                                            }`}
+                                        >
+                                            {fam}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                {BIBLICAL_MUSICAL_INSTRUMENTS.filter(
+                                    (i) => instFilter === 'All' || i.family === instFilter
+                                ).map((inst) => {
+                                    const speakKey = `INST:${inst.id}`;
+                                    const isSpeaking = speakingId === speakKey.toUpperCase();
+                                    return (
+                                        <div
+                                            key={inst.id}
+                                            data-testid={`vault-instrument-${inst.id}`}
+                                            className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-4 space-y-2 flex flex-col justify-between"
+                                        >
+                                            <div className="space-y-1.5">
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <div>
+                                                        <span className="text-[9.5px] font-black uppercase px-2 py-0.5 rounded-full bg-primary/15 text-primary">
+                                                            {inst.family}
+                                                        </span>
+                                                        <h3 className="font-black text-sm mt-1">{inst.name}</h3>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => toggleStrongsModal(inst.strongsId)}
+                                                        className="px-2 py-0.5 rounded-lg bg-primary/15 text-primary hover:bg-primary hover:text-[#121212] text-sm font-serif font-bold shrink-0 cursor-pointer transition-colors"
+                                                        title={`Open Strong's ${inst.strongsId}`}
+                                                    >
+                                                        {inst.originalScript} · {inst.strongsId}
+                                                    </button>
+                                                </div>
+                                                <p className="text-[11px] opacity-75">
+                                                    <strong>Construction:</strong> {inst.materials}
+                                                </p>
+                                                <p className="text-xs opacity-90 leading-relaxed">{inst.biblicalRole}</p>
+                                                <p className="text-[11px] italic text-emerald-500">{inst.highlight}</p>
+                                            </div>
+                                            <div className="flex items-center justify-between pt-2 border-t border-light-border dark:border-dark-border gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        strongsAudioService.speakCustomPhrase(
+                                                            speakKey,
+                                                            inst.spokenPhonetic,
+                                                            inst.originalScript,
+                                                            true
+                                                        )
+                                                    }
+                                                    className={`px-2.5 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 cursor-pointer ${
+                                                        isSpeaking ? 'bg-emerald-500 text-white' : 'bg-primary text-[#121212]'
+                                                    }`}
+                                                >
+                                                    <Volume2 size={11} /> {isSpeaking ? 'Speaking...' : `Hear "${inst.transliteration}"`}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => onOpenPassage(inst.bookIdx, inst.chapter, inst.verse)}
+                                                    className="text-[11px] font-black text-primary hover:underline cursor-pointer"
+                                                >
+                                                    {inst.scriptureRef} →
+                                                </button>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
                             </div>
                         </>
                     )}
@@ -643,7 +845,7 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                         Biblical Archaeology &amp; Manuscript Witnesses
                                     </h2>
                                     <p className="text-xs opacity-75">
-                                        Ten verified museum inscriptions &amp; ancient manuscripts illuminating the historical reliability of Scripture.
+                                        {ARCHAEOLOGY_WITNESSES.length} verified museum inscriptions &amp; ancient manuscripts from The Met (CC0), Israel Museum, Louvre, British Museum &amp; Wikimedia Commons.
                                     </p>
                                 </div>
                                 <button
@@ -657,14 +859,14 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                     }`}
                                 >
                                     <ShieldCheck size={14} />
-                                    {archMediaOptIn ? 'Museum Photos: ON' : 'Load Museum Photos (Opt-In)'}
+                                    {archMediaOptIn ? `Museum Photos: ON (${Object.keys(archCards).length}/${ARCHAEOLOGY_WITNESSES.length})` : 'Load Museum Photos (Opt-In)'}
                                 </button>
                             </div>
 
                             {archLoading && (
                                 <div className="flex items-center gap-2 text-xs opacity-70">
                                     <Loader2 size={15} className="animate-spin text-primary" />
-                                    <span>Loading credited Wikimedia Commons museum photographs...</span>
+                                    <span>Loading credited photographs from The Met Open Access (CC0) &amp; Wikimedia Commons...</span>
                                 </div>
                             )}
 
@@ -674,15 +876,19 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                     return (
                                         <div
                                             key={w.id}
+                                            data-testid={`vault-arch-card-${w.id}`}
                                             className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface overflow-hidden flex flex-col"
                                         >
                                             {archMediaOptIn && wiki?.thumbnailUrl && (
-                                                <img
-                                                    src={wiki.thumbnailUrl}
-                                                    alt={w.name}
-                                                    loading="lazy"
-                                                    className="w-full h-40 object-cover bg-black/10"
-                                                />
+                                                <div className="w-full h-48 bg-black/15 dark:bg-black/40 relative flex items-center justify-center overflow-hidden">
+                                                    <img
+                                                        src={wiki.thumbnailUrl}
+                                                        alt={w.name}
+                                                        data-testid={`vault-arch-img-${w.id}`}
+                                                        loading="eager"
+                                                        className="w-full h-full object-contain"
+                                                    />
+                                                </div>
                                             )}
                                             <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
                                                 <div className="space-y-1.5">
@@ -691,7 +897,7 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                                             {w.category} · {w.dateApprox}
                                                         </span>
                                                         <a
-                                                            href={w.wikiUrl}
+                                                            href={wiki?.pageUrl || w.wikiUrl}
                                                             target="_blank"
                                                             rel="noreferrer"
                                                             className="text-[10px] font-bold text-primary inline-flex items-center gap-0.5 hover:underline"
@@ -705,7 +911,7 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                                     </p>
                                                     <p className="text-xs opacity-85 leading-relaxed">{w.significance}</p>
                                                 </div>
-                                                <div className="pt-2 border-t border-light-border dark:border-dark-border flex items-center justify-between gap-2">
+                                                <div className="pt-2 border-t border-light-border dark:border-dark-border flex flex-wrap items-center justify-between gap-2">
                                                     <button
                                                         type="button"
                                                         onClick={() => onOpenPassage(w.bookIdx, w.chapter, w.verse)}
@@ -713,7 +919,9 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                                     >
                                                         {w.scriptureLink} →
                                                     </button>
-                                                    <span className="text-[9px] opacity-55">{w.licenseNote}</span>
+                                                    <span className="text-[9px] opacity-65 font-semibold">
+                                                        {wiki?.licenseLine || w.licenseNote}
+                                                    </span>
                                                 </div>
                                             </div>
                                         </div>

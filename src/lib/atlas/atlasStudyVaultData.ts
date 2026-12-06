@@ -14,6 +14,9 @@ export interface DivineNameEntry {
     originalScript: string;
     transliteration: string;
     pronunciation: string;
+    spokenPhonetic: string;
+    usesYhwhPrefix?: boolean;
+    yhwhSuffixPhonetic?: string;
     strongsId: string;
     testament: 'OT' | 'NT';
     meaning: string;
@@ -62,8 +65,12 @@ export interface BiblicalCovenantEntry {
     id: string;
     name: string;
     mediator: string;
+    parties: string;
     nature: 'Unconditional (Promissory)' | 'Conditional (Bilateral)' | 'Unconditional & Eternal';
     sign: string;
+    ratificationCeremony: string;
+    obligationsAndClauses: string;
+    keyCrossRefs: string[];
     scriptureRef: string;
     bookIdx: number;
     chapter: number;
@@ -71,6 +78,23 @@ export interface BiblicalCovenantEntry {
     corePromise: string;
     christFulfillment: string;
     color: string;
+}
+
+export interface BiblicalInstrumentEntry {
+    id: string;
+    name: string;
+    family: 'Strings' | 'Wind & Brass' | 'Percussion';
+    originalScript: string;
+    transliteration: string;
+    spokenPhonetic: string;
+    strongsId: string;
+    materials: string;
+    biblicalRole: string;
+    scriptureRef: string;
+    bookIdx: number;
+    chapter: number;
+    verse: number;
+    highlight: string;
 }
 
 export interface ParableMiracleEntry {
@@ -100,27 +124,29 @@ export interface ArchaeologyWitnessEntry {
     verse: number;
     significance: string;
     wikiTopic: string;
+    commonsFile?: string;
+    metObjectId?: number;
     licenseNote: string;
     wikiUrl: string;
 }
 
 export const DIVINE_NAMES: DivineNameEntry[] = [
-    { id: 'yhwh', name: 'YHWH (The LORD)', originalScript: 'יְהוָה', transliteration: 'YHWH / Yahweh', pronunciation: 'yah-weh', strongsId: 'H3068', testament: 'OT', meaning: 'I AM WHO I AM — Self-Existent, Eternal Covenant God', firstOrKeyRef: 'Exodus 3:14–15', bookIdx: 1, chapter: 3, verse: 14, devotionalNote: 'Revealed at the Burning Bush (~6,800 times in the OT); translated LORD in small caps.' },
-    { id: 'elohim', name: 'Elohim', originalScript: 'אֱלֹהִים', transliteration: 'Elohim', pronunciation: 'eh-lo-heem', strongsId: 'H430', testament: 'OT', meaning: 'Creator God of Supreme Majesty & Plurality of Might', firstOrKeyRef: 'Genesis 1:1', bookIdx: 0, chapter: 1, verse: 1, devotionalNote: 'First divine name in Scripture — plural in form yet paired with singular verbs ("In the beginning Elohim created").' },
-    { id: 'el-elyon', name: 'El Elyon', originalScript: 'אֵל עֶלְיוֹן', transliteration: 'El Elyon', pronunciation: 'el el-yohn', strongsId: 'H5945', testament: 'OT', meaning: 'God Most High — Possessor of Heaven and Earth', firstOrKeyRef: 'Genesis 14:18–20', bookIdx: 0, chapter: 14, verse: 18, devotionalNote: 'Spoken by Melchizedek priest of Salem blessing Abraham after rescuing Lot.' },
-    { id: 'el-roi', name: 'El Roi', originalScript: 'אֵל רֳאִי', transliteration: 'El Roi', pronunciation: 'el ro-ee', strongsId: 'H7210', testament: 'OT', meaning: 'The God Who Sees Me', firstOrKeyRef: 'Genesis 16:13', bookIdx: 0, chapter: 16, verse: 13, devotionalNote: 'Named by Hagar — an Egyptian servant woman in the desert — proving God sees the overlooked.' },
-    { id: 'el-shaddai', name: 'El Shaddai', originalScript: 'אֵל שַׁדַּי', transliteration: 'El Shaddai', pronunciation: 'el shah-dye', strongsId: 'H7706', testament: 'OT', meaning: 'God Almighty — All-Sufficient Covenant Sustainer', firstOrKeyRef: 'Genesis 17:1', bookIdx: 0, chapter: 17, verse: 1, devotionalNote: 'Spoken to 99-year-old Abram promising nations and kings from a barren couple.' },
-    { id: 'adonai', name: 'Adonai', originalScript: 'אֲדֹנָי', transliteration: 'Adonai', pronunciation: 'ah-doh-nye', strongsId: 'H136', testament: 'OT', meaning: 'Sovereign Lord & Master', firstOrKeyRef: 'Genesis 15:2; Isaiah 6:1', bookIdx: 22, chapter: 6, verse: 1, devotionalNote: 'Reverently spoken aloud whenever Jewish readers encounter the sacred Tetragrammaton YHWH.' },
-    { id: 'yhwh-jireh', name: 'YHWH-Jireh', originalScript: 'יְהוָה יִרְאֶה', transliteration: 'YHWH-Yireh', pronunciation: 'yah-weh yir-eh', strongsId: 'H3070', testament: 'OT', meaning: 'The LORD Will See / Provide', firstOrKeyRef: 'Genesis 22:14', bookIdx: 0, chapter: 22, verse: 14, devotionalNote: 'Declared by Abraham on Mount Moriah when God provided a ram in Isaac’s place.' },
-    { id: 'yhwh-rapha', name: 'YHWH-Rapha', originalScript: 'יְהוָה רֹפְאֶךָ', transliteration: 'YHWH-Ropheka', pronunciation: 'yah-weh rah-fah', strongsId: 'H7495', testament: 'OT', meaning: 'The LORD Who Heals You', firstOrKeyRef: 'Exodus 15:26', bookIdx: 1, chapter: 15, verse: 26, devotionalNote: 'Revealed at Marah when bitter wilderness waters were turned sweet by the wood.' },
-    { id: 'yhwh-nissi', name: 'YHWH-Nissi', originalScript: 'יְהוָה נִסִּי', transliteration: 'YHWH-Nissi', pronunciation: 'yah-weh nee-see', strongsId: 'H3071', testament: 'OT', meaning: 'The LORD Is My Banner', firstOrKeyRef: 'Exodus 17:15', bookIdx: 1, chapter: 17, verse: 15, devotionalNote: 'Altar built by Moses after victory over Amalek at Rephidim.' },
-    { id: 'yhwh-shalom', name: 'YHWH-Shalom', originalScript: 'יְהוָה שָׁלוֹם', transliteration: 'YHWH-Shalom', pronunciation: 'yah-weh shah-lohm', strongsId: 'H3073', testament: 'OT', meaning: 'The LORD Is Peace (Wholeness)', firstOrKeyRef: 'Judges 6:24', bookIdx: 6, chapter: 6, verse: 24, devotionalNote: 'Named by Gideon at Ophrah when the Angel of the LORD spoke peace to his trembling heart.' },
-    { id: 'yhwh-tsidkenu', name: 'YHWH-Tsidkenu', originalScript: 'יְהוָה צִדְקֵנוּ', transliteration: 'YHWH-Tsidkenu', pronunciation: 'yah-weh tsid-kay-noo', strongsId: 'H3072', testament: 'OT', meaning: 'The LORD Our Righteousness', firstOrKeyRef: 'Jeremiah 23:6', bookIdx: 23, chapter: 23, verse: 6, devotionalNote: 'Prophetic royal title of the coming Righteous Branch of David (fulfilled in 1 Cor 1:30).' },
-    { id: 'yhwh-shammah', name: 'YHWH-Shammah', originalScript: 'יְהוָה שָׁמָּה', transliteration: 'YHWH-Shammah', pronunciation: 'yah-weh shahm-mah', strongsId: 'H3074', testament: 'OT', meaning: 'The LORD Is There', firstOrKeyRef: 'Ezekiel 48:35', bookIdx: 25, chapter: 48, verse: 35, devotionalNote: 'The culminating final words of Ezekiel naming the future 12-gate city of God’s abiding presence.' },
-    { id: 'immanuel', name: 'Immanuel', originalScript: 'עִמָּנוּאֵל', transliteration: 'Immanuel', pronunciation: 'im-mah-noo-el', strongsId: 'H6005', testament: 'OT', meaning: 'God With Us', firstOrKeyRef: 'Isaiah 7:14; Matthew 1:23', bookIdx: 39, chapter: 1, verse: 23, devotionalNote: 'Bridges Old and New Testaments — the Incarnation in a single Hebrew name.' },
-    { id: 'yeshua-jesus', name: 'Yeshua / Jesus', originalScript: 'Ἰησοῦς / יֵשׁוּעַ', transliteration: 'Iēsous / Yeshua', pronunciation: 'ee-ay-soos', strongsId: 'G2424', testament: 'NT', meaning: 'YHWH Saves', firstOrKeyRef: 'Matthew 1:21', bookIdx: 39, chapter: 1, verse: 21, devotionalNote: '"You shall call His name Jesus, for He will save His people from their sins."' },
-    { id: 'logos', name: 'Ho Logos (The Word)', originalScript: 'ὁ Λόγος', transliteration: 'Logos', pronunciation: 'loh-goss', strongsId: 'G3056', testament: 'NT', meaning: 'Eternal Creative Word, Wisdom & Self-Expression of God', firstOrKeyRef: 'John 1:1, 14', bookIdx: 42, chapter: 1, verse: 1, devotionalNote: 'Unites Genesis 1 ("God spoke") with the eternal Son who became flesh and dwelt among us.' },
-    { id: 'alpha-omega', name: 'Alpha & Omega (First & Last)', originalScript: 'τὸ Ἄλφα καὶ τὸ Ὦ', transliteration: 'Alpha kai Omega', pronunciation: 'ahl-fah kye oh-meh-gah', strongsId: 'G1', testament: 'NT', meaning: 'Sovereign Beginning & Goal of All Creation and History', firstOrKeyRef: 'Revelation 1:8; 22:13', bookIdx: 65, chapter: 22, verse: 13, devotionalNote: 'Echoes Isaiah 44:6 ("I am the first and I am the last") — explicitly spoken by both the Father and the risen Christ.' },
+    { id: 'yhwh', name: 'YHWH (The LORD)', originalScript: 'יְהוָה', transliteration: 'YHWH / Yahweh', pronunciation: 'yah-weh', spokenPhonetic: 'yahweh', usesYhwhPrefix: true, yhwhSuffixPhonetic: '', strongsId: 'H3068', testament: 'OT', meaning: 'I AM WHO I AM — Self-Existent, Eternal Covenant God', firstOrKeyRef: 'Exodus 3:14–15', bookIdx: 1, chapter: 3, verse: 14, devotionalNote: 'Revealed at the Burning Bush (~6,800 times in the OT); translated LORD in small caps.' },
+    { id: 'elohim', name: 'Elohim', originalScript: 'אֱלֹהִים', transliteration: 'Elohim', pronunciation: 'eh-lo-heem', spokenPhonetic: 'elohim', strongsId: 'H430', testament: 'OT', meaning: 'Creator God of Supreme Majesty & Plurality of Might', firstOrKeyRef: 'Genesis 1:1', bookIdx: 0, chapter: 1, verse: 1, devotionalNote: 'First divine name in Scripture — plural in form yet paired with singular verbs ("In the beginning Elohim created").' },
+    { id: 'el-elyon', name: 'El Elyon', originalScript: 'אֵל עֶלְיוֹן', transliteration: 'El Elyon', pronunciation: 'el el-yohn', spokenPhonetic: 'ell ellyohn', strongsId: 'H5945', testament: 'OT', meaning: 'God Most High — Possessor of Heaven and Earth', firstOrKeyRef: 'Genesis 14:18–20', bookIdx: 0, chapter: 14, verse: 18, devotionalNote: 'Spoken by Melchizedek priest of Salem blessing Abraham after rescuing Lot.' },
+    { id: 'el-roi', name: 'El Roi', originalScript: 'אֵל רֳאִי', transliteration: 'El Roi', pronunciation: 'el ro-ee', spokenPhonetic: 'ell rohee', strongsId: 'H7210', testament: 'OT', meaning: 'The God Who Sees Me', firstOrKeyRef: 'Genesis 16:13', bookIdx: 0, chapter: 16, verse: 13, devotionalNote: 'Named by Hagar — an Egyptian servant woman in the desert — proving God sees the overlooked.' },
+    { id: 'el-shaddai', name: 'El Shaddai', originalScript: 'אֵל שַׁדַּי', transliteration: 'El Shaddai', pronunciation: 'el shah-dye', spokenPhonetic: 'ell shahdye', strongsId: 'H7706', testament: 'OT', meaning: 'God Almighty — All-Sufficient Covenant Sustainer', firstOrKeyRef: 'Genesis 17:1', bookIdx: 0, chapter: 17, verse: 1, devotionalNote: 'Spoken to 99-year-old Abram promising nations and kings from a barren couple.' },
+    { id: 'adonai', name: 'Adonai', originalScript: 'אֲדֹנָי', transliteration: 'Adonai', pronunciation: 'ah-doh-nye', spokenPhonetic: 'adonai', strongsId: 'H136', testament: 'OT', meaning: 'Sovereign Lord & Master', firstOrKeyRef: 'Genesis 15:2; Isaiah 6:1', bookIdx: 22, chapter: 6, verse: 1, devotionalNote: 'Reverently spoken aloud whenever Jewish readers encounter the sacred Tetragrammaton YHWH.' },
+    { id: 'yhwh-jireh', name: 'YHWH-Jireh', originalScript: 'יְהוָה יִרְאֶה', transliteration: 'YHWH-Yireh', pronunciation: 'yah-weh yir-eh', spokenPhonetic: 'yahweh yeereh', usesYhwhPrefix: true, yhwhSuffixPhonetic: 'yeereh', strongsId: 'H3070', testament: 'OT', meaning: 'The LORD Will See / Provide', firstOrKeyRef: 'Genesis 22:14', bookIdx: 0, chapter: 22, verse: 14, devotionalNote: 'Declared by Abraham on Mount Moriah when God provided a ram in Isaac’s place.' },
+    { id: 'yhwh-rapha', name: 'YHWH-Rapha', originalScript: 'יְהוָה רֹפְאֶךָ', transliteration: 'YHWH-Ropheka', pronunciation: 'yah-weh rah-fah', spokenPhonetic: 'yahweh rahfah', usesYhwhPrefix: true, yhwhSuffixPhonetic: 'rahfah', strongsId: 'H7495', testament: 'OT', meaning: 'The LORD Who Heals You', firstOrKeyRef: 'Exodus 15:26', bookIdx: 1, chapter: 15, verse: 26, devotionalNote: 'Revealed at Marah when bitter wilderness waters were turned sweet by the wood.' },
+    { id: 'yhwh-nissi', name: 'YHWH-Nissi', originalScript: 'יְהוָה נִסִּי', transliteration: 'YHWH-Nissi', pronunciation: 'yah-weh nee-see', spokenPhonetic: 'yahweh neesee', usesYhwhPrefix: true, yhwhSuffixPhonetic: 'neesee', strongsId: 'H3071', testament: 'OT', meaning: 'The LORD Is My Banner', firstOrKeyRef: 'Exodus 17:15', bookIdx: 1, chapter: 17, verse: 15, devotionalNote: 'Altar built by Moses after victory over Amalek at Rephidim.' },
+    { id: 'yhwh-shalom', name: 'YHWH-Shalom', originalScript: 'יְהוָה שָׁלוֹם', transliteration: 'YHWH-Shalom', pronunciation: 'yah-weh shah-lohm', spokenPhonetic: 'yahweh shalom', usesYhwhPrefix: true, yhwhSuffixPhonetic: 'shalom', strongsId: 'H3073', testament: 'OT', meaning: 'The LORD Is Peace (Wholeness)', firstOrKeyRef: 'Judges 6:24', bookIdx: 6, chapter: 6, verse: 24, devotionalNote: 'Named by Gideon at Ophrah when the Angel of the LORD spoke peace to his trembling heart.' },
+    { id: 'yhwh-tsidkenu', name: 'YHWH-Tsidkenu', originalScript: 'יְהוָה צִדְקֵנוּ', transliteration: 'YHWH-Tsidkenu', pronunciation: 'yah-weh tsid-kay-noo', spokenPhonetic: 'yahweh tsidkaynoo', usesYhwhPrefix: true, yhwhSuffixPhonetic: 'tsidkaynoo', strongsId: 'H3072', testament: 'OT', meaning: 'The LORD Our Righteousness', firstOrKeyRef: 'Jeremiah 23:6', bookIdx: 23, chapter: 23, verse: 6, devotionalNote: 'Prophetic royal title of the coming Righteous Branch of David (fulfilled in 1 Cor 1:30).' },
+    { id: 'yhwh-shammah', name: 'YHWH-Shammah', originalScript: 'יְהוָה שָׁמָּה', transliteration: 'YHWH-Shammah', pronunciation: 'yah-weh shahm-mah', spokenPhonetic: 'yahweh shahmmah', usesYhwhPrefix: true, yhwhSuffixPhonetic: 'shahmmah', strongsId: 'H3074', testament: 'OT', meaning: 'The LORD Is There', firstOrKeyRef: 'Ezekiel 48:35', bookIdx: 25, chapter: 48, verse: 35, devotionalNote: 'The culminating final words of Ezekiel naming the future 12-gate city of God’s abiding presence.' },
+    { id: 'immanuel', name: 'Immanuel', originalScript: 'עִמָּנוּאֵל', transliteration: 'Immanuel', pronunciation: 'im-mah-noo-el', spokenPhonetic: 'eemmahnooell', strongsId: 'H6005', testament: 'OT', meaning: 'God With Us', firstOrKeyRef: 'Isaiah 7:14; Matthew 1:23', bookIdx: 39, chapter: 1, verse: 23, devotionalNote: 'Bridges Old and New Testaments — the Incarnation in a single Hebrew name.' },
+    { id: 'yeshua-jesus', name: 'Yeshua / Jesus', originalScript: 'Ἰησοῦς / יֵשׁוּעַ', transliteration: 'Iēsous / Yeshua', pronunciation: 'yeh-shoo-ah / ee-ay-soos', spokenPhonetic: 'yehshooah, eeaysoos', strongsId: 'G2424', testament: 'NT', meaning: 'YHWH Saves', firstOrKeyRef: 'Matthew 1:21', bookIdx: 39, chapter: 1, verse: 21, devotionalNote: '"You shall call His name Jesus, for He will save His people from their sins."' },
+    { id: 'logos', name: 'Ho Logos (The Word)', originalScript: 'ὁ Λόγος', transliteration: 'Ho Logos', pronunciation: 'ho loh-goss', spokenPhonetic: 'ho lohgoss', strongsId: 'G3056', testament: 'NT', meaning: 'Eternal Creative Word, Wisdom & Self-Expression of God', firstOrKeyRef: 'John 1:1, 14', bookIdx: 42, chapter: 1, verse: 1, devotionalNote: 'Unites Genesis 1 ("God spoke") with the eternal Son who became flesh and dwelt among us.' },
+    { id: 'alpha-omega', name: 'Alpha & Omega (First & Last)', originalScript: 'τὸ Ἄλφα καὶ τὸ Ὦ', transliteration: 'Alpha kai Omega', pronunciation: 'ahl-fah kye oh-meh-gah', spokenPhonetic: 'alpha kye omega', strongsId: 'G1', testament: 'NT', meaning: 'Sovereign Beginning & Goal of All Creation and History', firstOrKeyRef: 'Revelation 1:8; 22:13', bookIdx: 65, chapter: 22, verse: 13, devotionalNote: 'Echoes Isaiah 44:6 ("I am the first and I am the last") — explicitly spoken by both the Father and the risen Christ.' },
 ];
 
 export const MESSIANIC_PROPHECIES: MessianicProphecyEntry[] = [
@@ -213,13 +239,87 @@ export const GOSPEL_HARMONY_EVENTS: GospelHarmonyEvent[] = [
 ];
 
 export const BIBLICAL_COVENANTS: BiblicalCovenantEntry[] = [
-    { id: 'cov-adamic', name: 'Edenic & Adamic Promise', mediator: 'Adam & Eve', nature: 'Unconditional (Promissory)', sign: 'Tree of Life / Garments of Skin', scriptureRef: 'Genesis 1:28; 3:15', bookIdx: 0, chapter: 3, verse: 15, corePromise: 'Dominion over creation & the woman’s Seed who will crush the serpent’s head.', christFulfillment: 'Jesus is the Last Adam restoring creation and defeating death (1 Cor 15:45).', color: '#10b981' },
-    { id: 'cov-noahic', name: 'Noahic Covenant', mediator: 'Noah & All Living Creatures', nature: 'Unconditional & Eternal', sign: 'The Rainbow in the Clouds', scriptureRef: 'Genesis 9:8–17', bookIdx: 0, chapter: 9, verse: 13, corePromise: 'Never again will floodwaters destroy all flesh; seasons and seedtime endure.', christFulfillment: 'Preserves the stage of human history until redemption is completed in Christ (2 Pet 3:9).', color: '#38bdf8' },
-    { id: 'cov-abrahamic', name: 'Abrahamic Covenant', mediator: 'Abraham', nature: 'Unconditional & Eternal', sign: 'Circumcision (Gen 17:11)', scriptureRef: 'Genesis 12:1–3; 15:18', bookIdx: 0, chapter: 12, verse: 3, corePromise: 'Land, countless offspring, and universal blessing to all nations of the earth.', christFulfillment: 'Christ is the singular Seed of Abraham blessing every nation by faith (Gal 3:16).', color: '#f59e0b' },
-    { id: 'cov-mosaic', name: 'Mosaic / Sinai Covenant', mediator: 'Moses & Israel', nature: 'Conditional (Bilateral)', sign: 'The Sabbath (Exod 31:13)', scriptureRef: 'Exodus 19–24', bookIdx: 1, chapter: 19, verse: 5, corePromise: 'Israel called to be a kingdom of priests and holy nation through Torah obedience.', christFulfillment: 'Jesus fulfilled every jot of the Law perfectly and bore its curse on the cross (Matt 5:17; Gal 3:13).', color: '#ef4444' },
-    { id: 'cov-priestly', name: 'Covenant of Perpetual Priesthood', mediator: 'Phinehas (House of Aaron)', nature: 'Unconditional (Promissory)', sign: 'Covenant of Peace & Sanctuary Service', scriptureRef: 'Numbers 25:12–13', bookIdx: 3, chapter: 25, verse: 13, corePromise: 'An enduring covenant of peace and faithful priestly mediation.', christFulfillment: 'Surpassed and perfected in Jesus’ eternal intercession after the order of Melchizedek (Heb 7:25).', color: '#a855f7' },
-    { id: 'cov-davidic', name: 'Davidic Royal Covenant', mediator: 'King David', nature: 'Unconditional & Eternal', sign: 'Throne & City of Jerusalem (Zion)', scriptureRef: '2 Samuel 7:12–16; Psalm 89', bookIdx: 9, chapter: 7, verse: 16, corePromise: 'David’s house, kingdom, and throne established forever before the LORD.', christFulfillment: 'Jesus the Son of David reigns forever as King of kings (Luke 1:32–33; Rev 19:16).', color: '#fbbf24' },
-    { id: 'cov-new', name: 'The New Covenant in Christ', mediator: 'Jesus Messiah', nature: 'Unconditional & Eternal', sign: 'The Lord’s Cup & Indwelling Holy Spirit', scriptureRef: 'Jeremiah 31:31–34; Luke 22:20', bookIdx: 23, chapter: 31, verse: 31, corePromise: 'God’s Law written on human hearts, complete forgiveness of sins, and intimate knowledge of God.', christFulfillment: 'Ratified in Jesus’ blood at Calvary — open to Jew and Gentile alike (Heb 8:6–13).', color: '#ec4899' },
+    {
+        id: 'cov-adamic', name: 'Edenic & Adamic Promise', mediator: 'Adam & Eve', parties: 'Creator God & All Humanity',
+        nature: 'Unconditional (Promissory)', sign: 'Tree of Life / Garments of Skin',
+        ratificationCeremony: 'God personally clothes Adam & Eve in garments of animal skin (Gen 3:21) — the first substitutionary shedding of blood!',
+        obligationsAndClauses: 'Steward creation, be fruitful, guard Eden; after the Fall, promise of the coming Seed (Gen 3:15) amid toil until redemption.',
+        keyCrossRefs: ['Gen 1:28', 'Gen 3:15', 'Gen 3:21', 'Rom 5:12–19', '1 Cor 15:45'],
+        scriptureRef: 'Genesis 1:28; 3:15', bookIdx: 0, chapter: 3, verse: 15,
+        corePromise: 'Dominion over creation & the woman’s Seed who will crush the serpent’s head.',
+        christFulfillment: 'Jesus is the Last Adam restoring creation and defeating death (1 Cor 15:45).', color: '#10b981',
+    },
+    {
+        id: 'cov-noahic', name: 'Noahic Covenant', mediator: 'Noah & All Living Creatures', parties: 'God, Noah’s Family & Every Living Creature',
+        nature: 'Unconditional & Eternal', sign: 'The Rainbow (War-Bow Hung in the Clouds)',
+        ratificationCeremony: 'Noah offers clean burnt offerings upon exiting the Ark (Gen 8:20); God hangs His "bow" (qeshet) pointing away from earth!',
+        obligationsAndClauses: 'Sanctity of human life in God’s image (Gen 9:6); seasons, seedtime, and harvest guaranteed as long as earth endures.',
+        keyCrossRefs: ['Gen 8:20–22', 'Gen 9:8–17', 'Isa 54:9', '2 Pet 3:5–9'],
+        scriptureRef: 'Genesis 9:8–17', bookIdx: 0, chapter: 9, verse: 13,
+        corePromise: 'Never again will floodwaters destroy all flesh; seasons and seedtime endure.',
+        christFulfillment: 'Preserves the stage of human history until redemption is completed in Christ (2 Pet 3:9).', color: '#38bdf8',
+    },
+    {
+        id: 'cov-abrahamic', name: 'Abrahamic Covenant', mediator: 'Abraham', parties: 'God & Abraham (plus his Seed)',
+        nature: 'Unconditional & Eternal', sign: 'Circumcision (Gen 17:11)',
+        ratificationCeremony: 'Smoking firepot & flaming torch (God alone!) passes between halved sacrificial animals while Abram sleeps (Gen 15:17) — proving God Himself bears the covenant curse!',
+        obligationsAndClauses: 'Walk before God blamelessly & circumcise every male (Gen 17); God unconditionally swears Land, Offspring & Worldwide Blessing.',
+        keyCrossRefs: ['Gen 12:1–3', 'Gen 15:6–18', 'Gen 17:7–11', 'Gal 3:8–16', 'Heb 6:13–18'],
+        scriptureRef: 'Genesis 12:1–3; 15:18', bookIdx: 0, chapter: 12, verse: 3,
+        corePromise: 'Land, countless offspring, and universal blessing to all nations of the earth.',
+        christFulfillment: 'Christ is the singular Seed of Abraham blessing every nation by faith (Gal 3:16).', color: '#f59e0b',
+    },
+    {
+        id: 'cov-mosaic', name: 'Mosaic / Sinai Covenant', mediator: 'Moses & Israel', parties: 'YHWH Suzerain King & Redeemed Nation of Israel',
+        nature: 'Conditional (Bilateral)', sign: 'The Sabbath (Exod 31:13)',
+        ratificationCeremony: 'Blood of young bulls dashed half on Sinai’s altar and half sprinkled over Israel ("Behold the blood of the covenant", Exod 24:8), followed by 70 elders eating before God on sapphire pavement!',
+        obligationsAndClauses: 'Ten Commandments + Civil & Ceremonial Torah; structured like Ancient Near Eastern Suzerain-Vassal treaties with Deuteronomic blessings & curses (Deut 28).',
+        keyCrossRefs: ['Exod 19:5–6', 'Exod 24:3–11', 'Deut 28', 'Matt 5:17', 'Gal 3:13–24'],
+        scriptureRef: 'Exodus 19–24', bookIdx: 1, chapter: 19, verse: 5,
+        corePromise: 'Israel called to be a kingdom of priests and holy nation through Torah obedience.',
+        christFulfillment: 'Jesus fulfilled every jot of the Law perfectly and bore its curse on the cross (Matt 5:17; Gal 3:13).', color: '#ef4444',
+    },
+    {
+        id: 'cov-priestly', name: 'Covenant of Perpetual Priesthood', mediator: 'Phinehas (House of Aaron)', parties: 'God & Phinehas / Faithful Priestly Line',
+        nature: 'Unconditional (Promissory)', sign: 'Covenant of Peace & Sanctuary Service',
+        ratificationCeremony: 'Pronounced directly by YHWH after Phinehas’ jealous intervention turned back the plague at Baal-Peor (Num 25:11–13).',
+        obligationsAndClauses: 'Guard sanctuary holiness, teach Torah faithfully (Mal 2:5–7), and make atonement for Israel.',
+        keyCrossRefs: ['Num 25:11–13', 'Ps 106:30–31', 'Mal 2:4–7', 'Heb 7:23–28'],
+        scriptureRef: 'Numbers 25:12–13', bookIdx: 3, chapter: 25, verse: 13,
+        corePromise: 'An enduring covenant of peace and faithful priestly mediation.',
+        christFulfillment: 'Surpassed and perfected in Jesus’ eternal intercession after the order of Melchizedek (Heb 7:25).', color: '#a855f7',
+    },
+    {
+        id: 'cov-davidic', name: 'Davidic Royal Covenant', mediator: 'King David', parties: 'YHWH & House of David',
+        nature: 'Unconditional & Eternal', sign: 'Throne & City of Jerusalem (Zion)',
+        ratificationCeremony: 'Spoken by Prophet Nathan in a night oracle (2 Sam 7); David sits before the Ark in awe ("Who am I, O Lord GOD?") and Psalm 89 seals it by divine oath.',
+        obligationsAndClauses: 'Individual disobedient kings face fatherly discipline, yet God’s steadfast love (chesed) will NEVER depart from David’s royal throne.',
+        keyCrossRefs: ['2 Sam 7:12–16', 'Ps 89:3–4, 28–37', 'Isa 9:6–7', 'Luke 1:32–33', 'Rev 22:16'],
+        scriptureRef: '2 Samuel 7:12–16; Psalm 89', bookIdx: 9, chapter: 7, verse: 16,
+        corePromise: 'David’s house, kingdom, and throne established forever before the LORD.',
+        christFulfillment: 'Jesus the Son of David reigns forever as King of kings (Luke 1:32–33; Rev 19:16).', color: '#fbbf24',
+    },
+    {
+        id: 'cov-new', name: 'The New Covenant in Christ', mediator: 'Jesus Messiah', parties: 'Triune God & All Redeemed Believers (Jew & Gentile)',
+        nature: 'Unconditional & Eternal', sign: 'The Lord’s Cup & Indwelling Holy Spirit',
+        ratificationCeremony: 'Instituted at the Last Supper ("This cup is the new covenant in My blood", Luke 22:20) and ratified permanently by Jesus’ death & resurrection at Calvary!',
+        obligationsAndClauses: 'God Himself writes Torah onto regenerated hearts, pours out His Spirit (Ezek 36:26–27), and remembers our sins no more — received solely through faith in Christ.',
+        keyCrossRefs: ['Jer 31:31–34', 'Ezek 36:26–27', 'Luke 22:20', '2 Cor 3:6', 'Heb 8:6–13'],
+        scriptureRef: 'Jeremiah 31:31–34; Luke 22:20', bookIdx: 23, chapter: 31, verse: 31,
+        corePromise: 'God’s Law written on human hearts, complete forgiveness of sins, and intimate knowledge of God.',
+        christFulfillment: 'Ratified in Jesus’ blood at Calvary — open to Jew and Gentile alike (Heb 8:6–13).', color: '#ec4899',
+    },
+];
+
+export const BIBLICAL_MUSICAL_INSTRUMENTS: BiblicalInstrumentEntry[] = [
+    { id: 'inst-kinnor', name: 'Kinnor (David’s Lyre / Harp)', family: 'Strings', originalScript: 'כִּנּוֹר', transliteration: 'Kinnor', spokenPhonetic: 'keennor', strongsId: 'H3658', materials: 'Carved cypress/almug wood frame + 7–10 gut strings', biblicalRole: 'First instrument named in Scripture (Gen 4:21); David played it to soothe King Saul & lead Temple Psalms!', scriptureRef: 'Genesis 4:21; 1 Samuel 16:23; Psalm 150:3', bookIdx: 8, chapter: 16, verse: 23, highlight: 'Mentioned 42 times in the OT — bright, portable hand-lyre held while walking and singing.' },
+    { id: 'inst-nevel', name: 'Nevel (10-Stringed Temple Harp)', family: 'Strings', originalScript: 'נֵבֶל', transliteration: 'Nevel / Psalterion', spokenPhonetic: 'nehvehl', strongsId: 'H5035', materials: 'Deep rounded soundbox ("skin-bottle" shape) with 10–12 bass strings', biblicalRole: 'Richer, deeper resonant counterpart to the kinnor used by Levitical choirs & Asaph’s orchestra.', scriptureRef: 'Psalm 33:2; 144:9; 150:3', bookIdx: 18, chapter: 33, verse: 2, highlight: '"Sing praises to Him with the ten-stringed harp (nevel asor)!"' },
+    { id: 'inst-shofar', name: 'Shofar (Ram’s Horn Trumpet)', family: 'Wind & Brass', originalScript: 'שׁוֹפָר', transliteration: 'Shofar', spokenPhonetic: 'shofahr', strongsId: 'H7782', materials: 'Curved hollowed horn of a ram or kudu (no metallic mouthpiece)', biblicalRole: 'Sounded at Mount Sinai (Exod 19), Jericho’s falling walls (Josh 6), Year of Jubilee (Lev 25:9) & Feast of Trumpets!', scriptureRef: 'Exodus 19:16; Joshua 6:4; Leviticus 25:9', bookIdx: 5, chapter: 6, verse: 4, highlight: 'Appears 72 times in Scripture — still blown today across synagogues on Rosh Hashanah & Yom Kippur.' },
+    { id: 'inst-chatsotsrah', name: 'Chatsotsrah (Twin Silver Trumpets)', family: 'Wind & Brass', originalScript: 'חֲצֹצְרָה', transliteration: 'Chatsotsrah', spokenPhonetic: 'khahtsohtsrah', strongsId: 'H2689', materials: 'Two straight ~18-inch trumpets hammered from pure silver with flared bells', biblicalRole: 'Commanded by God at Sinai for Aaron’s priests to assemble the camp, move out, sound battle alarm & announce New Moons!', scriptureRef: 'Numbers 10:1–10; 2 Chronicles 5:12', bookIdx: 3, chapter: 10, verse: 2, highlight: 'Depicted directly on the Arch of Titus in Rome carried from Herod’s Temple in AD 70!' },
+    { id: 'inst-toph', name: 'Toph (Miriam’s Timbrel / Hand Drum)', family: 'Percussion', originalScript: 'תֹּף', transliteration: 'Toph', spokenPhonetic: 'tohf', strongsId: 'H8596', materials: 'Circular wooden hoop stretched tightly with goat or sheep skin', biblicalRole: 'Played by Miriam & Israel’s women celebrating the Red Sea crossing, David’s victory return & Psalm 150 praise!', scriptureRef: 'Exodus 15:20; Psalm 150:4', bookIdx: 1, chapter: 15, verse: 20, highlight: 'The rhythmic heartbeat of joyful victory dances across Israel.' },
+    { id: 'inst-metsiltayim', name: 'Metsiltayim (Clashing Bronze Cymbals)', family: 'Percussion', originalScript: 'מְצִלְתַּיִם', transliteration: 'Metsiltayim', spokenPhonetic: 'mehtseeltahyeem', strongsId: 'H4700', materials: 'Paired cast bronze discs (both high-pitched & loud resonant cymbals)', biblicalRole: 'Played by Levitical choir conductors (Heman, Asaph, Ethan) to cue transitions in Temple worship!', scriptureRef: '1 Chronicles 15:19; Psalm 150:5', bookIdx: 18, chapter: 150, verse: 5, highlight: 'Psalm 150:5 distinguishes "sounding cymbals" and "loud clashing cymbals"!' },
+    { id: 'inst-chalil', name: 'Chalil (Festive Reed Flute / Double Pipe)', family: 'Wind & Brass', originalScript: 'חָלִיל', transliteration: 'Chalil / Aulos', spokenPhonetic: 'khahleel', strongsId: 'H2485', materials: 'Hollowed reed, bone, or ivory double-pipe pierced with finger holes', biblicalRole: 'Accompanied joyful pilgrimage ascents to Jerusalem (Isa 30:29), royal coronations (1 Kgs 1:40) & solemn mourning (Matt 9:23).', scriptureRef: '1 Kings 1:40; Isaiah 30:29; Matthew 9:23', bookIdx: 10, chapter: 1, verse: 40, highlight: 'Played so loudly at Solomon’s coronation that "the earth split with their sound!"' },
+    { id: 'inst-ugav', name: 'Ugav (Ancient Pastoral Pipe / Reed Organ)', family: 'Wind & Brass', originalScript: 'עוּגָב', transliteration: 'Ugav', spokenPhonetic: 'oogahv', strongsId: 'H5748', materials: 'Vertical pastoral flute or clustered panpipes', biblicalRole: 'Paired with the kinnor as humanity’s earliest wind instrument (Gen 4:21) and summoned in Psalm 150:4.', scriptureRef: 'Genesis 4:21; Job 21:12; Psalm 150:4', bookIdx: 0, chapter: 4, verse: 21, highlight: 'Appears in Genesis 4, Job 21 & 30, and closes the Psalter in Psalm 150:4!' },
 ];
 
 export const PARABLES_AND_MIRACLES: ParableMiracleEntry[] = [
@@ -241,7 +341,9 @@ export const PARABLES_AND_MIRACLES: ParableMiracleEntry[] = [
 ];
 
 export const ARCHAEOLOGY_WITNESSES: ArchaeologyWitnessEntry[] = [
-    { id: 'dead-sea-scrolls', name: 'Great Isaiah Scroll (1QIsaᵃ — Dead Sea Scrolls)', dateApprox: '~125 BC', category: 'Biblical Manuscripts', discoveredAt: 'Qumran Cave 1, Dead Sea (1947)', museum: 'Shrine of the Book, Israel Museum', scriptureLink: 'Isaiah 1–66 (1,000 yrs older than medieval codices!)', bookIdx: 22, chapter: 53, verse: 5, significance: 'Complete 24-foot scroll of Isaiah matching our Masoretic Bible with stunning textual fidelity over a full millennium.', wikiTopic: 'Isaiah Scroll', licenseNote: 'Wikimedia Commons Public Domain / CC BY-SA', wikiUrl: 'https://en.wikipedia.org/wiki/Isaiah_Scroll' },
+    { id: 'dead-sea-scrolls', name: 'Great Isaiah Scroll (1QIsaᵃ — Dead Sea Scrolls)', dateApprox: '~125 BC', category: 'Biblical Manuscripts', discoveredAt: 'Qumran Cave 1, Dead Sea (1947)', museum: 'Shrine of the Book, Israel Museum', scriptureLink: 'Isaiah 1–66 (1,000 yrs older than medieval codices!)', bookIdx: 22, chapter: 53, verse: 5, significance: 'Complete 24-foot scroll of Isaiah matching our Masoretic Bible with stunning textual fidelity over a full millennium.', wikiTopic: 'Isaiah Scroll', commonsFile: 'File:Great Isaiah Scroll Ch53.jpg', licenseNote: 'Wikimedia Commons Public Domain', wikiUrl: 'https://commons.wikimedia.org/wiki/File:Great_Isaiah_Scroll_Ch53.jpg' },
+    { id: 'met-ishtar-lion', name: 'Nebuchadnezzar II’s Babylon Striding Lion (Ishtar Gate)', dateApprox: '604–562 BC', category: 'OT Archaeology', discoveredAt: 'Processional Way, Babylon, Iraq', museum: 'The Metropolitan Museum of Art, New York', scriptureLink: 'Daniel 1–4; 7:4 (Babylon’s Winged Lion Empire!)', bookIdx: 26, chapter: 4, verse: 30, significance: 'Original glazed-brick relief panel lining Nebuchadnezzar’s royal Processional Way — literally seen by Daniel, Shadrach, Meshach, and Abednego in exile!', wikiTopic: 'Ishtar Gate', metObjectId: 322585, licenseNote: 'CC0 1.0 Public Domain · The Met Open Access', wikiUrl: 'https://www.metmuseum.org/art/collection/search/322585' },
+    { id: 'met-nimrud-lamassu', name: 'Assyrian Winged Human-Headed Bull (Lamassu)', dateApprox: '883–859 BC', category: 'OT Archaeology', discoveredAt: 'Northwest Palace of Nimrud (Calah, Gen 10:11)', museum: 'The Metropolitan Museum of Art, New York', scriptureLink: 'Genesis 10:11; Ezekiel 1:10; Jonah 3', bookIdx: 25, chapter: 1, verse: 10, significance: 'Monumental gypsum guardian figure combining human, bull, eagle, and lion features — illuminating the visual world of Assyria and Ezekiel’s cherubim imagery.', wikiTopic: 'Lamassu', metObjectId: 322608, licenseNote: 'CC0 1.0 Public Domain · The Met Open Access', wikiUrl: 'https://www.metmuseum.org/art/collection/search/322608' },
     { id: 'tel-dan-stele', name: 'Tel Dan Stele ("House of David" Inscription)', dateApprox: '~840 BC', category: 'OT Archaeology', discoveredAt: 'Tel Dan, Northern Israel (1993)', museum: 'Israel Museum, Jerusalem', scriptureLink: '2 Kings 8–9 (Aramean victory stele naming bytdwd)', bookIdx: 9, chapter: 7, verse: 16, significance: 'First extrabiblical archaeological inscription explicitly naming the "House of David" (bytdwd).', wikiTopic: 'Tel Dan stele', licenseNote: 'Wikimedia Commons CC BY-SA', wikiUrl: 'https://en.wikipedia.org/wiki/Tel_Dan_stele' },
     { id: 'merneptah-stele', name: 'Merneptah Stele ("Israel" Inscription)', dateApprox: '~1208 BC', category: 'OT Archaeology', discoveredAt: 'Thebes, Egypt (1896)', museum: 'Egyptian Museum, Cairo', scriptureLink: 'Judges Era (Earliest non-biblical mention of Israel)', bookIdx: 6, chapter: 2, verse: 1, significance: 'Pharaoh Merneptah’s victory granite stele explicitly mentions "Israel" as a people already established in Canaan.', wikiTopic: 'Merneptah Stele', licenseNote: 'Wikimedia Commons Public Domain / CC BY-SA', wikiUrl: 'https://en.wikipedia.org/wiki/Merneptah_Stele' },
     { id: 'mesha-stele', name: 'Mesha Stele (Moabite Stone)', dateApprox: '~840 BC', category: 'OT Archaeology', discoveredAt: 'Dhiban, Jordan (1868)', museum: 'Louvre Museum, Paris', scriptureLink: '2 Kings 3:4–5 (King Mesha of Moab & House of Omri)', bookIdx: 11, chapter: 3, verse: 4, significance: 'Records Moab’s rebellion against Israel after Ahab’s death and includes the earliest extrabiblical occurrence of the divine name YHWH!', wikiTopic: 'Mesha Stele', licenseNote: 'Wikimedia Commons Public Domain / CC BY-SA', wikiUrl: 'https://en.wikipedia.org/wiki/Mesha_Stele' },

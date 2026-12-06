@@ -539,6 +539,87 @@ class StrongsAudioService {
             this.emit({ speakingId: null, isLoading: false, activeEngine: null, error: 'Could not start speech synthesis.' });
         }
     }
+
+    /**
+     * Speaks a multi-word or compound biblical phrase (e.g. "Alpha kai Omega", "Yahweh Yireh", "El Shaddai")
+     * without letting single-word Strong's ID overrides (like G1 -> "alpha" or H3068 -> "yehhovah")
+     * truncate or override the full phrase!
+     */
+    async speakCustomPhrase(
+        speakingKey: string,
+        phoneticText: string,
+        originalScript: string,
+        isHebrew: boolean,
+        overrideStyle?: PronunciationStyle
+    ): Promise<void> {
+        const key = speakingKey.toUpperCase();
+        if (this.state.speakingId === key) {
+            this.stop();
+            return;
+        }
+        this.stop();
+        this.emit({ speakingId: key, isLoading: true, error: null });
+
+        if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+            this.emit({
+                speakingId: null,
+                isLoading: false,
+                activeEngine: null,
+                error: 'Audio pronunciation is unavailable on this browser.',
+            });
+            return;
+        }
+
+        const style = overrideStyle || this.getStyle();
+        const nativeVoice = style === 'native' ? this.findNativeVoice(isHebrew ? 'hebrew' : 'greek') : null;
+
+        const utterance = new SpeechSynthesisUtterance();
+        if (nativeVoice && originalScript) {
+            utterance.voice = nativeVoice;
+            utterance.lang = nativeVoice.lang;
+            utterance.text = this.cleanLemmaForNativeTTS(originalScript, isHebrew);
+            utterance.rate = 0.80;
+            this.emit({ speakingId: key, isLoading: false, activeEngine: 'native', error: null });
+        } else {
+            const engVoice = this.findClearEnglishVoice();
+            if (engVoice) {
+                utterance.voice = engVoice;
+                utterance.lang = engVoice.lang;
+            } else {
+                utterance.lang = 'en-US';
+            }
+            utterance.text = phoneticText;
+            utterance.rate = 0.82;
+            utterance.pitch = 1.0;
+            this.emit({ speakingId: key, isLoading: false, activeEngine: 'phonetic', error: null });
+        }
+
+        const watchdog = window.setTimeout(() => {
+            if (this.state.speakingId === key) {
+                this.emit({ speakingId: null, isLoading: false, activeEngine: null });
+            }
+        }, 6500);
+
+        utterance.onend = () => {
+            window.clearTimeout(watchdog);
+            if (this.state.speakingId === key) {
+                this.emit({ speakingId: null, isLoading: false, activeEngine: null });
+            }
+        };
+        utterance.onerror = () => {
+            window.clearTimeout(watchdog);
+            if (this.state.speakingId === key) {
+                this.emit({ speakingId: null, isLoading: false, activeEngine: null });
+            }
+        };
+
+        try {
+            window.speechSynthesis.speak(utterance);
+        } catch {
+            window.clearTimeout(watchdog);
+            this.emit({ speakingId: null, isLoading: false, activeEngine: null, error: 'Could not start speech synthesis.' });
+        }
+    }
 }
 
 export const strongsAudioService = new StrongsAudioService();

@@ -69,6 +69,8 @@ export interface WikiContextCard {
     extract: string;
     thumbnailUrl?: string;
     pageUrl: string;
+    creditLine?: string;
+    licenseLine?: string;
 }
 
 let cachedChapterGraph: AtlasChapterGraph | null = null;
@@ -274,37 +276,175 @@ export async function getDecryptedVersePreview(
     return found?.text || '';
 }
 
-// Opt-in Wikimedia Commons / Wikipedia REST API fetcher (strictly ONLY called when user toggles Online Media ON!)
+// Opt-in Wikimedia Commons / Wikipedia REST API & Met Museum Open Access CC0 fetcher (ONLY when user toggles Online Media ON!)
 const wikiCache = new Map<string, WikiContextCard | null>();
 
-export async function fetchCuratedWikimediaContext(topics: string[]): Promise<WikiContextCard[]> {
-    const results: WikiContextCard[] = [];
-    for (const topic of topics.slice(0, 3)) {
-        if (wikiCache.has(topic)) {
-            const cached = wikiCache.get(topic);
-            if (cached) results.push(cached);
-            continue;
-        }
-        try {
-            const encoded = encodeURIComponent(topic.replace(/\s+/g, '_'));
-            const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encoded}`);
-            if (!res.ok) {
-                wikiCache.set(topic, null);
-                continue;
-            }
-            const json = await res.json();
-            const card: WikiContextCard = {
-                title: json.title || topic,
-                description: json.description || undefined,
-                extract: json.extract || '',
-                thumbnailUrl: json.thumbnail?.source || json.originalimage?.source || undefined,
-                pageUrl: json.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${encoded}`,
-            };
-            wikiCache.set(topic, card);
-            results.push(card);
-        } catch {
-            wikiCache.set(topic, null);
+export async function fetchCuratedWikimediaContext(topics: string[], limit = 20): Promise<WikiContextCard[]> {
+    const slice = topics.slice(0, limit);
+    const out: WikiContextCard[] = [];
+
+    // Fetch in concurrent batches of 4 for fast UX without tripping rate limits
+    for (let i = 0; i < slice.length; i += 4) {
+        const batch = slice.slice(i, i + 4);
+        const batchCards = await Promise.all(
+            batch.map(async (topic) => {
+                if (wikiCache.has(topic)) return wikiCache.get(topic) || null;
+                try {
+                    const encoded = encodeURIComponent(topic.replace(/\s+/g, '_'));
+                    const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encoded}`);
+                    if (!res.ok) {
+                        wikiCache.set(topic, null);
+                        return null;
+                    }
+                    const json = await res.json();
+                    const card: WikiContextCard = {
+                        title: json.title || topic,
+                        description: json.description || undefined,
+                        extract: json.extract || '',
+                        thumbnailUrl: json.thumbnail?.source || json.originalimage?.source || undefined,
+                        pageUrl: json.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${encoded}`,
+                        creditLine: 'Wikimedia Commons / Wikipedia',
+                        licenseLine: 'Public Domain / CC BY-SA',
+                    };
+                    wikiCache.set(topic, card);
+                    return card;
+                } catch {
+                    wikiCache.set(topic, null);
+                    return null;
+                }
+            })
+        );
+        for (const c of batchCards) {
+            if (c) out.push(c);
         }
     }
-    return results;
+    return out;
+}
+
+export interface MuseumWitnessQuery {
+    id: string;
+    wikiTopic?: string;
+    commonsFile?: string;
+    metObjectId?: number;
+}
+
+const museumWitnessCache = new Map<string, WikiContextCard | null>();
+
+/**
+ * 1-to-1 Reliable Multi-Source Museum Media Fetcher (keyed directly by witness.id):
+ *  1) The Metropolitan Museum of Art Open Access API (100% CC0 Public Domain) when `metObjectId` is set
+ *  2) Wikimedia Commons Action API (`origin=*`) when an exact `commonsFile` is set
+ *  3) Wikipedia REST Summary API (`wikiTopic`) fallback
+ */
+export async function fetchMuseumWitnessMedia(
+    queries: MuseumWitnessQuery[]
+): Promise<Record<string, WikiContextCard>> {
+    const resultMap: Record<string, WikiContextCard> = {};
+
+    for (let i = 0; i < queries.length; i += 4) {
+        const batch = queries.slice(i, i + 4);
+        await Promise.all(
+            batch.map(async (q) => {
+                if (museumWitnessCache.has(q.id)) {
+                    const hit = museumWitnessCache.get(q.id);
+                    if (hit) resultMap[q.id] = hit;
+                    return;
+                }
+
+                // 1) The Met Museum Open Access CC0 API
+                if (q.metObjectId) {
+                    try {
+                        const res = await fetch(
+                            `https://collectionapi.metmuseum.org/public/collection/v1/objects/${q.metObjectId}`
+                        );
+                        if (res.ok) {
+                            const json = await res.json();
+                            const img = json.primaryImageSmall || json.primaryImage;
+                            if (img) {
+                                const card: WikiContextCard = {
+                                    title: json.title || q.id,
+                                    description: json.objectDate || json.culture || undefined,
+                                    extract: json.creditLine || 'The Metropolitan Museum of Art Open Access Collection',
+                                    thumbnailUrl: img,
+                                    pageUrl: json.objectURL || `https://www.metmuseum.org/art/collection/search/${q.metObjectId}`,
+                                    creditLine: json.creditLine || 'The Metropolitan Museum of Art, New York',
+                                    licenseLine: 'CC0 1.0 Public Domain (The Met Open Access)',
+                                };
+                                museumWitnessCache.set(q.id, card);
+                                resultMap[q.id] = card;
+                                return;
+                            }
+                        }
+                    } catch {
+                        // continue to fallback
+                    }
+                }
+
+                // 2) Wikimedia Commons direct File imageinfo API (CORS-enabled via origin=*)
+                if (q.commonsFile) {
+                    try {
+                        const titleParam = encodeURIComponent(q.commonsFile);
+                        const res = await fetch(
+                            `https://commons.wikimedia.org/w/api.php?action=query&titles=${titleParam}&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=640&format=json&origin=*`
+                        );
+                        if (res.ok) {
+                            const json = await res.json();
+                            const pages = json?.query?.pages || {};
+                            const firstPage = Object.values(pages)[0] as any;
+                            const ii = firstPage?.imageinfo?.[0];
+                            const imgUrl = ii?.thumburl || ii?.url;
+                            if (imgUrl) {
+                                const licenseShort = ii?.extmetadata?.LicenseShortName?.value || 'Public Domain / CC BY-SA';
+                                const card: WikiContextCard = {
+                                    title: firstPage?.title || q.commonsFile,
+                                    extract: '',
+                                    thumbnailUrl: imgUrl,
+                                    pageUrl: ii?.descriptionurl || `https://commons.wikimedia.org/wiki/${titleParam}`,
+                                    creditLine: 'Wikimedia Commons',
+                                    licenseLine: String(licenseShort).replace(/<[^>]+>/g, ''),
+                                };
+                                museumWitnessCache.set(q.id, card);
+                                resultMap[q.id] = card;
+                                return;
+                            }
+                        }
+                    } catch {
+                        // continue to Wikipedia summary fallback
+                    }
+                }
+
+                // 3) Wikipedia REST Summary API
+                if (q.wikiTopic) {
+                    try {
+                        const encoded = encodeURIComponent(q.wikiTopic.replace(/\s+/g, '_'));
+                        const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encoded}`);
+                        if (res.ok) {
+                            const json = await res.json();
+                            const imgUrl = json.thumbnail?.source || json.originalimage?.source;
+                            if (imgUrl) {
+                                const card: WikiContextCard = {
+                                    title: json.title || q.wikiTopic,
+                                    description: json.description || undefined,
+                                    extract: json.extract || '',
+                                    thumbnailUrl: imgUrl,
+                                    pageUrl: json.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${encoded}`,
+                                    creditLine: 'Wikimedia Commons / Wikipedia',
+                                    licenseLine: 'Public Domain / CC BY-SA',
+                                };
+                                museumWitnessCache.set(q.id, card);
+                                resultMap[q.id] = card;
+                                return;
+                            }
+                        }
+                    } catch {
+                        // ignore
+                    }
+                }
+
+                museumWitnessCache.set(q.id, null);
+            })
+        );
+    }
+
+    return resultMap;
 }

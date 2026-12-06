@@ -20,16 +20,20 @@ import {
     Calendar,
     Sparkles,
     Landmark,
+    Gem,
+    Music,
 } from 'lucide-react';
 import { ATLAS_BOOKS } from '@/lib/atlas/atlasCanonData';
 import { BIBLICAL_JOURNEYS, BIBLICAL_BATTLES, BIBLICAL_PLACES } from '@/lib/atlas/atlasMapData';
 import { BIBLICAL_STRUCTURES } from '@/lib/atlas/atlasScaleData';
+import { BIBLICAL_GEMS_AND_MATERIALS, FOUR_RIVERS_OF_EDEN } from '@/lib/atlas/atlasTreasuryData';
 import { BIBLICAL_LINEAGE_TREES, PATRIARCH_LIFESPANS } from '@/lib/atlas/atlasLineageData';
 import { MASTER_TIMELINE_EPOCHS, BIBLICAL_FEASTS } from '@/lib/atlas/atlasTimelineCalendarData';
 import {
     DIVINE_NAMES,
     MESSIANIC_PROPHECIES,
     PARABLES_AND_MIRACLES,
+    BIBLICAL_MUSICAL_INSTRUMENTS,
     ARCHAEOLOGY_WITNESSES,
 } from '@/lib/atlas/atlasStudyVaultData';
 import type { StudyVaultSubTab } from './BiblicalStudyVaultStudio';
@@ -108,7 +112,7 @@ export const AtlasQuickSearch: React.FC<AtlasQuickSearchProps> = ({
             });
         });
 
-        BIBLICAL_PLACES.slice(0, 40).forEach((p) => {
+        BIBLICAL_PLACES.forEach((p) => {
             list.push({
                 id: `place-${p.id}`,
                 title: `${p.name} (${p.modernName})`,
@@ -126,6 +130,28 @@ export const AtlasQuickSearch: React.FC<AtlasQuickSearchProps> = ({
                 subtitle: `${s.biblicalHeadline} · ${s.scriptureRef}`,
                 wingLabel: 'Dimensions Studio',
                 icon: Ruler,
+                action: { kind: 'scale' },
+            });
+        });
+
+        BIBLICAL_GEMS_AND_MATERIALS.forEach((g) => {
+            list.push({
+                id: `gem-${g.id}`,
+                title: `${g.name} (${g.originalScript})`,
+                subtitle: `${g.modernIdentity} · ${g.scriptureRef}`,
+                wingLabel: 'Gems & Eden Treasury',
+                icon: Gem,
+                action: { kind: 'scale' },
+            });
+        });
+
+        FOUR_RIVERS_OF_EDEN.forEach((r, idx) => {
+            list.push({
+                id: `eden-river-${idx}`,
+                title: `Eden River: ${r.name} (${r.region})`,
+                subtitle: `${r.treasure} — ${r.note}`,
+                wingLabel: 'Eden Treasury',
+                icon: Gem,
                 action: { kind: 'scale' },
             });
         });
@@ -204,6 +230,17 @@ export const AtlasQuickSearch: React.FC<AtlasQuickSearchProps> = ({
                 wingLabel: 'Parables & Miracles',
                 icon: Sparkles,
                 action: { kind: 'vault', subTab: 'parables' },
+            });
+        });
+
+        BIBLICAL_MUSICAL_INSTRUMENTS.forEach((inst) => {
+            list.push({
+                id: `inst-${inst.id}`,
+                title: `${inst.name} (${inst.originalScript})`,
+                subtitle: `${inst.family} · ${inst.biblicalRole}`,
+                wingLabel: 'Musical Instruments',
+                icon: Music,
+                action: { kind: 'vault', subTab: 'instruments' },
             });
         });
 

@@ -30,9 +30,20 @@ export interface TimelineEpoch {
     jumpWing?: 'lineage' | 'scale';
 }
 
+export interface BiblicalDatedEvent {
+    day: number; // 1..30
+    title: string;
+    scriptureRef: string;
+    bookIdx: number;
+    chapter: number;
+    verse: number;
+    kind: 'feast' | 'history' | 'fast';
+}
+
 export interface BiblicalMonthDef {
     sacredNumber: number; // 1 = Nisan (Exod 12:2) ... 12 = Adar
     civilNumber: number;  // 1 = Tishrei ... 12 = Elul
+    daysCount: 29 | 30;
     hebrewName: string;
     hebrewScript: string;
     biblicalOldName?: string; // Abib, Ziv, Ethanim, Bul
@@ -44,6 +55,7 @@ export interface BiblicalMonthDef {
     climateNote: string;
     biblicalEvents: string[];
     feastsInMonth: string[];
+    datedEvents: BiblicalDatedEvent[];
     scriptureRef: string;
     bookIdx: number;
     chapter: number;
@@ -302,99 +314,170 @@ export const MASTER_TIMELINE_EPOCHS: TimelineEpoch[] = [
  */
 export const BIBLICAL_MONTHS: BiblicalMonthDef[] = [
     {
-        sacredNumber: 1, civilNumber: 7, hebrewName: 'Nisan', hebrewScript: 'נִיסָן', biblicalOldName: 'Abib ("Green Ears")',
+        sacredNumber: 1, civilNumber: 7, daysCount: 30, hebrewName: 'Nisan', hebrewScript: 'נִיסָן', biblicalOldName: 'Abib ("Green Ears")',
         gregorianOverlap: 'Mar – Apr', atticGreekMonth: 'Mounichion', atticGreekScript: 'Μουνυχιών', macedonianKoineMonth: 'Xanthikos (Ξανθικός)',
         agriculturalSeason: 'Latter Rains & Barley Harvest', climateNote: 'Jordan River overflows its banks; warm spring blossoms.',
         biblicalEvents: ['Exodus from Egypt (Exod 12)', 'Tabernacle erected (Exod 40:2)', 'Israel crosses the Jordan (Josh 4:19)', 'Crucifixion & Resurrection of Christ (Nisan 14–16)'],
-        feastsInMonth: ['Passover (14)', 'Unleavened Bread (15–21)', 'Firstfruits'],
+        feastsInMonth: ['Passover (14)', 'Unleavened Bread (15–21)', 'Firstfruits (16)'],
+        datedEvents: [
+            { day: 1, title: 'Sacred New Year · Tabernacle Erected at Sinai', scriptureRef: 'Exod 40:2; Ezra 7:9', bookIdx: 1, chapter: 40, verse: 2, kind: 'history' },
+            { day: 10, title: 'Passover Lamb Selected · Israel Crosses Jordan · Palm Sunday', scriptureRef: 'Exod 12:3; Josh 4:19', bookIdx: 5, chapter: 4, verse: 19, kind: 'history' },
+            { day: 14, title: 'Passover (Pesach) · Christ Crucified as Passover Lamb', scriptureRef: 'Exod 12:6; John 19:14', bookIdx: 1, chapter: 12, verse: 6, kind: 'feast' },
+            { day: 15, title: 'Feast of Unleavened Bread Begins (Exodus Night!)', scriptureRef: 'Lev 23:6; Num 33:3', bookIdx: 2, chapter: 23, verse: 6, kind: 'feast' },
+            { day: 16, title: 'Firstfruits Sheaf Waved · Resurrection Morning!', scriptureRef: 'Lev 23:10; 1 Cor 15:20', bookIdx: 2, chapter: 23, verse: 10, kind: 'feast' },
+            { day: 21, title: '7th Day of Unleavened Bread (Red Sea Crossing Tradition)', scriptureRef: 'Exod 12:16; 14:21', bookIdx: 1, chapter: 14, verse: 21, kind: 'feast' },
+        ],
         scriptureRef: 'Exodus 12:2; Nehemiah 2:1', bookIdx: 1, chapter: 12, verse: 2,
     },
     {
-        sacredNumber: 2, civilNumber: 8, hebrewName: 'Iyyar', hebrewScript: 'אִיָּר', biblicalOldName: 'Ziv ("Radiance/Blossoms")',
+        sacredNumber: 2, civilNumber: 8, daysCount: 29, hebrewName: 'Iyyar', hebrewScript: 'אִיָּר', biblicalOldName: 'Ziv ("Radiance/Blossoms")',
         gregorianOverlap: 'Apr – May', atticGreekMonth: 'Thargelion', atticGreekScript: 'Θαργηλιών', macedonianKoineMonth: 'Artemisios (Ἀρτεμίσιος)',
         agriculturalSeason: 'Dry Season Begins · Barley Finishing, Wheat Ripening', climateNote: 'Clear dry skies; morning dew sustains crops.',
         biblicalEvents: ['Solomon begins building First Temple (1 Kgs 6:1)', 'Second Passover provision (Num 9:11)', 'Noah enters the Ark (Gen 7:11 — 2nd month, 17th day)'],
         feastsInMonth: ['Pesach Sheni / Second Passover (14)'],
+        datedEvents: [
+            { day: 1, title: 'First Wilderness Census Taken at Sinai', scriptureRef: 'Numbers 1:1–2', bookIdx: 3, chapter: 1, verse: 1, kind: 'history' },
+            { day: 2, title: 'Solomon Begins Building First Temple (Month of Ziv)', scriptureRef: '1 Kings 6:1; 2 Chr 3:2', bookIdx: 10, chapter: 6, verse: 1, kind: 'history' },
+            { day: 14, title: 'Second Passover (Pesach Sheni — Mercy Provision)', scriptureRef: 'Numbers 9:10–11', bookIdx: 3, chapter: 9, verse: 11, kind: 'feast' },
+            { day: 17, title: 'Flood Begins — Fountains of the Deep Burst Open!', scriptureRef: 'Genesis 7:11', bookIdx: 0, chapter: 7, verse: 11, kind: 'history' },
+            { day: 20, title: 'Cloud Lifts from Sinai — Israel Marches Toward Promised Land', scriptureRef: 'Numbers 10:11', bookIdx: 3, chapter: 10, verse: 11, kind: 'history' },
+            { day: 27, title: 'Earth Fully Dry — Noah Exits the Ark & Builds Altar!', scriptureRef: 'Genesis 8:14–20', bookIdx: 0, chapter: 8, verse: 14, kind: 'history' },
+        ],
         scriptureRef: '1 Kings 6:1', bookIdx: 10, chapter: 6, verse: 1,
     },
     {
-        sacredNumber: 3, civilNumber: 9, hebrewName: 'Sivan', hebrewScript: 'סִיוָן',
+        sacredNumber: 3, civilNumber: 9, daysCount: 30, hebrewName: 'Sivan', hebrewScript: 'סִיוָן',
         gregorianOverlap: 'May – Jun', atticGreekMonth: 'Skirophorion', atticGreekScript: 'Σκιροφοριών', macedonianKoineMonth: 'Daisios (Δαίσιος)',
         agriculturalSeason: 'Wheat Harvest & Early Figs', climateNote: 'Warm sunny summer days; threshing floors active.',
         biblicalEvents: ['Israel arrives at Mount Sinai & receives Torah (Exod 19:1)', 'Holy Spirit poured out at Pentecost (Acts 2)', 'Mordecai’s counter-decree issued (Esth 8:9)'],
         feastsInMonth: ['Feast of Weeks / Pentecost / Shavuot (6)'],
+        datedEvents: [
+            { day: 1, title: 'Israel Arrives at Mount Sinai Wilderness', scriptureRef: 'Exodus 19:1', bookIdx: 1, chapter: 19, verse: 1, kind: 'history' },
+            { day: 6, title: 'Feast of Weeks (Shavuot / Pentecost) · Torah at Sinai & Spirit in Acts 2!', scriptureRef: 'Lev 23:16; Acts 2:1–4', bookIdx: 43, chapter: 2, verse: 1, kind: 'feast' },
+            { day: 23, title: 'Mordecai’s Royal Counter-Decree Saves Israel in Persia', scriptureRef: 'Esther 8:9', bookIdx: 16, chapter: 8, verse: 9, kind: 'history' },
+        ],
         scriptureRef: 'Esther 8:9; Exodus 19:1', bookIdx: 16, chapter: 8, verse: 9,
     },
     {
-        sacredNumber: 4, civilNumber: 10, hebrewName: 'Tammuz', hebrewScript: 'תַּמּוּז',
+        sacredNumber: 4, civilNumber: 10, daysCount: 29, hebrewName: 'Tammuz', hebrewScript: 'תַּמּוּז',
         gregorianOverlap: 'Jun – Jul', atticGreekMonth: 'Hekatombaion (New Year)', atticGreekScript: 'Ἑκατομβαιών', macedonianKoineMonth: 'Panemos (Πάνημος)',
         agriculturalSeason: 'First Grapes & Summer Heat', climateNote: 'Dry Mediterranean summer; Attica’s Olympic/civil New Year begins after summer solstice.',
         biblicalEvents: ['Ezekiel receives throne-chariot vision by Chebar Canal (Ezek 1:1)', 'Jerusalem’s walls breached by Babylon (586 BC, Jer 39:2) & Rome (AD 70)'],
         feastsInMonth: ['Fast of 17th Tammuz (historic wall breach)'],
+        datedEvents: [
+            { day: 5, title: 'Ezekiel’s Throne-Chariot Vision by the Chebar Canal', scriptureRef: 'Ezekiel 1:1–4', bookIdx: 25, chapter: 1, verse: 1, kind: 'history' },
+            { day: 9, title: 'Babylon Breaches Jerusalem’s Wall (586 BC)', scriptureRef: 'Jeremiah 39:2; 2 Kgs 25:3', bookIdx: 23, chapter: 39, verse: 2, kind: 'fast' },
+            { day: 17, title: 'Fast of 17th Tammuz (Golden Calf Tablets & AD 70 Wall Breach)', scriptureRef: 'Zechariah 8:19', bookIdx: 37, chapter: 8, verse: 19, kind: 'fast' },
+        ],
         scriptureRef: 'Jeremiah 39:2; Ezekiel 1:1', bookIdx: 23, chapter: 39, verse: 2,
     },
     {
-        sacredNumber: 5, civilNumber: 11, hebrewName: 'Av', hebrewScript: 'אָב',
+        sacredNumber: 5, civilNumber: 11, daysCount: 30, hebrewName: 'Av', hebrewScript: 'אָב',
         gregorianOverlap: 'Jul – Aug', atticGreekMonth: 'Metageitnion', atticGreekScript: 'Μεταγειτνιών', macedonianKoineMonth: 'Loios (Λῷος)',
         agriculturalSeason: 'Peak Grape, Fig & Pomegranate Harvest', climateNote: 'Hottest month in Israel; watchmen guard vineyards.',
         biblicalEvents: ['Aaron dies on Mount Hor (Num 33:38)', 'Ezra arrives safely in Jerusalem (Ezra 7:8)', 'Both Solomon’s Temple (586 BC) & Herod’s Temple (AD 70) burned on 9th of Av'],
         feastsInMonth: ['Tisha B’Av (9th of Av solemn remembrance)'],
+        datedEvents: [
+            { day: 1, title: 'High Priest Aaron Passes on Mount Hor (Age 123) · Ezra Arrives in Jerusalem', scriptureRef: 'Num 33:38; Ezra 7:9', bookIdx: 3, chapter: 33, verse: 38, kind: 'history' },
+            { day: 7, title: 'Nebuzaradan Enters Jerusalem to Burn the Temple', scriptureRef: '2 Kings 25:8–9', bookIdx: 11, chapter: 25, verse: 8, kind: 'fast' },
+            { day: 9, title: 'Tisha B’Av — Destruction of Both First (586 BC) & Second (AD 70) Temples', scriptureRef: 'Jer 52:12; Zech 7:3', bookIdx: 23, chapter: 52, verse: 12, kind: 'fast' },
+            { day: 15, title: 'Tu B’Av — Ancient Joyful Vineyard Festival', scriptureRef: 'Judges 21:19–21', bookIdx: 6, chapter: 21, verse: 21, kind: 'feast' },
+        ],
         scriptureRef: 'Ezra 7:8–9; 2 Kings 25:8', bookIdx: 14, chapter: 7, verse: 9,
     },
     {
-        sacredNumber: 6, civilNumber: 12, hebrewName: 'Elul', hebrewScript: 'אֱלוּל',
+        sacredNumber: 6, civilNumber: 12, daysCount: 29, hebrewName: 'Elul', hebrewScript: 'אֱלוּל',
         gregorianOverlap: 'Aug – Sep', atticGreekMonth: 'Boedromion', atticGreekScript: 'Βοηδρομιών', macedonianKoineMonth: 'Gorpiaios (Γορπιαῖος)',
         agriculturalSeason: 'Late Grapes, Dates & Summer Fruit', climateNote: 'Month of spiritual preparation ahead of the Fall High Holy Days.',
         biblicalEvents: ['Nehemiah completes Jerusalem’s walls in 52 days (Neh 6:15 — 25th of Elul)', 'Haggai stirs Zerubbabel to resume Temple rebuilding (Hag 1:1)'],
-        feastsInMonth: ['Season of Repentance (Shofar sounded)'],
+        feastsInMonth: ['Season of Repentance (Shofar sounded daily)'],
+        datedEvents: [
+            { day: 1, title: 'Haggai Prophesies to Zerubbabel: "Consider Your Ways & Rebuild!"', scriptureRef: 'Haggai 1:1–8', bookIdx: 36, chapter: 1, verse: 1, kind: 'history' },
+            { day: 24, title: 'Remnant Resumes Work on the Second Temple (520 BC)', scriptureRef: 'Haggai 1:14–15', bookIdx: 36, chapter: 1, verse: 15, kind: 'history' },
+            { day: 25, title: 'Nehemiah Completes Jerusalem’s Walls in 52 Days!', scriptureRef: 'Nehemiah 6:15', bookIdx: 15, chapter: 6, verse: 15, kind: 'history' },
+        ],
         scriptureRef: 'Nehemiah 6:15', bookIdx: 15, chapter: 6, verse: 15,
     },
     {
-        sacredNumber: 7, civilNumber: 1, hebrewName: 'Tishrei', hebrewScript: 'תִּשְׁרֵי', biblicalOldName: 'Ethanim ("Perennial Streams")',
+        sacredNumber: 7, civilNumber: 1, daysCount: 30, hebrewName: 'Tishrei', hebrewScript: 'תִּשְׁרֵי', biblicalOldName: 'Ethanim ("Perennial Streams")',
         gregorianOverlap: 'Sep – Oct', atticGreekMonth: 'Pyanepsion', atticGreekScript: 'Πυανεψιών', macedonianKoineMonth: 'Hyperberetaios (Ὑπερβερεταῖος)',
         agriculturalSeason: 'Olive Harvest & Autumn Ingathering', climateNote: 'Civil New Year; first hints of autumn coolness; busiest feast month of Scripture!',
         biblicalEvents: ['Solomon dedicates the First Temple (1 Kgs 8:2)', 'Ezra reads Torah at the Water Gate (Neh 8)', 'Jesus cries "If anyone thirsts, come to Me!" on the Great Day of Tabernacles (John 7:37)'],
         feastsInMonth: ['Trumpets / Rosh Hashanah (1)', 'Day of Atonement / Yom Kippur (10)', 'Tabernacles / Sukkot (15–22)'],
+        datedEvents: [
+            { day: 1, title: 'Feast of Trumpets (Rosh Hashanah) · Ezra Reads Torah at Water Gate', scriptureRef: 'Lev 23:24; Neh 8:1–2', bookIdx: 2, chapter: 23, verse: 24, kind: 'feast' },
+            { day: 10, title: 'Day of Atonement (Yom Kippur) · Jubilee Trumpet Sounded!', scriptureRef: 'Lev 16:29; 25:9', bookIdx: 2, chapter: 16, verse: 30, kind: 'feast' },
+            { day: 15, title: 'Feast of Tabernacles (Sukkot) · Solomon Dedicates First Temple!', scriptureRef: 'Lev 23:34; 1 Kgs 8:2', bookIdx: 2, chapter: 23, verse: 34, kind: 'feast' },
+            { day: 17, title: 'Noah’s Ark Rests on the Mountains of Ararat (7th Month, 17th Day)', scriptureRef: 'Genesis 8:4', bookIdx: 0, chapter: 8, verse: 4, kind: 'history' },
+            { day: 21, title: 'Hoshana Rabbah — Jesus Cries "Come to Me and Drink!" (Living Water)', scriptureRef: 'John 7:37–38', bookIdx: 42, chapter: 7, verse: 37, kind: 'feast' },
+            { day: 22, title: 'Eighth Day Sacred Assembly (Shemini Atzeret)', scriptureRef: 'Leviticus 23:36', bookIdx: 2, chapter: 23, verse: 36, kind: 'feast' },
+        ],
         scriptureRef: '1 Kings 8:2; Leviticus 23:24–34', bookIdx: 2, chapter: 23, verse: 24,
     },
     {
-        sacredNumber: 8, civilNumber: 2, hebrewName: 'Cheshvan', hebrewScript: 'חֶשְׁוָן', biblicalOldName: 'Bul ("Rain / Produce")',
+        sacredNumber: 8, civilNumber: 2, daysCount: 29, hebrewName: 'Cheshvan', hebrewScript: 'חֶשְׁוָן', biblicalOldName: 'Bul ("Rain / Produce")',
         gregorianOverlap: 'Oct – Nov', atticGreekMonth: 'Maimakterion', atticGreekScript: 'Μαιμακτηριών', macedonianKoineMonth: 'Dios (Δῖος)',
         agriculturalSeason: 'Early (Former) Rains & Autumn Plowing', climateNote: 'Ground softens under former rains; wheat & barley sown.',
         biblicalEvents: ['Solomon completes the First Temple after 7 years (1 Kgs 6:38)', 'Jeroboam I institutes unauthorized rival feast in Israel (1 Kgs 12:32)'],
         feastsInMonth: ['No biblical festivals (quiet agricultural sowing)'],
+        datedEvents: [
+            { day: 1, title: 'Solomon Completes the First Temple (Month of Bul, 7 Years Built)', scriptureRef: '1 Kings 6:38', bookIdx: 10, chapter: 6, verse: 38, kind: 'history' },
+            { day: 15, title: 'Jeroboam I Sets Up Unauthorized Counterfeit Feast at Bethel', scriptureRef: '1 Kings 12:32–33', bookIdx: 10, chapter: 12, verse: 32, kind: 'history' },
+        ],
         scriptureRef: '1 Kings 6:38', bookIdx: 10, chapter: 6, verse: 38,
     },
     {
-        sacredNumber: 9, civilNumber: 3, hebrewName: 'Kislev', hebrewScript: 'כִּסְלֵו',
+        sacredNumber: 9, civilNumber: 3, daysCount: 30, hebrewName: 'Kislev', hebrewScript: 'כִּסְלֵו',
         gregorianOverlap: 'Nov – Dec', atticGreekMonth: 'Poseideon', atticGreekScript: 'Ποσειδεών', macedonianKoineMonth: 'Apellaios (Ἀπελλαῖος)',
         agriculturalSeason: 'Winter Sowing & Heavy Rains', climateNote: 'Chilly rainstorms; Jerusalem hill country turns cool.',
         biblicalEvents: ['Nehemiah hears of Jerusalem’s broken walls & weeps in Susa (Neh 1:1)', 'King Jehoiakim burns Jeremiah’s scroll in winter firepot (Jer 36:22)', 'Jesus walks in Solomon’s Colonnade during Feast of Dedication / Hanukkah (John 10:22)'],
         feastsInMonth: ['Feast of Dedication / Hanukkah (starts Kislev 25 — John 10:22)'],
+        datedEvents: [
+            { day: 4, title: 'Zechariah Answers Delegation on Exilic Fasts & Justice', scriptureRef: 'Zechariah 7:1–10', bookIdx: 37, chapter: 7, verse: 1, kind: 'history' },
+            { day: 20, title: 'Ezra’s Rainy Assembly in Jerusalem for Covenant Renewal', scriptureRef: 'Ezra 10:9', bookIdx: 14, chapter: 10, verse: 9, kind: 'history' },
+            { day: 24, title: 'Second Temple Foundation Laid ("From This Day On I Will Bless You!")', scriptureRef: 'Haggai 2:18–19', bookIdx: 36, chapter: 2, verse: 18, kind: 'history' },
+            { day: 25, title: 'Feast of Dedication (Hanukkah · 164 BC) — Jesus in Solomon’s Colonnade!', scriptureRef: 'John 10:22–23', bookIdx: 42, chapter: 10, verse: 22, kind: 'feast' },
+        ],
         scriptureRef: 'Nehemiah 1:1; John 10:22', bookIdx: 15, chapter: 1, verse: 1,
     },
     {
-        sacredNumber: 10, civilNumber: 4, hebrewName: 'Tevet', hebrewScript: 'טֵבֵת',
+        sacredNumber: 10, civilNumber: 4, daysCount: 29, hebrewName: 'Tevet', hebrewScript: 'טֵבֵת',
         gregorianOverlap: 'Dec – Jan', atticGreekMonth: 'Gamelion', atticGreekScript: 'Γαμηλιών', macedonianKoineMonth: 'Audynaios (Αὐδυναῖος)',
         agriculturalSeason: 'Deep Winter · Coldest Month', climateNote: 'Snow occasionally falls on Jerusalem & Mt. Hermon; green winter valleys.',
         biblicalEvents: ['Esther taken to King Ahasuerus’ royal palace (Esth 2:16)', 'Nebuchadnezzar begins final siege of Jerusalem (2 Kgs 25:1 — Tevet 10)'],
         feastsInMonth: ['Fast of 10th of Tevet'],
+        datedEvents: [
+            { day: 1, title: 'Mountain Tops Become Visible Above Receding Floodwaters · Esther Enters Palace', scriptureRef: 'Gen 8:5; Esth 2:16', bookIdx: 16, chapter: 2, verse: 16, kind: 'history' },
+            { day: 5, title: 'Fugitive Reaches Ezekiel in Babylon: "The City Has Fallen!"', scriptureRef: 'Ezekiel 33:21', bookIdx: 25, chapter: 33, verse: 21, kind: 'history' },
+            { day: 10, title: 'Fast of 10th Tevet — Nebuchadnezzar Begins Final Siege of Jerusalem (588 BC)', scriptureRef: '2 Kings 25:1; Ezek 24:1', bookIdx: 11, chapter: 25, verse: 1, kind: 'fast' },
+        ],
         scriptureRef: 'Esther 2:16; 2 Kings 25:1', bookIdx: 16, chapter: 2, verse: 16,
     },
     {
-        sacredNumber: 11, civilNumber: 5, hebrewName: 'Shevat', hebrewScript: 'שְׁבָט',
+        sacredNumber: 11, civilNumber: 5, daysCount: 30, hebrewName: 'Shevat', hebrewScript: 'שְׁבָט',
         gregorianOverlap: 'Jan – Feb', atticGreekMonth: 'Anthesterion', atticGreekScript: 'Ἀνθεστηριών', macedonianKoineMonth: 'Peritios (Περίτιος)',
         agriculturalSeason: 'Almond Trees Blossom (First Sign of Spring!)', climateNote: 'Winter rains nourish orchards; almond blossoms herald renewal (Jer 1:11).',
         biblicalEvents: ['Moses delivers the Book of Deuteronomy on the 1st of Shevat (Deut 1:3)', 'Zechariah’s Eight Night Visions among the myrtle trees (Zech 1:7)'],
         feastsInMonth: ['Tu BiShvat (New Year for Trees — 15)'],
+        datedEvents: [
+            { day: 1, title: 'Moses Delivers the Book of Deuteronomy Across the Jordan', scriptureRef: 'Deuteronomy 1:3', bookIdx: 4, chapter: 1, verse: 3, kind: 'history' },
+            { day: 15, title: 'Tu BiShvat (New Year for Trees — Almond Blossoms Awake!)', scriptureRef: 'Jeremiah 1:11–12', bookIdx: 23, chapter: 1, verse: 11, kind: 'feast' },
+            { day: 24, title: 'Zechariah’s Eight Night Visions Among the Myrtle Trees', scriptureRef: 'Zechariah 1:7–8', bookIdx: 37, chapter: 1, verse: 7, kind: 'history' },
+        ],
         scriptureRef: 'Zechariah 1:7; Deuteronomy 1:3', bookIdx: 37, chapter: 1, verse: 7,
     },
     {
-        sacredNumber: 12, civilNumber: 6, hebrewName: 'Adar', hebrewScript: 'אֲדָר',
+        sacredNumber: 12, civilNumber: 6, daysCount: 29, hebrewName: 'Adar', hebrewScript: 'אֲדָר',
         gregorianOverlap: 'Feb – Mar', atticGreekMonth: 'Elaphebolion', atticGreekScript: 'Ἐλαφηβολιών', macedonianKoineMonth: 'Dystros (Δύστρος)',
         agriculturalSeason: 'Latter Rains · Citrus & Early Flax', climateNote: 'Wildflowers carpet Galilee; leap years add Adar II (7 times in 19 years) so Passover always stays in Spring!',
         biblicalEvents: ['Second Temple finished on Adar 3, 516 BC (Ezra 6:15)', 'Deliverance of Israel in Persia — Feast of Purim (Esth 9:21)'],
         feastsInMonth: ['Purim (Adar 14–15)'],
+        datedEvents: [
+            { day: 3, title: 'Second Temple Completed in Jerusalem (516 BC)!', scriptureRef: 'Ezra 6:15', bookIdx: 14, chapter: 6, verse: 15, kind: 'history' },
+            { day: 13, title: 'Fast of Esther & Victory Over Haman’s Decree', scriptureRef: 'Esther 9:1', bookIdx: 16, chapter: 9, verse: 1, kind: 'fast' },
+            { day: 14, title: 'Feast of Purim — Joyful Deliverance Across All Provinces!', scriptureRef: 'Esther 9:17–21', bookIdx: 16, chapter: 9, verse: 21, kind: 'feast' },
+            { day: 15, title: 'Shushan Purim — Walled Cities Celebration', scriptureRef: 'Esther 9:18', bookIdx: 16, chapter: 9, verse: 18, kind: 'feast' },
+        ],
         scriptureRef: 'Ezra 6:15; Esther 9:21', bookIdx: 16, chapter: 9, verse: 21,
     },
 ];
@@ -417,6 +500,19 @@ export const LEVITICAL_OFFERINGS: LeviticalOfferingDef[] = [
     { name: 'Guilt / Trespass Offering', hebrewName: 'Asham ("Restitution")', hebrewScript: 'אָשָׁם', scriptureRef: 'Leviticus 5:14–6:7', bookIdx: 2, chapter: 5, verse: 15, kind: 'Mandatory (Expiation)', elements: 'Unblemished ram + full restitution + 20% penalty to the wronged party', purpose: 'Making right breach of sacred trust or harm against a neighbor.', ntFulfillment: 'Messiah’s soul made an asham (guilt offering) paying our debt in full (Isaiah 53:10!).' },
 ];
 
+export interface UpcomingObservance {
+    name: string;
+    hebrewDateLabel: string;
+    gregorianLabel: string;
+    daysUntil: number;
+    isToday: boolean;
+    color: string;
+    scriptureRef: string;
+    bookIdx: number;
+    chapter: number;
+    verse: number;
+}
+
 export interface LiveCalendarComparison {
     gregorianDate: Date;
     gregorianFormatted: string;
@@ -434,6 +530,7 @@ export interface LiveCalendarComparison {
         daysUntil: number;
         isToday: boolean;
     };
+    upcomingFeasts: UpcomingObservance[];
 }
 
 const HEBREW_MONTH_ALIASES: Record<string, number> = {
@@ -503,28 +600,66 @@ export function convertGregorianToBiblicalCalendars(date: Date): LiveCalendarCom
     const monthDef =
         BIBLICAL_MONTHS.find((m) => m.sacredNumber === cur.sacredNumber) || BIBLICAL_MONTHS[0];
 
-    // Calculate exact days until next Biblical Feast (scanning up to 370 days ahead — takes < 1.5ms!)
+    // Calculate exact days until next Biblical Feast & collect next 4 upcoming Biblical/Jewish observances!
     let nextFeast: LiveCalendarComparison['nextFeast'] = {
         feast: BIBLICAL_FEASTS[0],
         daysUntil: 0,
         isToday: false,
     };
+    let foundFirstFeast = false;
+    const upcomingFeasts: UpcomingObservance[] = [];
+    const seenUpcoming = new Set<string>();
+
+    const extraObservances: Array<{ sacredMonth: number; day: number; name: string; color: string; scriptureRef: string; bookIdx: number; chapter: number; verse: number }> = [
+        { sacredMonth: 9, day: 25, name: 'Hanukkah (Dedication)', color: '#38bdf8', scriptureRef: 'John 10:22', bookIdx: 42, chapter: 10, verse: 22 },
+        { sacredMonth: 12, day: 14, name: 'Purim (Esther)', color: '#ec4899', scriptureRef: 'Esther 9:21', bookIdx: 16, chapter: 9, verse: 21 },
+    ];
+
     const matchFeastOn = (sacredM: number, hDay: number) =>
         BIBLICAL_FEASTS.find((f) => f.sacredMonth === sacredM && f.hebrewDay === hDay);
 
-    const todayHit = matchFeastOn(cur.sacredNumber, cur.day);
-    if (todayHit) {
-        nextFeast = { feast: todayHit, daysUntil: 0, isToday: true };
-    } else {
-        for (let offset = 1; offset <= 370; offset++) {
-            const probe = new Date(safeDate.getTime() + offset * 86400000);
-            const hp = getHebrewParts(probe);
-            const hit = matchFeastOn(hp.sacredNumber, hp.day);
-            if (hit) {
-                nextFeast = { feast: hit, daysUntil: offset, isToday: false };
-                break;
+    for (let offset = 0; offset <= 370; offset++) {
+        const probe = new Date(safeDate.getTime() + offset * 86400000);
+        const hp = getHebrewParts(probe);
+        const hit = matchFeastOn(hp.sacredNumber, hp.day);
+        if (hit) {
+            if (!foundFirstFeast) {
+                nextFeast = { feast: hit, daysUntil: offset, isToday: offset === 0 };
+                foundFirstFeast = true;
+            }
+            if (!seenUpcoming.has(hit.id) && upcomingFeasts.length < 4) {
+                seenUpcoming.add(hit.id);
+                upcomingFeasts.push({
+                    name: hit.name,
+                    hebrewDateLabel: `${hp.day} ${hp.monthRaw}`,
+                    gregorianLabel: probe.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+                    daysUntil: offset,
+                    isToday: offset === 0,
+                    color: hit.color,
+                    scriptureRef: hit.scriptureRef,
+                    bookIdx: hit.bookIdx,
+                    chapter: hit.chapter,
+                    verse: hit.verse,
+                });
             }
         }
+        const extra = extraObservances.find((e) => e.sacredMonth === hp.sacredNumber && e.day === hp.day);
+        if (extra && !seenUpcoming.has(extra.name) && upcomingFeasts.length < 4) {
+            seenUpcoming.add(extra.name);
+            upcomingFeasts.push({
+                name: extra.name,
+                hebrewDateLabel: `${hp.day} ${hp.monthRaw}`,
+                gregorianLabel: probe.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+                daysUntil: offset,
+                isToday: offset === 0,
+                color: extra.color,
+                scriptureRef: extra.scriptureRef,
+                bookIdx: extra.bookIdx,
+                chapter: extra.chapter,
+                verse: extra.verse,
+            });
+        }
+        if (foundFirstFeast && upcomingFeasts.length >= 4) break;
     }
 
     const dow = safeDate.getDay();
@@ -555,5 +690,6 @@ export function convertGregorianToBiblicalCalendars(date: Date): LiveCalendarCom
         isLeapAdarII: cur.isLeapAdarII,
         olympiadNote: `${olympiadNum}th Olympiad, Year ${olympiadYr} (reckoned from 776 BC)`,
         nextFeast,
+        upcomingFeasts,
     };
 }

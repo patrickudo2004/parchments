@@ -800,8 +800,8 @@ export const ScriptureAtlasMode: React.FC = () => {
                                 .
                             </p>
                         </div>
-                        <p className="text-[11px] opacity-65 leading-relaxed">
-                            Built 100% inside Parchments using your offline encrypted Bible library, OpenBible.info Cross-References &amp; Geocoding (CC BY 4.0), Natural Earth coastlines (CC0), Theographic Bible Metadata (CC BY-SA 4.0), STEPBible Strong&apos;s Lexicon (CC BY 4.0), and opt-in Wikimedia Commons public-domain &amp; CC historical visuals.
+                        <p className="text-[11px] opacity-70 leading-relaxed">
+                            Built 100% inside Parchments using your offline encrypted Bible library, OpenBible.info Cross-References &amp; Geocoding (CC BY 4.0), Natural Earth 1:50m physical &amp; country vectors (CC0 Public Domain), Theographic Bible Metadata (CC BY-SA 4.0), STEPBible Strong&apos;s Lexicon (CC BY 4.0), original Parchments architectural cutaway plates, opt-in OpenStreetMap &amp; CARTO map tiles, opt-in The Metropolitan Museum of Art Open Access (CC0) &amp; Wikimedia Commons public-domain/CC photography, and optional live spot/FX feeds via gold-api.com &amp; open.er-api.com.
                         </p>
                     </div>
                 </div>

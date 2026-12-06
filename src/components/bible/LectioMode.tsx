@@ -43,6 +43,7 @@ import {
     X,
     PlusCircle,
     RotateCcw,
+    StickyNote,
     Pin,
     Layers,
     FileText,
@@ -122,9 +123,15 @@ export const LectioMode: React.FC = () => {
 
     // Workspace Split & Focus states
     const [zenFocus, setZenFocus] = useState(false);
-    const [noteOnLeft, setNoteOnLeft] = useState(false);
+    const [noteOnLeft, setNoteOnLeft] = useState<boolean>(() => {
+        try { return localStorage.getItem('parchments-lectio-note-left') === '1'; } catch { return false; }
+    });
     const [isFloatingNoteOpen, setIsFloatingNoteOpen] = useState(false);
     const [splitRatio, setSplitRatio] = useState(50);
+
+    useEffect(() => {
+        try { localStorage.setItem('parchments-lectio-note-left', noteOnLeft ? '1' : '0'); } catch {}
+    }, [noteOnLeft]);
 
     // Devotional Timer states
     const [timerSeconds, setTimerSeconds] = useState(0);
@@ -1352,6 +1359,19 @@ export const LectioMode: React.FC = () => {
 
                             <button
                                 type="button"
+                                data-testid="lectio-mobile-float-note-btn"
+                                onClick={() => {
+                                    setIsFloatingNoteOpen((v) => !v);
+                                    setShowMobileToolsTray(false);
+                                }}
+                                className="px-2.5 min-h-[36px] rounded-xl text-xs font-bold flex items-center gap-1.5 bg-primary/15 border border-primary/35 text-primary"
+                            >
+                                <StickyNote size={14} />
+                                <span>Float Note</span>
+                            </button>
+
+                            <button
+                                type="button"
                                 onClick={() => {
                                     setSharingPlan(activePlan);
                                     setIsSharingModalOpen(true);
@@ -1813,14 +1833,14 @@ export const LectioMode: React.FC = () => {
                     {!isMobile && !zenFocus && (
                         <div
                             onPointerDown={handleDividerPointerDown}
-                            className="w-1.5 hover:w-2 bg-light-border dark:border-dark-border hover:bg-primary/50 cursor-col-resize transition-all shrink-0 relative group flex items-center justify-center select-none z-20"
+                            className="w-1.5 hover:w-2 bg-light-border dark:bg-dark-border hover:bg-primary/50 cursor-col-resize transition-all shrink-0 relative group flex items-center justify-center select-none z-20"
                             title="Drag to resize Scripture / Journal split"
                         >
                             <div className="h-8 w-1 bg-light-text-disabled group-hover:bg-primary rounded-full transition-colors" />
                         </div>
                     )}
 
-                    {/* RIGHT PANEL: Daily Summary Journal Editor */}
+                    {/* RIGHT / LEFT DOCKED PANEL: Daily Summary Journal Editor */}
                     <div
                         data-testid="lectio-journal-pane"
                         onClick={handleJournalPanelClick}
@@ -1831,7 +1851,7 @@ export const LectioMode: React.FC = () => {
                                     ? '0%'
                                     : `${100 - splitRatio}%`
                         }}
-                        className={`h-full flex flex-col bg-white dark:bg-dark-surface overflow-hidden relative ${zenFocus || (isMobile && activeMobileTab !== 'journal') ? 'hidden' : 'flex'
+                        className={`h-full flex flex-col bg-light-surface dark:bg-dark-surface overflow-hidden relative ${zenFocus || (isMobile && activeMobileTab !== 'journal') ? 'hidden' : 'flex'
                             }`}
                     >
                         {activeNoteId ? (
@@ -1877,24 +1897,27 @@ export const LectioMode: React.FC = () => {
                     )}
                 </AnimatePresence>
 
-                {/* Floating Draggable & Resizable Quick Note Studio inside Lectio Mode */}
+                {/* Floating Draggable & Resizable Quick Note Studio inside Lectio Mode (preserves docked journal!) */}
                 <MiniNoteModal
                     isOpen={isFloatingNoteOpen}
                     onClose={() => setIsFloatingNoteOpen(false)}
-                    initialNoteId={activeNoteId}
-                    subtitle="Lectio Floating Note · Edit today's journal or any workspace note"
+                    preserveCurrentNote={true}
+                    subtitle="Lectio Floating Note · Jot or browse any note while keeping your docked journal intact"
                     contextVerse={
                         selectedLectioVerses.length > 0
                             ? {
-                                  reference: `${selectedLectioVerses[0].book} ${selectedLectioVerses[0].chapter}:${selectedLectioVerses[0].verse}`,
+                                  reference:
+                                      selectedLectioVerses.length === 1
+                                          ? `${selectedLectioVerses[0].book} ${selectedLectioVerses[0].chapter}:${selectedLectioVerses[0].verse}`
+                                          : `${selectedLectioVerses[0].book} ${selectedLectioVerses[0].chapter}:${selectedLectioVerses[0].verse}–${selectedLectioVerses[selectedLectioVerses.length - 1].verse}`,
                                   text: selectedLectioVerses.map((v) => v.text).join(' '),
-                                  versionLabel: versionId,
+                                  versionLabel: lectioVersionDisplayAbbr || versionId,
                               }
                             : verses[0]
                                 ? {
                                       reference: `${verses[0].book} ${verses[0].chapter}:${verses[0].verse}`,
                                       text: verses[0].text,
-                                      versionLabel: versionId,
+                                      versionLabel: lectioVersionDisplayAbbr || versionId,
                                   }
                                 : null
                     }

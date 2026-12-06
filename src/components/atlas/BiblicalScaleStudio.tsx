@@ -54,25 +54,80 @@ interface BiblicalScaleStudioProps {
     isDark: boolean;
     onOpenPassage: (bookIdx: number, chapter: number, verse?: number | null) => void;
     onSendToNote: (snippet: AtlasNoteSnippet) => void;
+    initialTab?: 'blueprints' | 'converter' | 'treasury';
+    initialStructureId?: string | null;
+    deepLinkNonce?: number;
 }
 
 const TROY_OZ_GRAMS = 31.1035;
+
+function getDistinctAnglesForStructure(st: BiblicalStructureDef): Array<{ id: ScaleViewAngle; label: string }> {
+    const out: Array<{ id: ScaleViewAngle; label: string }> = [];
+    if (st.illustrationUrl) {
+        out.push({ id: 'illustrated', label: 'Illustrated Cutaway' });
+    }
+    switch (st.blueprintKind) {
+        case 'ark':
+            out.push(
+                { id: 'side', label: 'Side Elevation' },
+                { id: 'top', label: 'Top (Plan)' },
+                { id: 'front', label: 'Front Cross-Section' }
+            );
+            break;
+        case 'tabernacle':
+            out.push(
+                { id: 'top', label: 'Top (Plan)' },
+                { id: 'side', label: 'Side & 4-Layer Roof' },
+                { id: 'front', label: 'East Front View' }
+            );
+            break;
+        case 'ark-covenant':
+            out.push(
+                { id: 'side', label: 'Exterior Elevation' },
+                { id: 'section', label: 'Interior Contents' }
+            );
+            break;
+        case 'solomon-temple':
+        case 'herod-temple':
+            out.push(
+                { id: 'top', label: 'Floor Plan' },
+                { id: 'front', label: 'East Facade' }
+            );
+            break;
+        default:
+            out.push({ id: 'side', label: 'Measured Blueprint' });
+            break;
+    }
+    return out;
+}
+
+function getHotspotMatchingAngle(st: BiblicalStructureDef): ScaleViewAngle {
+    if (st.blueprintKind === 'tabernacle' || st.blueprintKind === 'solomon-temple' || st.blueprintKind === 'herod-temple') {
+        return 'top';
+    }
+    return 'side';
+}
 
 export const BiblicalScaleStudio: React.FC<BiblicalScaleStudioProps> = ({
     isDark,
     onOpenPassage,
     onSendToNote,
+    initialTab,
+    initialStructureId = null,
+    deepLinkNonce = 0,
 }) => {
     const { toggleStrongsModal } = useUIStore();
 
-    const [studioTab, setStudioTab] = useState<'blueprints' | 'converter' | 'treasury'>('blueprints');
+    const [studioTab, setStudioTab] = useState<'blueprints' | 'converter' | 'treasury'>(initialTab || 'blueprints');
     const [categoryFilter, setCategoryFilter] = useState<'All' | BiblicalStructureDef['category']>('All');
-    const [selectedId, setSelectedId] = useState<string>(BIBLICAL_STRUCTURES[0].id);
+    const [selectedId, setSelectedId] = useState<string>(initialStructureId || BIBLICAL_STRUCTURES[0].id);
     const [cubitStd, setCubitStd] = useState<CubitStandard>('standard');
     const [unitSys, setUnitSys] = useState<UnitSystem>('imperial');
     const [showModernScale, setShowModernScale] = useState(true);
+    const [showCubitHelp, setShowCubitHelp] = useState(false);
     const [viewAngle, setViewAngle] = useState<ScaleViewAngle>('illustrated');
     const [activeHotspot, setActiveHotspot] = useState<DimensionHotspot | null>(null);
+    const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
     // Converter & Live Market state
     const [convCategory, setConvCategory] = useState<'Length' | 'Weight' | 'Liquid' | 'Dry' | 'Currency'>('Length');
@@ -106,14 +161,39 @@ export const BiblicalScaleStudio: React.FC<BiblicalScaleStudioProps> = ({
         }
     };
 
+    // Apply deep-links from Atlas Quick Search
+    useEffect(() => {
+        if (!deepLinkNonce) return;
+        if (initialTab) setStudioTab(initialTab);
+        if (initialStructureId) {
+            const st = BIBLICAL_STRUCTURES.find((s) => s.id === initialStructureId);
+            if (st) {
+                setCategoryFilter('All');
+                setSelectedId(st.id);
+                setCubitStd(st.defaultCubit);
+                setActiveHotspot(st.hotspots[0] || null);
+                const angles = getDistinctAnglesForStructure(st);
+                setViewAngle(angles[0]?.id || 'side');
+            }
+        }
+    }, [deepLinkNonce, initialTab, initialStructureId]);
+
     const selected = useMemo(
         () => BIBLICAL_STRUCTURES.find((s) => s.id === selectedId) || BIBLICAL_STRUCTURES[0],
         [selectedId]
     );
 
-    // Ensure viewAngle falls back cleanly when selecting a structure without a bespoke raster illustration
-    const effectiveViewAngle: ScaleViewAngle =
-        viewAngle === 'illustrated' && !selected.illustrationUrl ? 'side' : viewAngle;
+    const availableAngles = useMemo(() => getDistinctAnglesForStructure(selected), [selected]);
+    const hasWorkingIllustration = Boolean(selected.illustrationUrl && !failedImages[selected.id]);
+
+    // Ensure viewAngle is always one of the distinct supported views for this structure
+    const effectiveViewAngle: ScaleViewAngle = useMemo(() => {
+        if (viewAngle === 'illustrated' && !hasWorkingIllustration) {
+            return availableAngles.find((a) => a.id !== 'illustrated')?.id || 'side';
+        }
+        if (availableAngles.some((a) => a.id === viewAngle)) return viewAngle;
+        return availableAngles[0]?.id || 'side';
+    }, [viewAngle, hasWorkingIllustration, availableAngles]);
 
     const filteredStructures = useMemo(() => {
         if (categoryFilter === 'All') return BIBLICAL_STRUCTURES;
@@ -204,6 +284,46 @@ export const BiblicalScaleStudio: React.FC<BiblicalScaleStudioProps> = ({
             reference: 'Exod 25:39; 1 Kgs 10:10; Matt 26:15',
             html,
             summary: `Live ${currency} valuation of 7 biblical treasures`,
+            sourceWing: 'scale-studio',
+        });
+    };
+
+    const handleSendConversionToNote = () => {
+        const rows = categoryUnits.map((u) => [
+            `${u.name} (${u.hebrewGreek} · ${u.strongsId})`,
+            (baseTotal / u.baseFactor).toLocaleString(undefined, { maximumFractionDigits: 2 }),
+            `${u.imperialNote} / ${u.metricNote}`,
+            u.scriptureExample,
+        ]);
+        const html = `<h2>Biblical ${escapeAtlasHtml(convCategory)} Conversion — ${escapeAtlasHtml(convAmount)} ${escapeAtlasHtml(activeConvUnit.name)}</h2>${buildAtlasHtmlTable(
+            ['Biblical Unit', 'Equivalent Amount', 'Modern Baseline', 'Scripture Example'],
+            rows
+        )}`;
+        onSendToNote({
+            title: `Biblical ${convCategory} — ${convAmount} ${activeConvUnit.name}`,
+            reference: activeConvUnit.scriptureExample,
+            html,
+            summary: `${convAmount} ${activeConvUnit.name} converted across all ${convCategory.toLowerCase()} units`,
+            sourceWing: 'scale-studio',
+        });
+    };
+
+    const handleSendGemsToNote = () => {
+        const rows = filteredGems.map((g) => [
+            `${g.name} (${g.originalScript} · ${g.strongsId})`,
+            g.modernIdentity,
+            g.marketRangeUsd,
+            g.scriptureRef,
+        ]);
+        const html = `<h2>Biblical Gemstones & Sacred Materials (${escapeAtlasHtml(gemCluster)})</h2>${buildAtlasHtmlTable(
+            ['Material & Hebrew/Greek', 'Modern Mineral ID', 'Market Range', 'Scripture'],
+            rows
+        )}`;
+        onSendToNote({
+            title: `Biblical Gems & Materials — ${gemCluster}`,
+            reference: 'Gen 2:12; Exod 28:17; Rev 21:19',
+            html,
+            summary: `${filteredGems.length} biblical gemstones, spices & woods`,
             sourceWing: 'scale-studio',
         });
     };
@@ -413,14 +533,18 @@ export const BiblicalScaleStudio: React.FC<BiblicalScaleStudioProps> = ({
                                 {/* Courtyard Fence Posts */}
                                 <line x1="58" y1="208" x2="58" y2="262" stroke={lineMain} strokeWidth="2.5" />
                                 <line x1="582" y1="208" x2="582" y2="262" stroke={lineMain} strokeWidth="2.5" />
-                                {/* 4 Layered Roof Coverings Cutaway over 30x10 Sanctuary */}
+                                {/* 4 Layered Roof Coverings Cutaway over 30x10 Sanctuary (Exodus 26: Innermost Linen -> Goat's Hair -> Red Ram Skins -> Outermost Tachash Leather!) */}
                                 <rect x="108" y="132" width="234" height="130" fill={isDark ? 'rgba(251,191,36,0.12)' : 'rgba(180,116,24,0.12)'} stroke={gold} strokeWidth="2.2" />
-                                <path d="M 102 126 L 348 126" stroke="#78716c" strokeWidth="5" />
-                                <path d="M 105 120 L 345 120" stroke="#dc2626" strokeWidth="4" />
-                                <path d="M 108 114 L 342 114" stroke="#475569" strokeWidth="3.5" />
-                                <path d="M 111 108 L 339 108" stroke="#6366f1" strokeWidth="3" strokeDasharray="6 3" />
-                                <text x="225" y="96" textAnchor="middle" fontSize="9" fontWeight="800" fill="#6366f1">
-                                    4 ROOF LAYERS: Linen → Goat’s Hair → Red Ram Skins → Tachash Leather
+                                {/* Layer 1 (Innermost ceiling directly over sanctuary boards): Embroidered Fine Linen */}
+                                <path d="M 111 126 L 339 126" stroke="#6366f1" strokeWidth="3.2" strokeDasharray="6 3" />
+                                {/* Layer 2: Spun Black Goat's Hair Curtains */}
+                                <path d="M 108 120 L 342 120" stroke="#475569" strokeWidth="3.5" />
+                                {/* Layer 3: Ram Skins Dyed Red */}
+                                <path d="M 105 114 L 345 114" stroke="#dc2626" strokeWidth="4" />
+                                {/* Layer 4 (Outermost weatherproof covering): Tachash Leather */}
+                                <path d="M 102 108 L 348 108" stroke="#78716c" strokeWidth="5" />
+                                <text x="225" y="96" textAnchor="middle" fontSize="9" fontWeight="800" fill={isDark ? '#818cf8' : '#4338ca'}>
+                                    4 ROOF LAYERS (Inner → Outer): Linen → Goat’s Hair → Red Ram Skins → Tachash Leather
                                 </text>
                                 {/* Veil */}
                                 <line x1="186" y1="132" x2="186" y2="262" stroke="#a855f7" strokeWidth="3" strokeDasharray="5 3" />
@@ -449,10 +573,11 @@ export const BiblicalScaleStudio: React.FC<BiblicalScaleStudioProps> = ({
                                         <rect x={x - 9} y="264" width="18" height="10" fill="#d97706" />
                                     </g>
                                 ))}
-                                {/* Draped 4-layer ridge roof */}
-                                <path d="M 192 104 Q 320 56 448 104" fill="#6366f122" stroke="#6366f1" strokeWidth="3" />
-                                <path d="M 184 100 Q 320 46 456 100" fill="none" stroke="#dc2626" strokeWidth="3" />
-                                <path d="M 176 96 Q 320 36 464 96" fill="none" stroke="#78716c" strokeWidth="3.5" />
+                                {/* Draped 4-layer ridge roof (Innermost Linen -> Goat's Hair -> Red Ram Skins -> Outermost Tachash Leather) */}
+                                <path d="M 196 106 Q 320 62 444 106" fill="#6366f122" stroke="#6366f1" strokeWidth="2.6" strokeDasharray="5 3" />
+                                <path d="M 189 102 Q 320 53 451 102" fill="none" stroke="#475569" strokeWidth="2.8" />
+                                <path d="M 182 98 Q 320 44 458 98" fill="none" stroke="#dc2626" strokeWidth="3" />
+                                <path d="M 175 94 Q 320 35 465 94" fill="none" stroke="#78716c" strokeWidth="3.6" />
                                 <text x="320" y="302" textAnchor="middle" fontSize="10" fontWeight="900" fill={gold}>
                                     EAST SANCTUARY FRONT · 5 GOLD-OVERLAID PILLARS ON BRONZE BASES (10×10 CUBITS)
                                 </text>
@@ -640,10 +765,10 @@ export const BiblicalScaleStudio: React.FC<BiblicalScaleStudioProps> = ({
                                 <ellipse cx="246" cy="108" rx="18" ry="10" fill="#fb923c55" stroke="#fb923c" strokeWidth="2" />
                                 <rect x="382" y="114" width="24" height="166" fill="#fb923c40" stroke="#fb923c" strokeWidth="2.2" />
                                 <ellipse cx="394" cy="108" rx="18" ry="10" fill="#fb923c55" stroke="#fb923c" strokeWidth="2" />
-                                {/* Tall Gold Cypress Portal */}
+                                {/* Tall Gold Cypress Portal (Looking West at East Facade: South=Jachin on Left, North=Boaz on Right per 1 Kgs 7:21!) */}
                                 <rect x="286" y="142" width="68" height="138" fill="#fbbf2430" stroke={gold} strokeWidth="2.2" />
-                                <text x="246" y="296" textAnchor="middle" fontSize="9" fontWeight="900" fill="#fb923c">BOAZ (23c)</text>
-                                <text x="394" y="296" textAnchor="middle" fontSize="9" fontWeight="900" fill="#fb923c">JACHIN (23c)</text>
+                                <text x="246" y="296" textAnchor="middle" fontSize="8.5" fontWeight="900" fill="#fb923c">JACHIN (South · 23c)</text>
+                                <text x="394" y="296" textAnchor="middle" fontSize="8.5" fontWeight="900" fill="#fb923c">BOAZ (North · 23c)</text>
                                 <text x="320" y="64" textAnchor="middle" fontSize="10" fontWeight="900" fill={gold}>
                                     SOLOMON’S EAST FACADE · 30 CUBITS HIGH (~45 ft · 4.5 STORIES)
                                 </text>
@@ -959,39 +1084,40 @@ export const BiblicalScaleStudio: React.FC<BiblicalScaleStudioProps> = ({
                     </g>
                 )}
 
-                {/* Clickable / Hoverable Interactive Hotspots Overlay (only in matching coordinate view or always as indicator badges) */}
-                {selected.hotspots.map((hs) => {
-                    const isFocused = currentHotspot?.id === hs.id;
-                    return (
-                        <g
-                            key={hs.id}
-                            data-testid={`scale-hotspot-${hs.id}`}
-                            onMouseEnter={() => setActiveHotspot(hs)}
-                            onClick={() => setActiveHotspot(hs)}
-                            className="cursor-pointer"
-                        >
-                            <rect
-                                x={hs.x}
-                                y={hs.y}
-                                width={hs.w}
-                                height={hs.h}
-                                rx="8"
-                                fill={isFocused ? `${hs.color}1e` : 'transparent'}
-                                stroke={isFocused ? hs.color : 'transparent'}
-                                strokeWidth={isFocused ? 2.2 : 0}
-                                strokeDasharray={isFocused ? '5 3' : undefined}
-                            />
-                            <circle
-                                cx={hs.x + hs.w - 10}
-                                cy={hs.y + 10}
-                                r={isFocused ? 7 : 5}
-                                fill={hs.color}
-                                stroke="#ffffff"
-                                strokeWidth="1.5"
-                            />
-                        </g>
-                    );
-                })}
+                {/* Clickable / Hoverable Interactive Hotspots Overlay (only drawn when active angle matches blueprint coordinates!) */}
+                {effectiveViewAngle === getHotspotMatchingAngle(selected) &&
+                    selected.hotspots.map((hs) => {
+                        const isFocused = currentHotspot?.id === hs.id;
+                        return (
+                            <g
+                                key={hs.id}
+                                data-testid={`scale-hotspot-${hs.id}`}
+                                onMouseEnter={() => setActiveHotspot(hs)}
+                                onClick={() => setActiveHotspot(hs)}
+                                className="cursor-pointer"
+                            >
+                                <rect
+                                    x={hs.x}
+                                    y={hs.y}
+                                    width={hs.w}
+                                    height={hs.h}
+                                    rx="8"
+                                    fill={isFocused ? `${hs.color}1e` : 'transparent'}
+                                    stroke={isFocused ? hs.color : 'transparent'}
+                                    strokeWidth={isFocused ? 2.2 : 0}
+                                    strokeDasharray={isFocused ? '5 3' : undefined}
+                                />
+                                <circle
+                                    cx={hs.x + hs.w - 10}
+                                    cy={hs.y + 10}
+                                    r={isFocused ? 7 : 5}
+                                    fill={hs.color}
+                                    stroke="#ffffff"
+                                    strokeWidth="1.5"
+                                />
+                            </g>
+                        );
+                    })}
             </svg>
         );
     };
@@ -1044,27 +1170,51 @@ export const BiblicalScaleStudio: React.FC<BiblicalScaleStudioProps> = ({
 
                 {studioTab === 'blueprints' ? (
                     <div className="flex items-center gap-1.5 flex-wrap">
-                        <div className="flex items-center p-0.5 rounded-xl border border-light-border dark:border-dark-border bg-light-background dark:bg-dark-background text-[11px]">
+                        <div className="relative flex items-center gap-1">
+                            <div className="flex items-center p-0.5 rounded-xl border border-light-border dark:border-dark-border bg-light-background dark:bg-dark-background text-[11px]">
+                                <button
+                                    type="button"
+                                    data-testid="scale-cubit-standard"
+                                    onClick={() => setCubitStd('standard')}
+                                    className={`px-2 py-1 rounded-lg font-bold cursor-pointer ${
+                                        cubitStd === 'standard' ? 'bg-primary/20 text-primary' : 'opacity-65'
+                                    }`}
+                                >
+                                    Standard (18″)
+                                </button>
+                                <button
+                                    type="button"
+                                    data-testid="scale-cubit-royal"
+                                    onClick={() => setCubitStd('royal')}
+                                    className={`px-2 py-1 rounded-lg font-bold cursor-pointer ${
+                                        cubitStd === 'royal' ? 'bg-primary/20 text-primary' : 'opacity-65'
+                                    }`}
+                                >
+                                    Royal (20.4″)
+                                </button>
+                            </div>
                             <button
                                 type="button"
-                                data-testid="scale-cubit-standard"
-                                onClick={() => setCubitStd('standard')}
-                                className={`px-2 py-1 rounded-lg font-bold cursor-pointer ${
-                                    cubitStd === 'standard' ? 'bg-primary/20 text-primary' : 'opacity-65'
-                                }`}
+                                data-testid="scale-cubit-help-btn"
+                                onClick={() => setShowCubitHelp((v) => !v)}
+                                className="p-1.5 rounded-lg border border-light-border dark:border-dark-border hover:border-primary text-primary cursor-pointer"
+                                title="What is a Cubit? (Standard vs Royal)"
+                                aria-label="Explain Standard and Royal Cubits"
                             >
-                                Standard (18″)
+                                <Info size={13} />
                             </button>
-                            <button
-                                type="button"
-                                data-testid="scale-cubit-royal"
-                                onClick={() => setCubitStd('royal')}
-                                className={`px-2 py-1 rounded-lg font-bold cursor-pointer ${
-                                    cubitStd === 'royal' ? 'bg-primary/20 text-primary' : 'opacity-65'
-                                }`}
-                            >
-                                Royal (20.4″)
-                            </button>
+                            {showCubitHelp && (
+                                <div className="absolute right-0 top-10 w-72 rounded-xl border border-primary/35 bg-light-surface dark:bg-dark-surface p-3 shadow-2xl z-30 text-[11px] leading-relaxed space-y-1">
+                                    <p className="font-black text-primary">What is a Biblical Cubit?</p>
+                                    <p className="opacity-85">
+                                        A cubit (<em>ammah</em>) is the length from elbow to fingertip.
+                                    </p>
+                                    <p className="opacity-80">
+                                        • <strong>Standard Cubit (~18 in / 45.7 cm):</strong> Everyday Israelite measure (Ark, Tabernacle, Goliath).
+                                        <br />• <strong>Royal / Long Cubit (~20.4 in / 51.8 cm):</strong> One cubit + one handbreadth — explicitly used in Ezekiel’s Vision Temple (Ezek 40:5) and Solomon’s Temple (2 Chr 3:3).
+                                    </p>
+                                </div>
+                            )}
                         </div>
 
                         <button
@@ -1216,19 +1366,11 @@ export const BiblicalScaleStudio: React.FC<BiblicalScaleStudioProps> = ({
                                 </div>
                             </div>
 
-                            {/* ORTHOGRAPHIC MULTI-VIEW SWITCHER */}
+                            {/* ORTHOGRAPHIC MULTI-VIEW SWITCHER (Only distinct supported angles per structure!) */}
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex items-center gap-1 flex-wrap p-1 rounded-xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface">
-                                    {(
-                                        [
-                                            { id: 'illustrated' as ScaleViewAngle, label: 'Illustrated Cutaway', disabled: !selected.illustrationUrl },
-                                            { id: 'top' as ScaleViewAngle, label: 'Top (Plan)', disabled: false },
-                                            { id: 'side' as ScaleViewAngle, label: 'Side Elevation', disabled: false },
-                                            { id: 'front' as ScaleViewAngle, label: 'Front View', disabled: false },
-                                            { id: 'section' as ScaleViewAngle, label: 'Section & Materials', disabled: false },
-                                        ]
-                                    )
-                                        .filter((v) => !v.disabled)
+                                    {availableAngles
+                                        .filter((v) => v.id !== 'illustrated' || hasWorkingIllustration)
                                         .map((v) => (
                                             <button
                                                 key={v.id}
@@ -1252,27 +1394,33 @@ export const BiblicalScaleStudio: React.FC<BiblicalScaleStudioProps> = ({
 
                             {/* Interactive Cutaway Art OR Architectural Orthographic SVG Stage */}
                             <div className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-3 shadow-md space-y-2.5">
-                                {effectiveViewAngle === 'illustrated' && selected.illustrationUrl ? (
+                                {effectiveViewAngle === 'illustrated' && hasWorkingIllustration && selected.illustrationUrl ? (
                                     <div className="space-y-2">
                                         <div className="relative rounded-xl overflow-hidden border border-light-border/60 dark:border-dark-border/60 bg-black/5 dark:bg-black/30">
                                             <img
                                                 src={selected.illustrationUrl}
                                                 alt={`${selected.name} architectural cutaway illustration`}
                                                 data-testid="scale-cutaway-img"
+                                                onError={() => {
+                                                    setFailedImages((prev) => ({ ...prev, [selected.id]: true }));
+                                                    setViewAngle('side');
+                                                }}
                                                 className="w-full max-h-[430px] object-contain mx-auto block"
                                                 loading="eager"
                                             />
                                         </div>
                                         <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] opacity-70 px-1">
                                             <span>{selected.illustrationCredit || 'Original Parchments Editorial Illustration'}</span>
-                                            <span>Switch to Top / Side / Front / Section above for measured engineering plans.</span>
+                                            <span>Switch view buttons above for measured orthographic engineering plans.</span>
                                         </div>
                                     </div>
                                 ) : (
                                     <div>
                                         {renderOrthographicSvg()}
                                         <p className="text-[10px] text-center opacity-60 mt-1.5">
-                                            Hover or tap any glowing dot on the orthographic blueprint — or pick a part below — to inspect exact dimensions.
+                                            {effectiveViewAngle === getHotspotMatchingAngle(selected)
+                                                ? 'Hover or tap any glowing dot on the orthographic blueprint — or pick a part below — to inspect exact dimensions.'
+                                                : 'Pick any component pill below to inspect exact biblical dimensions & Strong’s Hebrew/Greek terms.'}
                                         </p>
                                     </div>
                                 )}
@@ -1407,9 +1555,26 @@ export const BiblicalScaleStudio: React.FC<BiblicalScaleStudioProps> = ({
                                     Biblical Weights, Measures &amp; Live Currency Converter
                                 </h2>
                                 <p className="text-xs opacity-70 mt-0.5">
-                                    Click any Hebrew or Greek term below to open its full Strong’s Lexicon definition. Currency uses live {currency} FX + silver spot valuation.
+                                    Click any Hebrew or Greek term below to open its full Strong’s Lexicon definition.{' '}
+                                    <a
+                                        href="https://www.exchangerate-api.com"
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="underline hover:text-primary font-semibold"
+                                    >
+                                        Rates By Exchange Rate API
+                                    </a>{' '}
+                                    &amp; gold-api.com.
                                 </p>
                             </div>
+                            <button
+                                type="button"
+                                data-testid="converter-send-note-btn"
+                                onClick={handleSendConversionToNote}
+                                className="px-3 py-1.5 rounded-xl border border-light-border dark:border-dark-border hover:border-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                            >
+                                <PenLine size={13} /> Send Conversion to Note
+                            </button>
                         </div>
 
                         {/* Category Tabs */}
@@ -1508,8 +1673,10 @@ export const BiblicalScaleStudio: React.FC<BiblicalScaleStudioProps> = ({
                                                     ? `${(baseTotal / 1000).toFixed(2)} kg`
                                                     : `${baseTotal.toFixed(1)} g`
                                             }`}
-                                        {(convCategory === 'Liquid' || convCategory === 'Dry') &&
-                                            `${(baseTotal * 0.264172).toLocaleString(undefined, { maximumFractionDigits: 2 })} gal · ${baseTotal.toFixed(2)} L`}
+                                        {convCategory === 'Liquid' &&
+                                            `${(baseTotal * 0.264172).toLocaleString(undefined, { maximumFractionDigits: 2 })} US gal · ${baseTotal.toFixed(2)} L`}
+                                        {convCategory === 'Dry' &&
+                                            `${(baseTotal / 1.10122).toLocaleString(undefined, { maximumFractionDigits: 2 })} dry qt (${(baseTotal / 35.2391).toFixed(2)} bushels) · ${baseTotal.toFixed(2)} L`}
                                         {convCategory === 'Currency' &&
                                             `${formatMoneyCompact(wagePurchasingUsd, currency, markets.fxRates)} (${baseTotal.toLocaleString(undefined, { maximumFractionDigits: 1 })} Days’ Wages ≈ ${(baseTotal / 300).toFixed(2)} work-yrs)`}
                                     </span>
@@ -1585,7 +1752,11 @@ export const BiblicalScaleStudio: React.FC<BiblicalScaleStudioProps> = ({
                                         Biblical Gold, Silver, Bronze &amp; Precious Stones Treasury
                                     </h2>
                                     <p className="text-xs opacity-70 mt-0.5">
-                                        Live spot pricing via <span className="font-bold">gold-api.com</span> &amp; <span className="font-bold">open.er-api.com</span> (cached offline for 6 hrs) · Every Hebrew &amp; Greek term opens Strong’s!
+                                        Live spot pricing via{' '}
+                                        <a href="https://gold-api.com" target="_blank" rel="noreferrer" className="underline font-bold hover:text-primary">gold-api.com</a>{' '}
+                                        &amp;{' '}
+                                        <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer" className="underline font-bold hover:text-primary">Rates By Exchange Rate API</a>{' '}
+                                        (cached offline 6 hrs) · Every Hebrew &amp; Greek term opens Strong’s!
                                     </p>
                                 </div>
                                 <button
@@ -1599,9 +1770,19 @@ export const BiblicalScaleStudio: React.FC<BiblicalScaleStudioProps> = ({
 
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                 <div className="p-3.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 space-y-1">
-                                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-500">
-                                        Fine Gold (Zahav · XAU)
-                                    </span>
+                                    <div className="flex items-center justify-between gap-1">
+                                        <span className="text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                                            Fine Gold (XAU)
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => toggleStrongsModal('H2091')}
+                                            className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-800 dark:text-amber-300 hover:bg-amber-500 hover:text-[#121212] text-[10px] font-bold cursor-pointer transition-colors"
+                                            title="Open Strong's H2091 (Zahav — Gold)"
+                                        >
+                                            זָהָב · H2091
+                                        </button>
+                                    </div>
                                     <p className="text-xl font-black tabular-nums">
                                         {formatMoneyCompact(markets.goldUsdPerOz, currency, markets.fxRates)}{' '}
                                         <span className="text-xs font-bold opacity-65">/ troy oz</span>
@@ -1615,9 +1796,19 @@ export const BiblicalScaleStudio: React.FC<BiblicalScaleStudioProps> = ({
                                 </div>
 
                                 <div className="p-3.5 rounded-2xl border border-slate-400/35 bg-slate-400/10 space-y-1">
-                                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                                        Pure Silver (Keseph · XAG)
-                                    </span>
+                                    <div className="flex items-center justify-between gap-1">
+                                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                                            Pure Silver (XAG)
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => toggleStrongsModal('H3701')}
+                                            className="px-1.5 py-0.5 rounded bg-slate-500/20 text-slate-800 dark:text-slate-200 hover:bg-primary hover:text-[#121212] text-[10px] font-bold cursor-pointer transition-colors"
+                                            title="Open Strong's H3701 (Keseph — Silver)"
+                                        >
+                                            כֶּסֶף · H3701
+                                        </button>
+                                    </div>
                                     <p className="text-xl font-black tabular-nums">
                                         {formatMoneyCompact(markets.silverUsdPerOz, currency, markets.fxRates)}{' '}
                                         <span className="text-xs font-bold opacity-65">/ troy oz</span>
@@ -1631,9 +1822,19 @@ export const BiblicalScaleStudio: React.FC<BiblicalScaleStudioProps> = ({
                                 </div>
 
                                 <div className="p-3.5 rounded-2xl border border-orange-500/35 bg-orange-500/10 space-y-1">
-                                    <span className="text-[10px] font-black uppercase tracking-wider text-orange-500">
-                                        Cast Bronze (Nechoshet)
-                                    </span>
+                                    <div className="flex items-center justify-between gap-1">
+                                        <span className="text-[10px] font-black uppercase tracking-wider text-orange-700 dark:text-orange-400">
+                                            Cast Bronze
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => toggleStrongsModal('H5178')}
+                                            className="px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-800 dark:text-orange-300 hover:bg-orange-500 hover:text-[#121212] text-[10px] font-bold cursor-pointer transition-colors"
+                                            title="Open Strong's H5178 (Nechoshet — Bronze/Copper)"
+                                        >
+                                            נְחֹשֶׁת · H5178
+                                        </button>
+                                    </div>
                                     <p className="text-xl font-black tabular-nums">
                                         {formatMoneyCompact(markets.bronzeUsdPerKg, currency, markets.fxRates)}{' '}
                                         <span className="text-xs font-bold opacity-65">/ kg</span>
@@ -1721,10 +1922,17 @@ export const BiblicalScaleStudio: React.FC<BiblicalScaleStudioProps> = ({
                                     >
                                         <div className="flex items-center justify-between gap-1">
                                             <span className="text-xs font-black">{r.name}</span>
-                                            <span className="text-xs font-serif opacity-75">{r.hebrew}</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => toggleStrongsModal(r.strongsId)}
+                                                className="px-1.5 py-0.5 rounded bg-primary/12 text-primary hover:bg-primary hover:text-[#121212] text-[10px] font-serif font-bold cursor-pointer transition-colors"
+                                                title={`Open Strong's ${r.strongsId} (${r.name})`}
+                                            >
+                                                {r.hebrew} · {r.strongsId}
+                                            </button>
                                         </div>
                                         <p className="text-[10px] font-bold text-primary">{r.region}</p>
-                                        <p className="text-[10px] font-semibold text-emerald-500">{r.treasure}</p>
+                                        <p className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">{r.treasure}</p>
                                         <p className="text-[10px] opacity-75 leading-relaxed">{r.note}</p>
                                     </div>
                                 ))}
@@ -1734,9 +1942,19 @@ export const BiblicalScaleStudio: React.FC<BiblicalScaleStudioProps> = ({
                         {/* Filterable Full-Bible Gems, Spices, Oils & Woods */}
                         <div className="space-y-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                <h3 className="text-xs font-black uppercase tracking-wider text-primary">
-                                    Whole-Bible Precious Stones, Spices, Sacred Oils &amp; Woods ({filteredGems.length})
-                                </h3>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <h3 className="text-xs font-black uppercase tracking-wider text-primary">
+                                        Whole-Bible Precious Stones, Spices, Sacred Oils &amp; Woods ({filteredGems.length})
+                                    </h3>
+                                    <button
+                                        type="button"
+                                        data-testid="treasury-send-gems-btn"
+                                        onClick={handleSendGemsToNote}
+                                        className="px-2.5 py-1 rounded-lg border border-light-border dark:border-dark-border hover:border-primary text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                                    >
+                                        <PenLine size={11} /> Send Gems Table to Note
+                                    </button>
+                                </div>
                                 <div className="flex items-center gap-1 flex-wrap">
                                     {(
                                         [

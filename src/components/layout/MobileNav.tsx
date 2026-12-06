@@ -340,6 +340,8 @@ export const MobileNav: React.FC = () => {
 
                 {/* Center Compose Action Button */}
                 <button
+                    data-testid="mobile-nav-menu-btn"
+                    aria-label="Open quick actions menu"
                     onClick={() => setIsMenuOpen(!isMenuOpen)}
                     className="w-12 h-12 bg-primary text-white rounded-full flex items-center justify-center shadow-lg shadow-primary/30 active:scale-90 transition-transform -mt-4 border-4 border-light-surface dark:border-dark-surface"
                 >

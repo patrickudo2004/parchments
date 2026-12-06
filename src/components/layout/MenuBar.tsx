@@ -23,7 +23,7 @@ export const MenuBar: React.FC = () => {
         editorFontSize,
         toggleFocusMode,
         togglePulpitMode,
-        toggleUserGuide
+        toggleUserGuide, openScriptureAtlas
     } = useUIStore();
     const { currentNote, saveCurrentNote, createNote, createFolder, hasStudyspace, openLocalFolder, openLooseFile } = useNoteStore();
     const [activeMenu, setActiveMenu] = useState<string | null>(null);
@@ -47,7 +47,7 @@ export const MenuBar: React.FC = () => {
                 openLooseFile();
                 break;
             case 'New Folder':
-                createFolder('New Folder', null);
+                if (!hasStudyspace) { toggleNoFolderModal(true); } else { createFolder('New Folder', null); }
                 break;
             case 'Quick Save':
                 if (currentNote) {
@@ -142,8 +142,8 @@ export const MenuBar: React.FC = () => {
                     `).run();
                 }
                 break;
-            default:
-                console.log(`Clicked ${label}`);
+            case 'Scripture Atlas Lab': openScriptureAtlas(); break; case 'Word Count': { const t = activeEditor?.getText() || ''; showToast(`Word Count: ${(t.trim() ? t.trim().split(/\s+/).length : 0).toLocaleString()} words`, 'info'); break; }
+            default: break;
         }
         setActiveMenu(null);
     };
@@ -192,7 +192,7 @@ export const MenuBar: React.FC = () => {
                 { label: 'Zoom In', shortcut: 'Ctrl++' },
                 { label: 'Zoom Out', shortcut: 'Ctrl+-' },
                 { type: 'separator' },
-                { label: 'Markdown Preview', shortcut: 'Ctrl+Shift+P' },
+                { label: 'Scripture Atlas Lab', shortcut: '' },
             ]
         },
         {
@@ -209,7 +209,8 @@ export const MenuBar: React.FC = () => {
         {
             label: 'Tools',
             items: [
-                { label: 'Strong\'s Lookup', shortcut: 'Ctrl+K' },
+                { label: 'Scripture Atlas Lab', shortcut: '' },
+                { label: 'Strong\'s Lookup', shortcut: '' },
                 { label: 'Voice Dictation', shortcut: 'Ctrl+Shift+R' },
                 { type: 'separator' },
                 { label: 'Word Count', shortcut: '' },

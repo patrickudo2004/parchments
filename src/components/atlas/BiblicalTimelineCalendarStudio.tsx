@@ -4,7 +4,7 @@
  *  2) Interactive 7 Biblical Feasts Wheel (Leviticus 23) & 5 Levitical Offerings (Leviticus 1–7)
  *  3) Master BC → AD Timeline (Creation → AD 95 Patmos) with optional World History Sync Strip
  */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     Calendar,
     Clock,
@@ -17,6 +17,7 @@ import {
     Sun,
     Moon,
     Flame,
+    Info,
 } from 'lucide-react';
 import {
     MASTER_TIMELINE_EPOCHS,
@@ -38,6 +39,9 @@ interface BiblicalTimelineCalendarStudioProps {
     onSendToNote: (snippet: AtlasNoteSnippet) => void;
     onJumpToMap?: (opts: { journeyId?: string; battleId?: string }) => void;
     onJumpToWing?: (wing: 'lineage' | 'scale') => void;
+    initialTab?: 'live' | 'timeline' | 'feasts';
+    initialItemId?: string | null;
+    deepLinkNonce?: number;
 }
 
 function toInputDateValue(d: Date): string {
@@ -53,14 +57,37 @@ export const BiblicalTimelineCalendarStudio: React.FC<BiblicalTimelineCalendarSt
     onSendToNote,
     onJumpToMap,
     onJumpToWing,
+    initialTab,
+    initialItemId = null,
+    deepLinkNonce = 0,
 }) => {
-    const [tab, setTab] = useState<'calendar' | 'feasts' | 'timeline'>('calendar');
+    const [tab, setTab] = useState<'calendar' | 'feasts' | 'timeline'>(
+        initialTab === 'feasts' ? 'feasts' : initialTab === 'timeline' ? 'timeline' : 'calendar'
+    );
     const [selectedDateStr, setSelectedDateStr] = useState<string>(() => toInputDateValue(new Date()));
     const [activeMonthNum, setActiveMonthNum] = useState<number>(() => convertGregorianToBiblicalCalendars(new Date()).monthDef.sacredNumber);
     const [selectedDayNum, setSelectedDayNum] = useState<number | null>(null);
     const [selectedFeastId, setSelectedFeastId] = useState<string>(BIBLICAL_FEASTS[0].id);
     const [selectedEpochId, setSelectedEpochId] = useState<string>(MASTER_TIMELINE_EPOCHS[0].id);
     const [showWorldHistory, setShowWorldHistory] = useState(true);
+    const [showHebrewYearInfo, setShowHebrewYearInfo] = useState(false);
+
+    useEffect(() => {
+        if (!deepLinkNonce) return;
+        if (initialTab === 'feasts') {
+            setTab('feasts');
+            if (initialItemId && BIBLICAL_FEASTS.some((f) => f.id === initialItemId)) {
+                setSelectedFeastId(initialItemId);
+            }
+        } else if (initialTab === 'timeline') {
+            setTab('timeline');
+            if (initialItemId && MASTER_TIMELINE_EPOCHS.some((e) => e.id === initialItemId)) {
+                setSelectedEpochId(initialItemId);
+            }
+        } else if (initialTab === 'live') {
+            setTab('calendar');
+        }
+    }, [deepLinkNonce, initialTab, initialItemId]);
 
     const activeDate = useMemo(() => {
         const [y, m, d] = selectedDateStr.split('-').map((n) => parseInt(n, 10));
@@ -106,6 +133,35 @@ export const BiblicalTimelineCalendarStudio: React.FC<BiblicalTimelineCalendarSt
             reference: m.scriptureRef,
             html,
             summary: `${liveCal.gregorianFormatted} = ${liveCal.hebrewDay} ${liveCal.hebrewMonthRaw} ${liveCal.hebrewYear} · ${m.atticGreekMonth}`,
+            sourceWing: 'calendar',
+        });
+    };
+
+    const handleSendFeastsAndOfferingsToNote = () => {
+        const feastRows = BIBLICAL_FEASTS.map((f) => [
+            `${f.name} (${f.hebrewName})`,
+            f.dateDisplay,
+            f.scriptureRef,
+            f.messianicFulfillment,
+        ]);
+        const offeringRows = LEVITICAL_OFFERINGS.map((o) => [
+            `${o.name} (${o.hebrewName})`,
+            o.kind,
+            o.scriptureRef,
+            o.ntFulfillment,
+        ]);
+        const html = `<h2>The Seven Biblical Feasts (Leviticus 23)</h2>${buildAtlasHtmlTable(
+            ['Feast', 'Date', 'Scripture', 'Fulfillment in Messiah'],
+            feastRows
+        )}<h2>The Five Levitical Offerings (Leviticus 1–7)</h2>${buildAtlasHtmlTable(
+            ['Offering', 'Type', 'Scripture', 'NT Fulfillment'],
+            offeringRows
+        )}`;
+        onSendToNote({
+            title: '7 Biblical Feasts (Lev 23) & 5 Offerings (Lev 1–7)',
+            reference: 'Leviticus 1–7; 23',
+            html,
+            summary: 'All 7 Appointed Times (Moedim) and 5 Levitical Offerings with Messianic fulfillments.',
             sourceWing: 'calendar',
         });
     };
@@ -181,6 +237,7 @@ export const BiblicalTimelineCalendarStudio: React.FC<BiblicalTimelineCalendarSt
                     data-testid="cal-send-note-btn"
                     onClick={() => {
                         if (tab === 'timeline') handleSendTimelineToNote();
+                        else if (tab === 'feasts') handleSendFeastsAndOfferingsToNote();
                         else handleSendCalendarToNote();
                     }}
                     className="px-3 py-1.5 rounded-xl border border-light-border dark:border-dark-border hover:border-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
@@ -280,7 +337,7 @@ export const BiblicalTimelineCalendarStudio: React.FC<BiblicalTimelineCalendarSt
                         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
                             {/* Lens 1: Today's Gregorian Calendar */}
                             <div className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-4 space-y-2">
-                                <span className="text-[10px] font-black uppercase tracking-wider text-sky-500 flex items-center gap-1">
+                                <span className="text-[10px] font-black uppercase tracking-wider text-sky-700 dark:text-sky-400 flex items-center gap-1">
                                     <Sun size={12} /> 1. Today’s Calendar (Gregorian)
                                 </span>
                                 <p className="text-base font-black">{liveCal.gregorianFormatted}</p>
@@ -295,9 +352,20 @@ export const BiblicalTimelineCalendarStudio: React.FC<BiblicalTimelineCalendarSt
                                 data-testid="cal-hebrew-card"
                                 className="rounded-2xl border border-primary/40 bg-light-surface dark:bg-dark-surface p-4 space-y-2"
                             >
-                                <span className="text-[10px] font-black uppercase tracking-wider text-primary flex items-center gap-1">
-                                    <Moon size={12} /> 2. Jewish / Hebrew Calendar
-                                </span>
+                                <div className="flex items-center justify-between gap-1">
+                                    <span className="text-[10px] font-black uppercase tracking-wider text-primary flex items-center gap-1">
+                                        <Moon size={12} /> 2. Jewish / Hebrew Calendar
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowHebrewYearInfo((v) => !v)}
+                                        className="p-0.5 rounded hover:bg-primary/15 text-primary cursor-pointer"
+                                        title="Explain Jewish AM year & Sacred vs Civil months"
+                                        aria-label="Explain Jewish AM year and Sacred vs Civil months"
+                                    >
+                                        <Info size={12} />
+                                    </button>
+                                </div>
                                 <p className="text-base font-black">
                                     {liveCal.hebrewDay} {liveCal.hebrewMonthRaw} {liveCal.hebrewYear} AM
                                 </p>
@@ -309,6 +377,11 @@ export const BiblicalTimelineCalendarStudio: React.FC<BiblicalTimelineCalendarSt
                                     <strong>Sacred Month #{liveCal.monthDef.sacredNumber}</strong> (from Nisan, Exod 12:2) ·{' '}
                                     <strong>Civil Month #{liveCal.monthDef.civilNumber}</strong> (from Tishrei)
                                 </p>
+                                {showHebrewYearInfo && (
+                                    <p className="text-[10.5px] p-2 rounded-lg bg-primary/10 leading-relaxed">
+                                        <strong>Why {liveCal.hebrewYear} AM?</strong> Rabbinic reckoning counts <em>Anno Mundi</em> from 3761 BC (Seder Olam). God set <strong>Nisan</strong> as Sacred Month #1 at the Exodus (Exod 12:2) while <strong>Tishrei</strong> (Rosh Hashanah) begins Civil Month #1!
+                                    </p>
+                                )}
                                 <p className="text-[10.5px] opacity-65 pt-1 border-t border-light-border dark:border-dark-border">
                                     Lunisolar calendar: lunar months (29–30 days) synced to solar seasons by adding Leap Month Adar II 7× every 19 years.
                                 </p>
@@ -316,13 +389,13 @@ export const BiblicalTimelineCalendarStudio: React.FC<BiblicalTimelineCalendarSt
 
                             {/* Lens 3: Biblical & Israel Agricultural Season */}
                             <div className="rounded-2xl border border-emerald-500/35 bg-light-surface dark:bg-dark-surface p-4 space-y-2">
-                                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-500 flex items-center gap-1">
+                                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
                                     <BookOpen size={12} /> 3. Biblical &amp; Israel Season
                                 </span>
                                 <p className="text-base font-black">
                                     {liveCal.monthDef.biblicalOldName || `Month ${liveCal.monthDef.sacredNumber} (${liveCal.monthDef.hebrewName})`}
                                 </p>
-                                <p className="text-xs font-bold text-emerald-500">
+                                <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
                                     {liveCal.monthDef.agriculturalSeason}
                                 </p>
                                 <p className="text-[11px] opacity-80 leading-relaxed">
@@ -341,12 +414,12 @@ export const BiblicalTimelineCalendarStudio: React.FC<BiblicalTimelineCalendarSt
                                 data-testid="cal-greek-card"
                                 className="rounded-2xl border border-purple-500/35 bg-light-surface dark:bg-dark-surface p-4 space-y-2"
                             >
-                                <span className="text-[10px] font-black uppercase tracking-wider text-purple-400 flex items-center gap-1">
+                                <span className="text-[10px] font-black uppercase tracking-wider text-purple-700 dark:text-purple-400 flex items-center gap-1">
                                     <Globe size={12} /> 4. Ancient Greek Calendar
                                 </span>
                                 <p className="text-base font-black">
                                     {liveCal.monthDef.atticGreekMonth}{' '}
-                                    <span className="font-serif font-normal text-purple-400 text-sm">
+                                    <span className="font-serif font-normal text-purple-700 dark:text-purple-400 text-sm">
                                         ({liveCal.monthDef.atticGreekScript})
                                     </span>
                                 </p>
@@ -420,70 +493,102 @@ export const BiblicalTimelineCalendarStudio: React.FC<BiblicalTimelineCalendarSt
                                 })}
                             </div>
 
-                            {/* 7-Column Biblical 29/30-Day Calendar Grid */}
-                            <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
-                                {['Sun · Day 1', 'Mon · Day 2', 'Tue · Day 3', 'Wed · Day 4', 'Thu · Day 5', 'Fri · Prep', 'Shabbat'].map((hdr, idx) => (
-                                    <div
-                                        key={hdr}
-                                        className={`text-center text-[9.5px] font-black uppercase py-1 rounded-lg ${
-                                            idx === 6 ? 'bg-primary/15 text-primary' : 'opacity-60'
-                                        }`}
-                                    >
-                                        <span className="hidden sm:inline">{hdr}</span>
-                                        <span className="sm:hidden">{hdr.slice(0, 3)}</span>
-                                    </div>
-                                ))}
+                            {/* 7-Column Biblical 29/30-Day Calendar Grid (Weekday-aligned for active Hebrew month!) */}
+                            {(() => {
+                                const isAlignedActiveMonth = focusedMonthDef.sacredNumber === liveCal.monthDef.sacredNumber;
+                                const colHeaders = isAlignedActiveMonth
+                                    ? ['Sun · Day 1', 'Mon · Day 2', 'Tue · Day 3', 'Wed · Day 4', 'Thu · Day 5', 'Fri · Prep', 'Shabbat']
+                                    : ['Col 1', 'Col 2', 'Col 3', 'Col 4', 'Col 5', 'Col 6', 'Col 7'];
+                                const leadingBlanks = isAlignedActiveMonth ? liveCal.firstDayWeekday : 0;
 
-                                {Array.from({ length: focusedMonthDef.daysCount }, (_, i) => i + 1).map((day) => {
-                                    const evs = focusedMonthDef.datedEvents.filter((e) => e.day === day);
-                                    const isTodayCell =
-                                        focusedMonthDef.sacredNumber === liveCal.monthDef.sacredNumber &&
-                                        day === liveCal.hebrewDay;
-                                    const isSelDay = selectedDayNum === day;
-                                    const hasFeast = evs.some((e) => e.kind === 'feast');
-                                    const hasFast = evs.some((e) => e.kind === 'fast');
-                                    const hasHist = evs.some((e) => e.kind === 'history');
-
-                                    return (
-                                        <button
-                                            key={day}
-                                            type="button"
-                                            data-testid={`cal-day-cell-${day}`}
-                                            onClick={() => setSelectedDayNum(isSelDay ? null : day)}
-                                            className={`min-h-[52px] sm:min-h-[64px] p-1.5 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${
-                                                isSelDay
-                                                    ? 'bg-primary/25 border-primary ring-2 ring-primary/40 shadow-sm'
-                                                    : isTodayCell
-                                                    ? 'bg-emerald-500/15 border-emerald-500 shadow-xs'
-                                                    : evs.length > 0
-                                                    ? 'bg-primary/8 border-primary/40 hover:border-primary'
-                                                    : 'bg-light-background/70 dark:bg-dark-background/70 border-light-border/70 dark:border-dark-border/70 hover:border-primary/40'
-                                            }`}
-                                        >
-                                            <div className="flex items-center justify-between gap-1">
-                                                <span className="text-xs font-black tabular-nums">{day}</span>
-                                                {isTodayCell && (
-                                                    <span className="text-[8px] font-black uppercase px-1 rounded bg-emerald-500 text-white">
-                                                        NOW
-                                                    </span>
-                                                )}
-                                            </div>
-                                            {evs.length > 0 && (
-                                                <div className="space-y-0.5">
-                                                    <div className="flex items-center gap-1">
-                                                        {hasFeast && <span className="w-2 h-2 rounded-full bg-amber-400" />}
-                                                        {hasHist && <span className="w-2 h-2 rounded-full bg-sky-400" />}
-                                                        {hasFast && <span className="w-2 h-2 rounded-full bg-rose-400" />}
-                                                    </div>
-                                                    <span className="hidden sm:block text-[9px] font-bold leading-tight line-clamp-1 opacity-90">
-                                                        {evs[0].title}
-                                                    </span>
+                                return (
+                                    <div className="space-y-1.5">
+                                        {!isAlignedActiveMonth && (
+                                            <p className="text-[10px] opacity-65 italic">
+                                                Showing timeless Biblical month layout for <strong>{focusedMonthDef.hebrewName}</strong> — pick a Gregorian date in {focusedMonthDef.gregorianOverlap} above to align exact Sun–Shabbat weekdays.
+                                            </p>
+                                        )}
+                                        <div className="grid grid-cols-7 gap-1 sm:gap-2">
+                                            {colHeaders.map((hdr, idx) => (
+                                                <div
+                                                    key={hdr}
+                                                    className={`text-center text-[9.5px] font-black uppercase py-1 rounded-lg ${
+                                                        isAlignedActiveMonth && idx === 6 ? 'bg-primary/15 text-primary' : 'opacity-60'
+                                                    }`}
+                                                >
+                                                    <span className="hidden sm:inline">{hdr}</span>
+                                                    <span className="sm:hidden">{isAlignedActiveMonth ? hdr.slice(0, 3) : `D+${idx + 1}`}</span>
                                                 </div>
-                                            )}
-                                        </button>
-                                    );
-                                })}
-                            </div>
+                                            ))}
+
+                                            {Array.from({ length: leadingBlanks }, (_, idx) => (
+                                                <div
+                                                    key={`blank-${idx}`}
+                                                    data-testid="cal-grid-offset-cell"
+                                                    aria-hidden="true"
+                                                    className="min-h-[48px] sm:min-h-[64px] rounded-xl bg-light-background/25 dark:bg-dark-background/25 border border-dashed border-light-border/40 dark:border-dark-border/40"
+                                                />
+                                            ))}
+
+                                            {Array.from({ length: focusedMonthDef.daysCount }, (_, i) => i + 1).map((day) => {
+                                                const evs = focusedMonthDef.datedEvents.filter((e) => e.day === day);
+                                                const isTodayCell = isAlignedActiveMonth && day === liveCal.hebrewDay;
+                                                const isSelDay = selectedDayNum === day;
+                                                const hasFeast = evs.some((e) => e.kind === 'feast');
+                                                const hasFast = evs.some((e) => e.kind === 'fast');
+                                                const hasHist = evs.some((e) => e.kind === 'history');
+
+                                                return (
+                                                    <button
+                                                        key={day}
+                                                        type="button"
+                                                        data-testid={`cal-day-cell-${day}`}
+                                                        data-is-today={isTodayCell ? 'true' : undefined}
+                                                        data-col-weekday={isAlignedActiveMonth ? (leadingBlanks + day - 1) % 7 : undefined}
+                                                        onClick={() => setSelectedDayNum(isSelDay ? null : day)}
+                                                        className={`min-h-[48px] sm:min-h-[64px] p-1 sm:p-1.5 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer overflow-hidden ${
+                                                            isSelDay
+                                                                ? 'bg-primary/25 border-primary ring-2 ring-primary/40 shadow-sm'
+                                                                : isTodayCell
+                                                                ? 'bg-emerald-500/15 border-emerald-500 ring-1 ring-emerald-500/60 shadow-xs'
+                                                                : evs.length > 0
+                                                                ? 'bg-primary/8 border-primary/40 hover:border-primary'
+                                                                : 'bg-light-background/70 dark:bg-dark-background/70 border-light-border/70 dark:border-dark-border/70 hover:border-primary/40'
+                                                        }`}
+                                                    >
+                                                        <div className="flex items-center justify-between gap-0.5">
+                                                            <span className="text-xs font-black tabular-nums">{day}</span>
+                                                            {isTodayCell && (
+                                                                <>
+                                                                    <span className="hidden sm:inline text-[8px] font-black uppercase px-1 rounded bg-emerald-600 text-white">
+                                                                        NOW
+                                                                    </span>
+                                                                    <span
+                                                                        className="sm:hidden w-2 h-2 rounded-full bg-emerald-500 shrink-0"
+                                                                        title="Today"
+                                                                    />
+                                                                </>
+                                                            )}
+                                                        </div>
+                                                        {evs.length > 0 && (
+                                                            <div className="space-y-0.5">
+                                                                <div className="flex items-center gap-0.5 sm:gap-1">
+                                                                    {hasFeast && <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-amber-400" />}
+                                                                    {hasHist && <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-sky-400" />}
+                                                                    {hasFast && <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-rose-400" />}
+                                                                </div>
+                                                                <span className="hidden sm:block text-[9px] font-bold leading-tight line-clamp-1 opacity-90">
+                                                                    {evs[0].title}
+                                                                </span>
+                                                            </div>
+                                                        )}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                );
+                            })()}
 
                             {/* Selected Day / Month Biblical Events Inspector */}
                             <div
@@ -607,9 +712,9 @@ export const BiblicalTimelineCalendarStudio: React.FC<BiblicalTimelineCalendarSt
                                         stroke={isDark ? 'rgba(255,255,255,0.12)' : 'rgba(120,85,35,0.18)'}
                                         strokeWidth="16"
                                     />
-                                    {/* Spring vs Fall half-rings */}
-                                    <path d="M 160 44 A 116 116 0 0 1 276 160" fill="none" stroke="#10b98166" strokeWidth="16" />
-                                    <path d="M 160 276 A 116 116 0 0 1 44 160" fill="none" stroke="#a855f766" strokeWidth="16" />
+                                    {/* Spring (4 Feasts: 1–4) vs Fall (3 Feasts: 5–7) accurately aligned seasonal arcs */}
+                                    <path d="M 160 44 A 116 116 0 1 1 110 265" fill="none" stroke="#10b98166" strokeWidth="16" />
+                                    <path d="M 110 265 A 116 116 0 0 1 160 44" fill="none" stroke="#a855f766" strokeWidth="16" />
 
                                     <text x="160" y="148" textAnchor="middle" fontSize="11" fontWeight="900" fill={isDark ? '#fbbf24' : '#92400e'}>
                                         LEVITICUS 23
@@ -654,6 +759,14 @@ export const BiblicalTimelineCalendarStudio: React.FC<BiblicalTimelineCalendarSt
                                         );
                                     })}
                                 </svg>
+                                <div className="flex items-center justify-center gap-4 text-[10px] font-bold mt-1 opacity-80">
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/70" /> Spring Feasts (1–4 · Fulfilled at 1st Coming)
+                                    </span>
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <span className="w-2.5 h-2.5 rounded-full bg-purple-500/70" /> Fall Feasts (5–7)
+                                    </span>
+                                </div>
                                 <div className="flex flex-wrap justify-center gap-1.5 mt-2">
                                     {BIBLICAL_FEASTS.map((f, idx) => (
                                         <button

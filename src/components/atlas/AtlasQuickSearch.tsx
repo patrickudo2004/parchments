@@ -9,6 +9,7 @@
  *  - Names of God, Messianic Prophecies, Parables/Miracles & Archaeology Witnesses!
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
     Search,
     X,
@@ -22,16 +23,30 @@ import {
     Landmark,
     Gem,
     Music,
+    Scale,
+    ScrollText,
+    Crown,
 } from 'lucide-react';
 import { ATLAS_BOOKS } from '@/lib/atlas/atlasCanonData';
 import { BIBLICAL_JOURNEYS, BIBLICAL_BATTLES, BIBLICAL_PLACES } from '@/lib/atlas/atlasMapData';
-import { BIBLICAL_STRUCTURES } from '@/lib/atlas/atlasScaleData';
+import { BIBLICAL_STRUCTURES, BIBLICAL_UNITS } from '@/lib/atlas/atlasScaleData';
 import { BIBLICAL_GEMS_AND_MATERIALS, FOUR_RIVERS_OF_EDEN } from '@/lib/atlas/atlasTreasuryData';
-import { BIBLICAL_LINEAGE_TREES, PATRIARCH_LIFESPANS } from '@/lib/atlas/atlasLineageData';
-import { MASTER_TIMELINE_EPOCHS, BIBLICAL_FEASTS } from '@/lib/atlas/atlasTimelineCalendarData';
+import {
+    BIBLICAL_LINEAGE_TREES,
+    PATRIARCH_LIFESPANS,
+    INDIVIDUAL_JUDAH_KINGS,
+    INDIVIDUAL_ISRAEL_KINGS,
+} from '@/lib/atlas/atlasLineageData';
+import {
+    MASTER_TIMELINE_EPOCHS,
+    BIBLICAL_FEASTS,
+    LEVITICAL_OFFERINGS,
+} from '@/lib/atlas/atlasTimelineCalendarData';
 import {
     DIVINE_NAMES,
     MESSIANIC_PROPHECIES,
+    GOSPEL_HARMONY_EVENTS,
+    BIBLICAL_COVENANTS,
     PARABLES_AND_MIRACLES,
     BIBLICAL_MUSICAL_INSTRUMENTS,
     ARCHAEOLOGY_WITNESSES,
@@ -40,10 +55,10 @@ import type { StudyVaultSubTab } from './BiblicalStudyVaultStudio';
 
 export type AtlasQuickSearchAction =
     | { kind: 'passage'; bookIdx: number; chapter: number; verse?: number }
-    | { kind: 'map'; journeyId?: string; battleId?: string }
-    | { kind: 'scale' }
-    | { kind: 'lineage' }
-    | { kind: 'calendar' }
+    | { kind: 'map'; journeyId?: string; battleId?: string; placeId?: string }
+    | { kind: 'scale'; tab?: 'blueprints' | 'converter' | 'treasury'; structureId?: string }
+    | { kind: 'lineage'; tab?: 'lifespans' | 'trees' | 'kings'; treeId?: string }
+    | { kind: 'calendar'; tab?: 'live' | 'timeline' | 'feasts'; itemId?: string }
     | { kind: 'vault'; subTab: StudyVaultSubTab };
 
 interface SearchHit {
@@ -67,11 +82,13 @@ export const AtlasQuickSearch: React.FC<AtlasQuickSearchProps> = ({
     onSelect,
 }) => {
     const [query, setQuery] = useState('');
+    const [activeIdx, setActiveIdx] = useState(0);
     const inputRef = useRef<HTMLInputElement | null>(null);
 
     useEffect(() => {
         if (isOpen) {
             setQuery('');
+            setActiveIdx(0);
             setTimeout(() => inputRef.current?.focus(), 30);
         }
     }, [isOpen]);
@@ -117,9 +134,9 @@ export const AtlasQuickSearch: React.FC<AtlasQuickSearchProps> = ({
                 id: `place-${p.id}`,
                 title: `${p.name} (${p.modernName})`,
                 subtitle: p.summary,
-                wingLabel: 'Biblical Site',
+                wingLabel: 'Bible Map Site',
                 icon: MapPin,
-                action: { kind: 'passage', bookIdx: p.bookIdx, chapter: p.chapter, verse: p.verse },
+                action: { kind: 'map', placeId: p.id },
             });
         });
 
@@ -130,7 +147,18 @@ export const AtlasQuickSearch: React.FC<AtlasQuickSearchProps> = ({
                 subtitle: `${s.biblicalHeadline} · ${s.scriptureRef}`,
                 wingLabel: 'Dimensions Studio',
                 icon: Ruler,
-                action: { kind: 'scale' },
+                action: { kind: 'scale', tab: 'blueprints', structureId: s.id },
+            });
+        });
+
+        BIBLICAL_UNITS.forEach((u) => {
+            list.push({
+                id: `unit-${u.id}`,
+                title: `${u.name} (${u.hebrewGreek})`,
+                subtitle: `${u.category} · ${u.imperialNote} / ${u.metricNote} · ${u.scriptureExample}`,
+                wingLabel: 'Weights & Currency',
+                icon: Scale,
+                action: { kind: 'scale', tab: 'converter' },
             });
         });
 
@@ -141,7 +169,7 @@ export const AtlasQuickSearch: React.FC<AtlasQuickSearchProps> = ({
                 subtitle: `${g.modernIdentity} · ${g.scriptureRef}`,
                 wingLabel: 'Gems & Eden Treasury',
                 icon: Gem,
-                action: { kind: 'scale' },
+                action: { kind: 'scale', tab: 'treasury' },
             });
         });
 
@@ -152,7 +180,7 @@ export const AtlasQuickSearch: React.FC<AtlasQuickSearchProps> = ({
                 subtitle: `${r.treasure} — ${r.note}`,
                 wingLabel: 'Eden Treasury',
                 icon: Gem,
-                action: { kind: 'scale' },
+                action: { kind: 'scale', tab: 'treasury' },
             });
         });
 
@@ -163,7 +191,7 @@ export const AtlasQuickSearch: React.FC<AtlasQuickSearchProps> = ({
                 subtitle: `${t.category} · ${t.scriptureSpan}`,
                 wingLabel: 'Genealogies',
                 icon: GitBranch,
-                action: { kind: 'lineage' },
+                action: { kind: 'lineage', tab: 'trees', treeId: t.id },
             });
         });
 
@@ -174,7 +202,18 @@ export const AtlasQuickSearch: React.FC<AtlasQuickSearchProps> = ({
                 subtitle: p.specialNote,
                 wingLabel: 'Lifespans',
                 icon: GitBranch,
-                action: { kind: 'lineage' },
+                action: { kind: 'lineage', tab: 'lifespans' },
+            });
+        });
+
+        [...INDIVIDUAL_JUDAH_KINGS, ...INDIVIDUAL_ISRAEL_KINGS].forEach((k) => {
+            list.push({
+                id: `king-${k.id || k.name}`,
+                title: `King ${k.name.replace(/^\d+\.\s*/, '')} (${k.kingdom})`,
+                subtitle: `${k.reignDates} · ${k.moralVerdict} · ${k.highlight}`,
+                wingLabel: 'Kings & Prophets',
+                icon: Crown,
+                action: { kind: 'lineage', tab: 'kings' },
             });
         });
 
@@ -185,7 +224,7 @@ export const AtlasQuickSearch: React.FC<AtlasQuickSearchProps> = ({
                 subtitle: e.summary,
                 wingLabel: 'BC→AD Timeline',
                 icon: Calendar,
-                action: { kind: 'calendar' },
+                action: { kind: 'calendar', tab: 'timeline', itemId: e.id },
             });
         });
 
@@ -196,7 +235,18 @@ export const AtlasQuickSearch: React.FC<AtlasQuickSearchProps> = ({
                 subtitle: `${f.dateDisplay} · ${f.messianicFulfillment}`,
                 wingLabel: 'Calendar & Feasts',
                 icon: Calendar,
-                action: { kind: 'calendar' },
+                action: { kind: 'calendar', tab: 'feasts', itemId: f.id },
+            });
+        });
+
+        LEVITICAL_OFFERINGS.forEach((o, idx) => {
+            list.push({
+                id: `offering-${idx}`,
+                title: `${o.name} (${o.hebrewName})`,
+                subtitle: `${o.scriptureRef} · ${o.purpose}`,
+                wingLabel: 'Levitical Offerings',
+                icon: Calendar,
+                action: { kind: 'calendar', tab: 'feasts' },
             });
         });
 
@@ -219,6 +269,28 @@ export const AtlasQuickSearch: React.FC<AtlasQuickSearchProps> = ({
                 wingLabel: 'Prophecies',
                 icon: Sparkles,
                 action: { kind: 'vault', subTab: 'prophecies' },
+            });
+        });
+
+        GOSPEL_HARMONY_EVENTS.forEach((g) => {
+            list.push({
+                id: `harmony-${g.id}`,
+                title: g.title,
+                subtitle: `${g.phase} · ${g.location}`,
+                wingLabel: 'Gospel Harmony',
+                icon: BookOpen,
+                action: { kind: 'vault', subTab: 'harmony' },
+            });
+        });
+
+        BIBLICAL_COVENANTS.forEach((c) => {
+            list.push({
+                id: `cov-${c.id}`,
+                title: c.name,
+                subtitle: `${c.mediator} · ${c.corePromise}`,
+                wingLabel: 'Covenants',
+                icon: ScrollText,
+                action: { kind: 'vault', subTab: 'covenants' },
             });
         });
 
@@ -271,13 +343,37 @@ export const AtlasQuickSearch: React.FC<AtlasQuickSearchProps> = ({
             .slice(0, 18);
     }, [query, allHits]);
 
-    if (!isOpen) return null;
+    useEffect(() => {
+        setActiveIdx(0);
+    }, [query]);
 
-    return (
+    if (!isOpen || typeof document === 'undefined') return null;
+
+    const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setActiveIdx((i) => (results.length > 0 ? (i + 1) % results.length : 0));
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActiveIdx((i) => (results.length > 0 ? (i - 1 + results.length) % results.length : 0));
+        } else if (e.key === 'Enter' && results[activeIdx]) {
+            e.preventDefault();
+            onSelect(results[activeIdx].action);
+            onClose();
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            onClose();
+        }
+    };
+
+    return createPortal(
         <div
             data-testid="atlas-quick-search-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Search Scripture Atlas"
             onClick={onClose}
-            className="fixed inset-0 z-[185] bg-black/60 backdrop-blur-sm flex items-start justify-center pt-16 sm:pt-24 p-4"
+            className="fixed inset-0 z-[190] bg-black/60 backdrop-blur-sm flex items-start justify-center pt-16 sm:pt-24 p-4"
         >
             <div
                 onClick={(e) => e.stopPropagation()}
@@ -291,12 +387,14 @@ export const AtlasQuickSearch: React.FC<AtlasQuickSearchProps> = ({
                         data-testid="atlas-quick-search-input"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
-                        placeholder="Jump anywhere in Atlas (Noah's Ark, Paul, Herod, Passover, Elohim, Sennacherib...)"
+                        onKeyDown={handleKeyDown}
+                        placeholder="Jump anywhere in Atlas (Noah's Ark, Paul, Herod, Passover, Shofar, Covenant...)"
                         className="flex-1 bg-transparent text-sm font-semibold focus:outline-none"
                     />
                     <button
                         type="button"
                         onClick={onClose}
+                        aria-label="Close Atlas Search"
                         className="p-1 rounded-full hover:bg-light-background dark:hover:bg-dark-background cursor-pointer"
                     >
                         <X size={16} />
@@ -304,18 +402,22 @@ export const AtlasQuickSearch: React.FC<AtlasQuickSearchProps> = ({
                 </div>
 
                 <div className="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-1">
-                    {results.map((hit) => {
+                    {results.map((hit, idx) => {
                         const Icon = hit.icon;
+                        const isSelected = idx === activeIdx;
                         return (
                             <button
                                 key={hit.id}
                                 type="button"
                                 data-testid={`atlas-search-hit-${hit.id}`}
+                                onMouseEnter={() => setActiveIdx(idx)}
                                 onClick={() => {
                                     onSelect(hit.action);
                                     onClose();
                                 }}
-                                className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-primary/12 transition-colors flex items-start gap-3 cursor-pointer"
+                                className={`w-full text-left px-3 py-2.5 rounded-xl transition-colors flex items-start gap-3 cursor-pointer ${
+                                    isSelected ? 'bg-primary/15 ring-1 ring-primary/40' : 'hover:bg-primary/10'
+                                }`}
                             >
                                 <div className="w-7 h-7 rounded-lg bg-primary/15 text-primary flex items-center justify-center shrink-0 mt-0.5">
                                     <Icon size={14} />
@@ -334,11 +436,18 @@ export const AtlasQuickSearch: React.FC<AtlasQuickSearchProps> = ({
                     })}
                     {results.length === 0 && (
                         <p className="text-xs text-center opacity-60 py-10">
-                            No Atlas matches for &ldquo;{query}&rdquo;. Try searching a Bible book, prophet, king, battle, feast, or temple!
+                            No Atlas matches for &ldquo;{query}&rdquo;. Try searching a Bible book, prophet, king, battle, feast, covenant, or temple!
                         </p>
                     )}
                 </div>
+                <div className="px-4 py-2 border-t border-light-border dark:border-dark-border text-[10px] opacity-60 flex items-center justify-between">
+                    <span>↑↓ Navigate · Enter Jump · Esc Close</span>
+                    <span>{allHits.length} Atlas entries indexed</span>
+                </div>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 };
+
+export default AtlasQuickSearch;

@@ -52,6 +52,9 @@ interface BiblicalLineageStudioProps {
     onOpenPassage: (bookIdx: number, chapter: number, verse?: number | null) => void;
     onSendToNote: (snippet: AtlasNoteSnippet) => void;
     onJumpToMap?: (opts: { journeyId?: string; battleId?: string }) => void;
+    initialTab?: 'lifespans' | 'trees' | 'kings';
+    initialTreeId?: string | null;
+    deepLinkNonce?: number;
 }
 
 export const BiblicalLineageStudio: React.FC<BiblicalLineageStudioProps> = ({
@@ -59,8 +62,11 @@ export const BiblicalLineageStudio: React.FC<BiblicalLineageStudioProps> = ({
     onOpenPassage,
     onSendToNote,
     onJumpToMap,
+    initialTab,
+    initialTreeId = null,
+    deepLinkNonce = 0,
 }) => {
-    const [tab, setTab] = useState<'lifespans' | 'trees' | 'kings'>('lifespans');
+    const [tab, setTab] = useState<'lifespans' | 'trees' | 'kings'>(initialTab || 'lifespans');
     const [isMobile, setIsMobile] = useState<boolean>(() =>
         typeof window !== 'undefined' ? window.innerWidth < 768 : false
     );
@@ -89,6 +95,19 @@ export const BiblicalLineageStudio: React.FC<BiblicalLineageStudioProps> = ({
         window.addEventListener('resize', onResize);
         return () => window.removeEventListener('resize', onResize);
     }, []);
+
+    useEffect(() => {
+        if (!deepLinkNonce) return;
+        if (initialTab) setTab(initialTab);
+        if (initialTreeId) {
+            const found = BIBLICAL_LINEAGE_TREES.find((t) => t.id === initialTreeId);
+            if (found) {
+                setSelectedTreeId(found.id);
+                setSelectedMemberId(found.members[0]?.id || '');
+                setMobileMemberIdx(0);
+            }
+        }
+    }, [deepLinkNonce, initialTab, initialTreeId]);
 
     const selectedPatriarch = useMemo(
         () => PATRIARCH_LIFESPANS.find((p) => p.id === selectedPatriarchId) || PATRIARCH_LIFESPANS[0],
@@ -166,21 +185,34 @@ export const BiblicalLineageStudio: React.FC<BiblicalLineageStudioProps> = ({
     };
 
     const handleSendKingsToNote = () => {
-        const rows = SYNCHRONIZED_KINGS_BOARD.map((r) => [
-            `${r.eraLabel} (${r.approxPeriod})`,
-            r.judah ? `${r.judah.name} [${r.judah.moralVerdict}]` : '—',
-            r.israel ? `${r.israel.name} [${r.israel.dynasty}]` : '—',
-            r.prophetsActive,
+        const judahRows = INDIVIDUAL_JUDAH_KINGS.map((k) => [
+            k.name,
+            k.reignDates,
+            k.yearsReigned,
+            k.moralVerdict,
+            k.prophets.join(', '),
+            k.scriptureRef,
         ]);
-        const html = `<h2>Synchronized Kings of Judah &amp; Israel + Prophets</h2>${buildAtlasHtmlTable(
-            ['Era', 'Judah (Davidic Dynasty)', 'Israel (9 Dynasties)', 'Contemporary Prophets'],
-            rows
+        const israelRows = INDIVIDUAL_ISRAEL_KINGS.map((k) => [
+            k.name,
+            k.dynasty,
+            k.reignDates,
+            k.moralVerdict,
+            k.prophets.join(', '),
+            k.scriptureRef,
+        ]);
+        const html = `<h2>Kings of Judah (20 Rulers · Davidic Line)</h2>${buildAtlasHtmlTable(
+            ['Ruler', 'Dates', 'Reign', 'Verdict', 'Prophets', 'Scripture'],
+            judahRows
+        )}<h2>Kings of Israel (19 Rulers · 9 Dynasties)</h2>${buildAtlasHtmlTable(
+            ['King', 'Dynasty', 'Dates', 'Verdict', 'Prophets', 'Scripture'],
+            israelRows
         )}`;
         onSendToNote({
-            title: 'Kings of Judah & Israel + Contemporary Prophets',
+            title: 'All 39 Kings of Judah & Israel + Contemporary Prophets',
             reference: '1–2 Kings · 1–2 Chronicles',
             html,
-            summary: '20 Kings of Judah, 19 Kings of Israel (9 dynasties), and aligned Prophets.',
+            summary: 'All 20 rulers of Judah and 19 kings of Israel (9 dynasties) with exact individual verdicts & aligned prophets.',
             sourceWing: 'genealogies',
         });
     };
@@ -211,10 +243,10 @@ export const BiblicalLineageStudio: React.FC<BiblicalLineageStudioProps> = ({
                 <span
                     className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full shrink-0 ${
                         m.moralVerdict === 'Good'
-                            ? 'bg-emerald-500/15 text-emerald-500'
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
                             : m.moralVerdict === 'Mixed'
-                            ? 'bg-amber-500/15 text-amber-500'
-                            : 'bg-red-500/15 text-red-400'
+                            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                            : 'bg-red-500/15 text-red-700 dark:text-red-400'
                     }`}
                 >
                     {m.moralVerdict}
@@ -389,43 +421,43 @@ export const BiblicalLineageStudio: React.FC<BiblicalLineageStudioProps> = ({
             className="w-full h-full flex flex-col overflow-hidden bg-light-background dark:bg-dark-background text-light-text-primary dark:text-dark-text-primary"
         >
             {/* Sub-Navigation Bar */}
-            <div className="px-4 py-2.5 border-b border-light-border dark:border-dark-border bg-light-surface/90 dark:bg-dark-surface/90 flex flex-wrap items-center justify-between gap-2 shrink-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="px-4 py-2.5 border-b border-light-border dark:border-dark-border bg-light-surface/90 dark:bg-dark-surface/90 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0">
                     <button
                         type="button"
                         data-testid="lineage-tab-lifespans"
                         onClick={() => setTab('lifespans')}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all ${
+                        className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer transition-all ${
                             tab === 'lifespans'
                                 ? 'bg-primary text-[#121212] shadow-sm'
                                 : 'bg-light-background dark:bg-dark-background border border-light-border dark:border-dark-border opacity-75'
                         }`}
                     >
-                        <Clock size={13} /> Patriarch Lifespans (Adam→Joseph)
+                        <Clock size={13} /> Patriarch Lifespans
                     </button>
                     <button
                         type="button"
                         data-testid="lineage-tab-trees"
                         onClick={() => setTab('trees')}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all ${
+                        className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer transition-all ${
                             tab === 'trees'
                                 ? 'bg-primary text-[#121212] shadow-sm'
                                 : 'bg-light-background dark:bg-dark-background border border-light-border dark:border-dark-border opacity-75'
                         }`}
                     >
-                        <GitBranch size={13} /> Family Trees, Priesthood &amp; Herods ({BIBLICAL_LINEAGE_TREES.length})
+                        <GitBranch size={13} /> Family Trees ({BIBLICAL_LINEAGE_TREES.length})
                     </button>
                     <button
                         type="button"
                         data-testid="lineage-tab-kings"
                         onClick={() => setTab('kings')}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all ${
+                        className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer transition-all ${
                             tab === 'kings'
                                 ? 'bg-primary text-[#121212] shadow-sm'
                                 : 'bg-light-background dark:bg-dark-background border border-light-border dark:border-dark-border opacity-75'
                         }`}
                     >
-                        <Crown size={13} /> Kings &amp; Prophets (20 Judah · 19 Israel)
+                        <Crown size={13} /> Kings &amp; Prophets (39)
                     </button>
                 </div>
 
@@ -437,9 +469,9 @@ export const BiblicalLineageStudio: React.FC<BiblicalLineageStudioProps> = ({
                         else if (tab === 'trees') handleSendTreeToNote(selectedTree);
                         else handleSendKingsToNote();
                     }}
-                    className="px-3 py-1.5 rounded-xl border border-light-border dark:border-dark-border hover:border-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    className="px-3 py-1.5 rounded-xl border border-light-border dark:border-dark-border hover:border-primary text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
-                    <PenLine size={13} className="text-primary" /> Insert Table into Note
+                    <PenLine size={13} className="text-primary" /> <span className="hidden sm:inline">Insert Table into Note</span><span className="sm:hidden">Note</span>
                 </button>
             </div>
 
@@ -476,7 +508,7 @@ export const BiblicalLineageStudio: React.FC<BiblicalLineageStudioProps> = ({
                                     onClick={() => setShowAmExplainer((v) => !v)}
                                     className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                                         showAmExplainer
-                                            ? 'bg-sky-500/20 border-sky-400 text-sky-400'
+                                            ? 'bg-sky-500/20 border-sky-500/50 text-sky-700 dark:text-sky-400'
                                             : 'border-light-border dark:border-dark-border opacity-80 hover:opacity-100'
                                     }`}
                                 >
@@ -491,7 +523,7 @@ export const BiblicalLineageStudio: React.FC<BiblicalLineageStudioProps> = ({
                                 data-testid="lineage-am-explainer"
                                 className="rounded-2xl border border-sky-500/40 bg-sky-500/10 p-3.5 text-xs space-y-1.5"
                             >
-                                <p className="font-black text-sky-400">
+                                <p className="font-black text-sky-700 dark:text-sky-400">
                                     What does “AM” (Anno Mundi) mean — and why isn’t it plain BC?
                                 </p>
                                 <p className="leading-relaxed opacity-90">
@@ -628,66 +660,55 @@ export const BiblicalLineageStudio: React.FC<BiblicalLineageStudioProps> = ({
                         {/* VIEW 2: LIFESPAN DECLINE CURVE SVG */}
                         {patriarchView === 'curve' && renderDeclineCurveSvg()}
 
-                        {/* VIEW 3: VISUAL PATRIARCH FAMILY TREE */}
+                        {/* VIEW 3: VISUAL PATRIARCH FAMILY TREE (Wraps cleanly on ALL screens including mobile!) */}
                         {patriarchView === 'tree' && (
-                            isMobile && !allowMobileTreePreview ? (
-                                <DesktopRecommendedBanner
-                                    testId="lineage-patriarch-tree-mobile-banner"
-                                    title="Panoramic Family Tree Best on Tablet or Desktop"
-                                    description="The 23-generation Adam → Joseph lineage tree breathes best on wider screens. Switch to our clean mobile Ages Table, or download Parchments Desktop!"
-                                    mobileCompanionLabel="Switch to Mobile Ages Table"
-                                    onSwitchToMobileCompanion={() => setPatriarchView('table')}
-                                    onPreviewAnyway={() => setAllowMobileTreePreview(true)}
-                                />
-                            ) : (
-                                <div className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-4 space-y-4">
-                                    {(['Pre-Flood (Gen 5)', 'Post-Flood (Gen 11)', 'Patriarchs (Gen 12–50)'] as const).map((era) => {
-                                        const eraPeople = PATRIARCH_LIFESPANS.filter((p) => p.era === era);
-                                        const accent =
-                                            era === 'Pre-Flood (Gen 5)'
-                                                ? '#f59e0b'
-                                                : era === 'Post-Flood (Gen 11)'
-                                                ? '#38bdf8'
-                                                : '#10b981';
-                                        return (
-                                            <div key={era} className="space-y-2">
-                                                <span
-                                                    className="text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full inline-block"
-                                                    style={{ backgroundColor: `${accent}22`, color: accent }}
-                                                >
-                                                    {era}
-                                                </span>
-                                                <div className="flex flex-wrap items-center gap-2">
-                                                    {eraPeople.map((p, idx) => {
-                                                        const isSel = p.id === selectedPatriarch.id;
-                                                        return (
-                                                            <React.Fragment key={p.id}>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => setSelectedPatriarchId(p.id)}
-                                                                    className={`px-3 py-2 rounded-xl border text-left transition-all cursor-pointer ${
-                                                                        isSel
-                                                                            ? 'bg-primary/20 border-primary shadow-sm scale-[1.02]'
-                                                                            : 'bg-light-background dark:bg-dark-background border-light-border dark:border-dark-border hover:border-primary/50'
-                                                                    }`}
-                                                                >
-                                                                    <p className="text-xs font-black">{p.name}</p>
-                                                                    <p className="text-[10px] opacity-70">
-                                                                        {p.lifespan}y · {formatPatriarchYear(p.birthAM, eraMode)}
-                                                                    </p>
-                                                                </button>
-                                                                {idx < eraPeople.length - 1 && (
-                                                                    <span className="text-primary font-black text-xs">→</span>
-                                                                )}
-                                                            </React.Fragment>
-                                                        );
-                                                    })}
-                                                </div>
+                            <div className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface p-4 space-y-4">
+                                {(['Pre-Flood (Gen 5)', 'Post-Flood (Gen 11)', 'Patriarchs (Gen 12–50)'] as const).map((era) => {
+                                    const eraPeople = PATRIARCH_LIFESPANS.filter((p) => p.era === era);
+                                    const accent =
+                                        era === 'Pre-Flood (Gen 5)'
+                                            ? '#f59e0b'
+                                            : era === 'Post-Flood (Gen 11)'
+                                            ? '#0284c7'
+                                            : '#059669';
+                                    return (
+                                        <div key={era} className="space-y-2">
+                                            <span
+                                                className="text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full inline-block"
+                                                style={{ backgroundColor: `${accent}22`, color: accent }}
+                                            >
+                                                {era}
+                                            </span>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                {eraPeople.map((p, idx) => {
+                                                    const isSel = p.id === selectedPatriarch.id;
+                                                    return (
+                                                        <React.Fragment key={p.id}>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setSelectedPatriarchId(p.id)}
+                                                                className={`px-3 py-2 rounded-xl border text-left transition-all cursor-pointer ${
+                                                                    isSel
+                                                                        ? 'bg-primary/20 border-primary shadow-sm scale-[1.02]'
+                                                                        : 'bg-light-background dark:bg-dark-background border-light-border dark:border-dark-border hover:border-primary/50'
+                                                                }`}
+                                                            >
+                                                                <p className="text-xs font-black">{p.name}</p>
+                                                                <p className="text-[10px] opacity-70">
+                                                                    {p.lifespan}y · {formatPatriarchYear(p.birthAM, eraMode)}
+                                                                </p>
+                                                            </button>
+                                                            {idx < eraPeople.length - 1 && (
+                                                                <span className="text-primary font-black text-xs">→</span>
+                                                            )}
+                                                        </React.Fragment>
+                                                    );
+                                                })}
                                             </div>
-                                        );
-                                    })}
-                                </div>
-                            )
+                                        </div>
+                                    );
+                                })}
+                            </div>
                         )}
 
                         {/* VIEW 4: AGES REFERENCE TABLE (GREAT ON MOBILE & DESKTOP!) */}
@@ -1081,195 +1102,184 @@ export const BiblicalLineageStudio: React.FC<BiblicalLineageStudioProps> = ({
                         </div>
 
                         {kingsView === 'tree' ? (
-                            isMobile && !allowMobileTreePreview ? (
-                                <DesktopRecommendedBanner
-                                    testId="lineage-kings-tree-mobile-banner"
-                                    title="Side-by-Side Dynastic Tree Best on Tablet or Desktop"
-                                    description="Comparing Judah’s unbroken 20-ruler Davidic trunk against Israel’s 9 severed dynasties is designed for wider screens. Use Synchronized Era Cards on mobile or download Parchments Desktop!"
-                                    mobileCompanionLabel="Switch to Mobile Era Cards"
-                                    onSwitchToMobileCompanion={() => setKingsView('board')}
-                                    onPreviewAnyway={() => setAllowMobileTreePreview(true)}
-                                />
-                            ) : (
-                                <div className="space-y-4">
-                                    {/* Selected Individual Monarch Inspector */}
-                                    <div
-                                        data-testid="kings-selected-monarch-banner"
-                                        className="rounded-2xl border border-primary/45 bg-light-surface dark:bg-dark-surface p-4 flex flex-wrap items-start justify-between gap-3 shadow-sm"
-                                    >
-                                        <div className="space-y-1 flex-1 min-w-0">
-                                            <div className="flex items-center gap-2 flex-wrap">
-                                                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-primary/15 text-primary">
-                                                    {selectedMonarch.kingdom} · {selectedMonarch.dynasty}
-                                                </span>
-                                                <h3 className="font-black text-base">{selectedMonarch.name}</h3>
-                                                <span className="text-xs opacity-70 font-semibold">
-                                                    {selectedMonarch.reignDates} ({selectedMonarch.yearsReigned})
-                                                </span>
-                                                <span
-                                                    className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
-                                                        selectedMonarch.moralVerdict === 'Good'
-                                                            ? 'bg-emerald-500/15 text-emerald-500'
-                                                            : selectedMonarch.moralVerdict === 'Mixed'
-                                                            ? 'bg-amber-500/15 text-amber-500'
-                                                            : 'bg-red-500/15 text-red-400'
-                                                    }`}
-                                                >
-                                                    {selectedMonarch.moralVerdict}
-                                                </span>
-                                            </div>
-                                            <p className="text-xs opacity-85">{selectedMonarch.highlight}</p>
-                                            <p className="text-[11px] font-bold text-amber-500">
-                                                Prophets during reign: {selectedMonarch.prophets.join(' · ')}
-                                            </p>
+                            <div className="space-y-4">
+                                {/* Selected Individual Monarch Inspector */}
+                                <div
+                                    data-testid="kings-selected-monarch-banner"
+                                    className="rounded-2xl border border-primary/45 bg-light-surface dark:bg-dark-surface p-4 flex flex-wrap items-start justify-between gap-3 shadow-sm"
+                                >
+                                    <div className="space-y-1 flex-1 min-w-0">
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                            <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-primary/15 text-primary">
+                                                {selectedMonarch.kingdom} · {selectedMonarch.dynasty}
+                                            </span>
+                                            <h3 className="font-black text-base">{selectedMonarch.name}</h3>
+                                            <span className="text-xs opacity-70 font-semibold">
+                                                {selectedMonarch.reignDates} ({selectedMonarch.yearsReigned})
+                                            </span>
+                                            <span
+                                                className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                                                    selectedMonarch.moralVerdict === 'Good'
+                                                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                                                        : selectedMonarch.moralVerdict === 'Mixed'
+                                                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                                                        : 'bg-red-500/15 text-red-700 dark:text-red-400'
+                                                }`}
+                                            >
+                                                {selectedMonarch.moralVerdict}
+                                            </span>
                                         </div>
-                                        <div className="flex items-center gap-1.5 shrink-0">
+                                        <p className="text-xs opacity-85">{selectedMonarch.highlight}</p>
+                                        <p className="text-[11px] font-bold text-amber-700 dark:text-amber-400">
+                                            Prophets during reign: {selectedMonarch.prophets.join(' · ')}
+                                        </p>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                onOpenPassage(
+                                                    selectedMonarch.bookIdx,
+                                                    selectedMonarch.chapter,
+                                                    selectedMonarch.verse
+                                                )
+                                            }
+                                            className="px-3 py-1.5 rounded-xl bg-primary text-[#121212] text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                                        >
+                                            <BookOpen size={13} /> {selectedMonarch.scriptureRef}
+                                        </button>
+                                        {onJumpToMap && (selectedMonarch.mapBattleId || selectedMonarch.mapJourneyId) && (
                                             <button
                                                 type="button"
                                                 onClick={() =>
-                                                    onOpenPassage(
-                                                        selectedMonarch.bookIdx,
-                                                        selectedMonarch.chapter,
-                                                        selectedMonarch.verse
-                                                    )
+                                                    onJumpToMap({
+                                                        battleId: selectedMonarch.mapBattleId,
+                                                        journeyId: selectedMonarch.mapJourneyId,
+                                                    })
                                                 }
-                                                className="px-3 py-1.5 rounded-xl bg-primary text-[#121212] text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                                                className="px-3 py-1.5 rounded-xl border border-light-border dark:border-dark-border hover:border-primary text-xs font-bold flex items-center gap-1 cursor-pointer"
                                             >
-                                                <BookOpen size={13} /> {selectedMonarch.scriptureRef}
+                                                <MapPin size={13} className="text-primary" /> Map
                                             </button>
-                                            {onJumpToMap && (selectedMonarch.mapBattleId || selectedMonarch.mapJourneyId) && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        onJumpToMap({
-                                                            battleId: selectedMonarch.mapBattleId,
-                                                            journeyId: selectedMonarch.mapJourneyId,
-                                                        })
-                                                    }
-                                                    className="px-3 py-1.5 rounded-xl border border-light-border dark:border-dark-border hover:border-primary text-xs font-bold flex items-center gap-1 cursor-pointer"
-                                                >
-                                                    <MapPin size={13} className="text-primary" /> Map
-                                                </button>
-                                            )}
+                                        )}
+                                    </div>
+                                </div>
+
+                                {/* Dual Dynastic Trunks (Stacks cleanly 1-col on mobile, side-by-side on md+!) */}
+                                <div
+                                    data-testid="kings-dynastic-tree-grid"
+                                    className="grid grid-cols-1 md:grid-cols-2 gap-4"
+                                >
+                                    {/* JUDAH: 1 Unbroken Golden Davidic Trunk */}
+                                    <div className="rounded-2xl border border-amber-500/35 bg-light-surface dark:bg-dark-surface p-4 space-y-2">
+                                        <div className="pb-2 border-b border-light-border dark:border-dark-border">
+                                            <h3 className="font-black text-sm text-amber-700 dark:text-amber-400">
+                                                Judah — 1 Unbroken Davidic Trunk (20 Rulers)
+                                            </h3>
+                                            <p className="text-[10.5px] opacity-70">
+                                                God kept His 2 Samuel 7 covenant lamp burning from David → Jehoiachin → Messiah!
+                                            </p>
+                                        </div>
+                                        <div className="relative pl-5 border-l-2 border-amber-500/70 space-y-1.5">
+                                            {INDIVIDUAL_JUDAH_KINGS.map((k) => {
+                                                const active = selectedMonarch.id === k.id;
+                                                return (
+                                                    <button
+                                                        key={k.id}
+                                                        type="button"
+                                                        data-testid={`king-node-${k.id}`}
+                                                        onClick={() => setSelectedMonarch(k)}
+                                                        className={`w-full text-left px-3 py-2 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 relative ${
+                                                            active
+                                                                ? 'bg-primary/20 border-primary shadow-xs'
+                                                                : k.dynastyNum === 0
+                                                                ? 'bg-red-500/10 border-red-500/40'
+                                                                : 'bg-light-background dark:bg-dark-background border-light-border dark:border-dark-border hover:border-primary/50'
+                                                        }`}
+                                                    >
+                                                        <span
+                                                            className={`absolute -left-[26px] w-3 h-3 rounded-full border-2 border-light-surface dark:border-dark-surface ${
+                                                                k.moralVerdict === 'Good'
+                                                                    ? 'bg-emerald-500'
+                                                                    : k.moralVerdict === 'Mixed'
+                                                                    ? 'bg-amber-500'
+                                                                    : 'bg-red-500'
+                                                            }`}
+                                                        />
+                                                        <div className="min-w-0">
+                                                            <span className="font-black text-xs block truncate">{k.name}</span>
+                                                            <span className="text-[10px] opacity-65">
+                                                                {k.reignDates} · {k.yearsReigned}
+                                                            </span>
+                                                        </div>
+                                                        <span
+                                                            className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full shrink-0 ${
+                                                                k.moralVerdict === 'Good'
+                                                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                                                                    : k.moralVerdict === 'Mixed'
+                                                                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                                                                    : 'bg-red-500/15 text-red-700 dark:text-red-400'
+                                                            }`}
+                                                        >
+                                                            {k.moralVerdict}
+                                                        </span>
+                                                    </button>
+                                                );
+                                            })}
                                         </div>
                                     </div>
 
-                                    {/* Dual Dynastic Trunks */}
-                                    <div
-                                        data-testid="kings-dynastic-tree-grid"
-                                        className="grid grid-cols-1 md:grid-cols-2 gap-4"
-                                    >
-                                        {/* JUDAH: 1 Unbroken Golden Davidic Trunk */}
-                                        <div className="rounded-2xl border border-amber-500/35 bg-light-surface dark:bg-dark-surface p-4 space-y-2">
-                                            <div className="pb-2 border-b border-light-border dark:border-dark-border">
-                                                <h3 className="font-black text-sm text-amber-500">
-                                                    Judah — 1 Unbroken Davidic Trunk (20 Rulers)
-                                                </h3>
-                                                <p className="text-[10.5px] opacity-70">
-                                                    God kept His 2 Samuel 7 covenant lamp burning from David → Jehoiachin → Messiah!
-                                                </p>
-                                            </div>
-                                            <div className="relative pl-5 border-l-2 border-amber-500/70 space-y-1.5">
-                                                {INDIVIDUAL_JUDAH_KINGS.map((k) => {
-                                                    const active = selectedMonarch.id === k.id;
-                                                    return (
+                                    {/* ISRAEL: 19 Kings Across 9 Severed Dynasties */}
+                                    <div className="rounded-2xl border border-red-500/35 bg-light-surface dark:bg-dark-surface p-4 space-y-2">
+                                        <div className="pb-2 border-b border-light-border dark:border-dark-border">
+                                            <h3 className="font-black text-sm text-red-700 dark:text-red-400">
+                                                Israel (North) — 19 Kings Across 9 Severed Dynasties
+                                            </h3>
+                                            <p className="text-[10.5px] opacity-70">
+                                                Every ⚡ divider marks an assassination or military coup ending the prior dynasty until 722 BC!
+                                            </p>
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            {INDIVIDUAL_ISRAEL_KINGS.map((k, idx) => {
+                                                const prev = INDIVIDUAL_ISRAEL_KINGS[idx - 1];
+                                                const newDynasty = !prev || prev.dynastyNum !== k.dynastyNum;
+                                                const active = selectedMonarch.id === k.id;
+                                                return (
+                                                    <React.Fragment key={k.id}>
+                                                        {newDynasty && idx > 0 && (
+                                                            <div className="flex items-center gap-1.5 py-1 text-[9.5px] font-black uppercase tracking-wider text-red-700 dark:text-red-400">
+                                                                <Zap size={11} />
+                                                                <span>Coup / Severed Dynasty → {k.dynasty}</span>
+                                                                <div className="flex-1 h-px bg-red-500/35" />
+                                                            </div>
+                                                        )}
                                                         <button
-                                                            key={k.id}
                                                             type="button"
                                                             data-testid={`king-node-${k.id}`}
                                                             onClick={() => setSelectedMonarch(k)}
-                                                            className={`w-full text-left px-3 py-2 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 relative ${
+                                                            className={`w-full text-left px-3 py-2 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
                                                                 active
                                                                     ? 'bg-primary/20 border-primary shadow-xs'
-                                                                    : k.dynastyNum === 0
-                                                                    ? 'bg-red-500/10 border-red-500/40'
-                                                                    : 'bg-light-background dark:bg-dark-background border-light-border dark:border-dark-border hover:border-primary/50'
+                                                                    : 'bg-light-background dark:bg-dark-background border-light-border dark:border-dark-border hover:border-red-400/60'
                                                             }`}
                                                         >
-                                                            <span
-                                                                className={`absolute -left-[26px] w-3 h-3 rounded-full border-2 border-light-surface dark:border-dark-surface ${
-                                                                    k.moralVerdict === 'Good'
-                                                                        ? 'bg-emerald-500'
-                                                                        : k.moralVerdict === 'Mixed'
-                                                                        ? 'bg-amber-500'
-                                                                        : 'bg-red-500'
-                                                                }`}
-                                                            />
                                                             <div className="min-w-0">
                                                                 <span className="font-black text-xs block truncate">{k.name}</span>
                                                                 <span className="text-[10px] opacity-65">
-                                                                    {k.reignDates} · {k.yearsReigned}
+                                                                    {k.dynasty} · {k.reignDates} ({k.yearsReigned})
                                                                 </span>
                                                             </div>
-                                                            <span
-                                                                className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full shrink-0 ${
-                                                                    k.moralVerdict === 'Good'
-                                                                        ? 'bg-emerald-500/15 text-emerald-500'
-                                                                        : k.moralVerdict === 'Mixed'
-                                                                        ? 'bg-amber-500/15 text-amber-500'
-                                                                        : 'bg-red-500/15 text-red-400'
-                                                                }`}
-                                                            >
-                                                                {k.moralVerdict}
+                                                            <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-red-500/15 text-red-700 dark:text-red-400 shrink-0">
+                                                                Dyn #{k.dynastyNum}
                                                             </span>
                                                         </button>
-                                                    );
-                                                })}
-                                            </div>
-                                        </div>
-
-                                        {/* ISRAEL: 19 Kings Across 9 Severed Dynasties */}
-                                        <div className="rounded-2xl border border-red-500/35 bg-light-surface dark:bg-dark-surface p-4 space-y-2">
-                                            <div className="pb-2 border-b border-light-border dark:border-dark-border">
-                                                <h3 className="font-black text-sm text-red-400">
-                                                    Israel (North) — 19 Kings Across 9 Severed Dynasties
-                                                </h3>
-                                                <p className="text-[10.5px] opacity-70">
-                                                    Every ⚡ divider marks an assassination or military coup ending the prior dynasty until 722 BC!
-                                                </p>
-                                            </div>
-                                            <div className="space-y-1.5">
-                                                {INDIVIDUAL_ISRAEL_KINGS.map((k, idx) => {
-                                                    const prev = INDIVIDUAL_ISRAEL_KINGS[idx - 1];
-                                                    const newDynasty = !prev || prev.dynastyNum !== k.dynastyNum;
-                                                    const active = selectedMonarch.id === k.id;
-                                                    return (
-                                                        <React.Fragment key={k.id}>
-                                                            {newDynasty && idx > 0 && (
-                                                                <div className="flex items-center gap-1.5 py-1 text-[9.5px] font-black uppercase tracking-wider text-red-400">
-                                                                    <Zap size={11} />
-                                                                    <span>Coup / Severed Dynasty → {k.dynasty}</span>
-                                                                    <div className="flex-1 h-px bg-red-500/35" />
-                                                                </div>
-                                                            )}
-                                                            <button
-                                                                type="button"
-                                                                data-testid={`king-node-${k.id}`}
-                                                                onClick={() => setSelectedMonarch(k)}
-                                                                className={`w-full text-left px-3 py-2 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
-                                                                    active
-                                                                        ? 'bg-primary/20 border-primary shadow-xs'
-                                                                        : 'bg-light-background dark:bg-dark-background border-light-border dark:border-dark-border hover:border-red-400/60'
-                                                                }`}
-                                                            >
-                                                                <div className="min-w-0">
-                                                                    <span className="font-black text-xs block truncate">{k.name}</span>
-                                                                    <span className="text-[10px] opacity-65">
-                                                                        {k.dynasty} · {k.reignDates} ({k.yearsReigned})
-                                                                    </span>
-                                                                </div>
-                                                                <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-red-500/15 text-red-400 shrink-0">
-                                                                    Dyn #{k.dynastyNum}
-                                                                </span>
-                                                            </button>
-                                                        </React.Fragment>
-                                                    );
-                                                })}
-                                            </div>
+                                                    </React.Fragment>
+                                                );
+                                            })}
                                         </div>
                                     </div>
                                 </div>
-                            )
+                            </div>
                         ) : (
                             /* SYNCHRONIZED DUAL-TRACK ERA CARDS */
                             <div className="space-y-3">

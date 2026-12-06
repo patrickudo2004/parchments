@@ -23,6 +23,18 @@ export const BibleModal: React.FC = () => {
         return () => window.removeEventListener('resize', handleResize);
     }, []);
 
+    useEffect(() => {
+        if (!isBibleModalOpen) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                e.stopPropagation();
+                toggleBibleModal();
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [isBibleModalOpen, toggleBibleModal]);
+
     if (!isBibleModalOpen) return null;
 
     return (

@@ -10,7 +10,7 @@
  *  - RIGHT Collapsible Icon Rail + Panel: Color-coded 66-book visual Threads Ribbon SVG + clickable cross-ref cards
  *    with human-friendly Link Strength labels (Core Parallel / Strong Echo / Related) + ⓘ info tooltip!
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     ArrowLeft,
     ArrowRight,
@@ -128,6 +128,7 @@ export const ThreadsReaderView: React.FC<ThreadsReaderViewProps> = ({
     const [directionFilter, setDirectionFilter] = useState<'both' | 'out' | 'in'>('both');
     const [otNtOnly, setOtNtOnly] = useState(false);
     const [refPreviews, setRefPreviews] = useState<Record<string, string>>({});
+    const verseRowRefs = useRef<Record<number, HTMLDivElement | null>>({});
 
     // Load available offline versions
     useEffect(() => {
@@ -165,7 +166,7 @@ export const ThreadsReaderView: React.FC<ThreadsReaderViewProps> = ({
         if (!interlinearEnabled) return;
         let cancelled = false;
         setInterlinearLoading(true);
-        fetchChapterInterlinearMap(book.name, chapter)
+        fetchChapterInterlinearMap(book.name, chapter, resolvedVersion)
             .then((map) => {
                 if (!cancelled) {
                     setInterlinearMap(map || new Map());
@@ -181,11 +182,20 @@ export const ThreadsReaderView: React.FC<ThreadsReaderViewProps> = ({
         return () => {
             cancelled = true;
         };
-    }, [interlinearEnabled, book.name, chapter]);
+    }, [interlinearEnabled, book.name, chapter, resolvedVersion]);
 
     useEffect(() => {
         setActiveVerseNum(highlightVerse || 1);
     }, [bookIdx, chapter, highlightVerse]);
+
+    // Smoothly scroll targeted verse into view whenever chapter loads or deep-link changes
+    useEffect(() => {
+        if (loadingVerses || !activeVerseNum) return;
+        const el = verseRowRefs.current[activeVerseNum];
+        if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    }, [loadingVerses, bookIdx, chapter, activeVerseNum]);
 
     // Load per-book bidirectional threads (~130 KB cached)
     useEffect(() => {
@@ -234,7 +244,7 @@ export const ThreadsReaderView: React.FC<ThreadsReaderViewProps> = ({
         (async () => {
             const nextMap: Record<string, string> = {};
             for (const item of top) {
-                const key = `${item.targetBookIdx}:${item.targetChapter}:${item.targetVerse}`;
+                const key = `${resolvedVersion}:${item.targetBookIdx}:${item.targetChapter}:${item.targetVerse}`;
                 try {
                     const txt = await getDecryptedVersePreview(
                         resolvedVersion,
@@ -495,7 +505,7 @@ export const ThreadsReaderView: React.FC<ThreadsReaderViewProps> = ({
                         {loadingVerses ? (
                             <div className="py-16 flex items-center justify-center gap-2 text-xs opacity-65">
                                 <Loader2 size={18} className="animate-spin text-primary" />
-                                <span>Decrypting {book.name} {chapter}...</span>
+                                <span>Loading {book.name} {chapter}...</span>
                             </div>
                         ) : verses.length === 0 ? (
                             <div className="py-12 text-center text-sm opacity-70">
@@ -514,6 +524,9 @@ export const ThreadsReaderView: React.FC<ThreadsReaderViewProps> = ({
                                 return (
                                     <div
                                         key={v.id || v.verse}
+                                        ref={(node) => {
+                                            verseRowRefs.current[v.verse] = node;
+                                        }}
                                         data-testid={`atlas-verse-row-${v.verse}`}
                                         onClick={() => setActiveVerseNum(v.verse)}
                                         className={`group rounded-2xl px-3.5 py-2.5 transition-all cursor-pointer border ${
@@ -794,7 +807,7 @@ export const ThreadsReaderView: React.FC<ThreadsReaderViewProps> = ({
                     </div>
 
                     {/* Clickable Connected Verse Cards */}
-                    <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-2">
+                    <div className="flex-1 overflow-y-auto custom-scrollbar p-3 pb-20 space-y-2">
                         {activeThreads.length === 0 ? (
                             <div className="py-10 text-center text-xs opacity-60">
                                 No matching threads for {book.name} {chapter}:{activeVerseNum} with current filters.
@@ -802,7 +815,7 @@ export const ThreadsReaderView: React.FC<ThreadsReaderViewProps> = ({
                         ) : (
                             activeThreads.map((item, idx) => {
                                 const targetCol = getBookColor(item.targetBookIdx, isDark);
-                                const prevKey = `${item.targetBookIdx}:${item.targetChapter}:${item.targetVerse}`;
+                                const prevKey = `${resolvedVersion}:${item.targetBookIdx}:${item.targetChapter}:${item.targetVerse}`;
                                 const snippet = refPreviews[prevKey];
                                 const strength = getThreadStrengthBadge(item.votes);
 

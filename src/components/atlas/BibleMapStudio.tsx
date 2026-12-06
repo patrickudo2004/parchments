@@ -90,6 +90,17 @@ function worldYToLat(wy: number): number {
 // Module-level caches for instant re-renders
 let cachedNe50m: Ne50mCountry[] | null = null;
 const tileImageCache = new Map<string, HTMLImageElement | 'loading' | 'error'>();
+const MAX_TILE_CACHE_ENTRIES = 160;
+
+function setTileCacheEntry(key: string, value: HTMLImageElement | 'loading' | 'error') {
+    if (tileImageCache.has(key)) {
+        tileImageCache.delete(key);
+    } else if (tileImageCache.size >= MAX_TILE_CACHE_ENTRIES) {
+        const oldestKey = tileImageCache.keys().next().value;
+        if (oldestKey) tileImageCache.delete(oldestKey);
+    }
+    tileImageCache.set(key, value);
+}
 
 interface BibleMapStudioProps {
     isDark: boolean;
@@ -97,6 +108,8 @@ interface BibleMapStudioProps {
     onSendToNote: (snippet: AtlasNoteSnippet) => void;
     initialJourneyId?: string | null;
     initialBattleId?: string | null;
+    initialPlaceId?: string | null;
+    deepLinkNonce?: number;
 }
 
 type MapPanelTab = 'journeys' | 'battles' | 'empires' | 'places';
@@ -107,12 +120,17 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
     onSendToNote,
     initialJourneyId = null,
     initialBattleId = null,
+    initialPlaceId = null,
+    deepLinkNonce = 0,
 }) => {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const isMountedRef = useRef(true);
+    const lastAppliedDeepLinkRef = useRef<string>('');
     const [canvasSize, setCanvasSize] = useState({ width: 920, height: 580 });
     const [ne50mCountries, setNe50mCountries] = useState<Ne50mCountry[] | null>(cachedNe50m);
     const [tileRenderTick, setTileRenderTick] = useState(0);
+    const [showPinConfidenceHelp, setShowPinConfidenceHelp] = useState(false);
 
     // Web Mercator camera: zoomLevel ~ 4.2 (full Bible World) .. 10.5 (street-level Jerusalem!)
     const [camera, setCamera] = useState({ lon: 36.0, lat: 32.2, zoom: 5.2 });
@@ -251,15 +269,58 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
         setMobileDrawerOpen(false);
     }, []);
 
+    // Track unmount & retry errored map tiles when network reconnects
     useEffect(() => {
+        isMountedRef.current = true;
+        const onOnline = () => {
+            let cleared = false;
+            for (const [k, v] of tileImageCache.entries()) {
+                if (v === 'error') {
+                    tileImageCache.delete(k);
+                    cleared = true;
+                }
+            }
+            if (cleared && isMountedRef.current) {
+                setTileRenderTick((t) => t + 1);
+            }
+        };
+        window.addEventListener('online', onOnline);
+        return () => {
+            isMountedRef.current = false;
+            window.removeEventListener('online', onOnline);
+        };
+    }, []);
+
+    // Apply deep-links ONCE per distinct deep-link request (never reset on window/canvas resize!)
+    useEffect(() => {
+        const sig = `${deepLinkNonce}|${initialBattleId || ''}|${initialJourneyId || ''}|${initialPlaceId || ''}`;
+        if (!initialBattleId && !initialJourneyId && !initialPlaceId) return;
+        if (lastAppliedDeepLinkRef.current === sig) return;
+        lastAppliedDeepLinkRef.current = sig;
+
         if (initialBattleId) {
             const b = BIBLICAL_BATTLES.find((x) => x.id === initialBattleId);
-            if (b) handleSelectBattle(b);
+            if (b) {
+                setPanelTab('battles');
+                handleSelectBattle(b);
+            }
         } else if (initialJourneyId) {
             const j = BIBLICAL_JOURNEYS.find((x) => x.id === initialJourneyId);
-            if (j) handleSelectJourney(j);
+            if (j) {
+                setPanelTab('journeys');
+                handleSelectJourney(j);
+            }
+        } else if (initialPlaceId) {
+            const pl = PLACE_BY_ID.get(initialPlaceId);
+            if (pl) {
+                setPanelTab('places');
+                setSelectedPlace(pl);
+                setSelectedBattle(null);
+                setCamera({ lon: pl.lon, lat: pl.lat, zoom: 7.8 });
+                setMobileDrawerOpen(false);
+            }
         }
-    }, [initialBattleId, initialJourneyId, handleSelectBattle, handleSelectJourney]);
+    }, [deepLinkNonce, initialBattleId, initialJourneyId, initialPlaceId, handleSelectBattle, handleSelectJourney]);
 
     useEffect(() => {
         if (!battleMediaOptIn || !selectedBattle?.wikiMedia) {
@@ -429,16 +490,16 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                     if (cached && cached !== 'loading' && cached !== 'error') {
                         ctx.drawImage(cached, dx, dy, tileDrawSize + 0.6, tileDrawSize + 0.6);
                     } else if (!cached) {
-                        tileImageCache.set(key, 'loading');
+                        setTileCacheEntry(key, 'loading');
                         const img = new Image();
                         img.crossOrigin = 'anonymous';
                         const sub = ['a', 'b', 'c', 'd'][(tx + ty) % 4];
                         img.onload = () => {
-                            tileImageCache.set(key, img);
-                            setTileRenderTick((t) => t + 1);
+                            setTileCacheEntry(key, img);
+                            if (isMountedRef.current) setTileRenderTick((t) => t + 1);
                         };
                         img.onerror = () => {
-                            tileImageCache.set(key, 'error');
+                            setTileCacheEntry(key, 'error');
                         };
                         img.src = `https://${sub}.basemaps.cartocdn.com/${styleSlug}/${tileZ}/${tx}/${ty}.png`;
                     }
@@ -860,14 +921,21 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
         [showBattlesLayer, rulerActive, lonLatToScreen, canvasSize, camera]
     );
 
-    const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-        e.preventDefault();
-        const delta = e.deltaY < 0 ? 0.42 : -0.42;
-        setCamera((prev) => ({
-            ...prev,
-            zoom: Math.max(3.5, Math.min(11.0, prev.zoom + delta)),
-        }));
-    };
+    // Non-passive native wheel zoom listener (avoids Chromium passive-event console warnings & prevents parent scroll)
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const onWheel = (e: WheelEvent) => {
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 0.42 : -0.42;
+            setCamera((prev) => ({
+                ...prev,
+                zoom: Math.max(3.5, Math.min(11.0, prev.zoom + delta)),
+            }));
+        };
+        canvas.addEventListener('wheel', onWheel, { passive: false });
+        return () => canvas.removeEventListener('wheel', onWheel);
+    }, []);
 
     const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
         dragRef.current = {
@@ -967,6 +1035,10 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
         }
     };
 
+    const mapCreditHtml = liveModernTiles
+        ? '<p><em>Map Data: Natural Earth (CC0) · OpenBible.info (CC BY 4.0) · © OpenStreetMap contributors · © CARTO</em></p>'
+        : '<p><em>Map Data: Natural Earth 1:50m (CC0) · OpenBible.info (CC BY 4.0)</em></p>';
+
     const handleSendJourneyToNote = (includeSnapshot: boolean) => {
         if (!activeJourney) return;
         const rows = activeJourney.stops.map((s, idx) => {
@@ -974,7 +1046,7 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
             return [String(idx + 1), s.label || pl?.name || s.placeId, s.scriptureRef, s.event];
         });
         const tableHtml = buildAtlasHtmlTable(['#', 'Location', 'Scripture', 'Key Event'], rows);
-        const html = `<h2>${escapeAtlasHtml(activeJourney.title)}</h2><p><strong>${escapeAtlasHtml(activeJourney.character)}</strong> · ${escapeAtlasHtml(activeJourney.era)} · <em>${escapeAtlasHtml(activeJourney.scriptureSpan)}</em></p><p>${escapeAtlasHtml(activeJourney.summary)}</p>${tableHtml}`;
+        const html = `<h2>${escapeAtlasHtml(activeJourney.title)}</h2><p><strong>${escapeAtlasHtml(activeJourney.character)}</strong> · ${escapeAtlasHtml(activeJourney.era)} · <em>${escapeAtlasHtml(activeJourney.scriptureSpan)}</em></p><p>${escapeAtlasHtml(activeJourney.summary)}</p>${tableHtml}${includeSnapshot ? mapCreditHtml : ''}`;
         onSendToNote({
             title: activeJourney.title,
             reference: activeJourney.scriptureSpan,
@@ -995,7 +1067,7 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                 ['Scripture', battle.scriptureRef],
                 ['Historical Note', battle.researchNote],
             ]
-        )}<p>${escapeAtlasHtml(battle.summary)}</p>`;
+        )}<p>${escapeAtlasHtml(battle.summary)}</p>${mapCreditHtml}`;
         onSendToNote({
             title: battle.name,
             reference: battle.scriptureRef,
@@ -1003,6 +1075,31 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
             summary: `${battle.dateApprox} · Victor: ${battle.victor}`,
             imageDataUrl: captureCanvasSnapshot(canvasRef.current),
             sourceWing: 'bible-battles',
+        });
+    };
+
+    const handleSendCurrentSnapshotToNote = () => {
+        if (selectedBattle) {
+            handleSendBattleToNote(selectedBattle);
+            return;
+        }
+        if (activeJourney) {
+            handleSendJourneyToNote(true);
+            return;
+        }
+        const title = selectedPlace
+            ? `Biblical Map — ${selectedPlace.name}`
+            : activeEmpire
+                ? `Biblical Map — ${activeEmpire.name}`
+                : 'Biblical World Map Snapshot';
+        const ref = selectedPlace?.scriptureRef || activeEmpire?.scriptureLink || 'Scripture Atlas Map';
+        onSendToNote({
+            title,
+            reference: ref,
+            html: `<h2>${escapeAtlasHtml(title)}</h2><p>${escapeAtlasHtml(selectedPlace?.summary || activeEmpire?.summary || 'Topographic Bible map view from Scripture Atlas Lab.')}</p>${mapCreditHtml}`,
+            summary: ref,
+            imageDataUrl: captureCanvasSnapshot(canvasRef.current),
+            sourceWing: 'bible-map',
         });
     };
 
@@ -1110,8 +1207,18 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                                         ? 'Search 26 battles (Jericho, Elah, Lachish...)'
                                         : 'Search 90+ sites (Jerusalem, Smyrna, Nineveh...)'
                             }
-                            className="w-full pl-8 pr-3 py-1.5 rounded-xl text-xs bg-light-background dark:bg-dark-background border border-light-border dark:border-dark-border focus:outline-none focus:border-primary"
+                            className="w-full pl-8 pr-7 py-1.5 rounded-xl text-xs bg-light-background dark:bg-dark-background border border-light-border dark:border-dark-border focus:outline-none focus:border-primary"
                         />
+                        {searchQuery && (
+                            <button
+                                type="button"
+                                onClick={() => setSearchQuery('')}
+                                aria-label="Clear map search"
+                                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded-full hover:bg-light-surface dark:hover:bg-dark-surface opacity-70 hover:opacity-100 cursor-pointer"
+                            >
+                                <X size={12} />
+                            </button>
+                        )}
                     </div>
                 )}
 
@@ -1207,11 +1314,34 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                     >
                         <Ruler size={11} /> Ruler
                     </button>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setCamera({ lon: 35.3, lat: 32.0, zoom: 7.7 });
+                            setMobileDrawerOpen(false);
+                        }}
+                        className="sm:hidden px-2 py-1 rounded-lg text-[10px] font-bold border border-light-border dark:border-dark-border bg-light-background dark:bg-dark-background opacity-80 cursor-pointer"
+                    >
+                        Holy Land
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setCamera({ lon: 31.5, lat: 32.5, zoom: 4.35 });
+                            setMobileDrawerOpen(false);
+                        }}
+                        className="sm:hidden px-2 py-1 rounded-lg text-[10px] font-bold border border-light-border dark:border-dark-border bg-light-background dark:bg-dark-background opacity-80 cursor-pointer"
+                    >
+                        Full World
+                    </button>
                 </div>
             </div>
 
             {/* Scrollable List Body */}
             <div className="flex-1 overflow-y-auto custom-scrollbar p-2.5 space-y-1.5">
+                {panelTab === 'journeys' && filteredJourneys.length === 0 && (
+                    <p className="text-xs text-center opacity-60 py-8">No journeys match &ldquo;{searchQuery}&rdquo;.</p>
+                )}
                 {panelTab === 'journeys' &&
                     filteredJourneys.map((j) => {
                         const active = activeJourneyId === j.id;
@@ -1241,6 +1371,9 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                         );
                     })}
 
+                {panelTab === 'battles' && filteredBattles.length === 0 && (
+                    <p className="text-xs text-center opacity-60 py-8">No battles match &ldquo;{searchQuery}&rdquo;.</p>
+                )}
                 {panelTab === 'battles' &&
                     filteredBattles.map((b) => {
                         const active = selectedBattle?.id === b.id;
@@ -1284,9 +1417,8 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                         {EMPIRE_OVERLAYS.map((emp) => {
                             const active = activeEmpireId === emp.id;
                             return (
-                                <button
+                                <div
                                     key={emp.id}
-                                    type="button"
                                     data-testid={`map-empire-${emp.id}`}
                                     onClick={() => {
                                         setActiveEmpireId(emp.id);
@@ -1294,7 +1426,7 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                                         fitBounds(pts, 6.2);
                                         setMobileDrawerOpen(false);
                                     }}
-                                    className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer space-y-1 ${
+                                    className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer space-y-1.5 ${
                                         active
                                             ? 'bg-primary/12 border-primary/50'
                                             : 'bg-light-background/70 dark:bg-dark-background/70 border-light-border dark:border-dark-border hover:border-primary/35'
@@ -1306,15 +1438,37 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                                         <span className="text-[10px] font-bold opacity-70">{emp.period}</span>
                                     </div>
                                     <p className="text-[10px] opacity-75 leading-relaxed">{emp.summary}</p>
-                                    <p className="text-[10px] font-semibold text-primary">
-                                        Capital: {emp.capital} · {emp.scriptureLink}
-                                    </p>
-                                </button>
+                                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                                        <span className="text-[10px] font-semibold text-primary truncate">
+                                            Capital: {emp.capital} · {emp.scriptureLink}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                onSendToNote({
+                                                    title: `Biblical Empire — ${emp.name}`,
+                                                    reference: emp.scriptureLink,
+                                                    html: `<h2>${escapeAtlasHtml(emp.name)} (${escapeAtlasHtml(emp.period)})</h2><p><strong>Capital:</strong> ${escapeAtlasHtml(emp.capital)} · <strong>Scripture:</strong> ${escapeAtlasHtml(emp.scriptureLink)}</p><p>${escapeAtlasHtml(emp.summary)}</p>`,
+                                                    summary: `${emp.period} · Capital: ${emp.capital}`,
+                                                    imageDataUrl: captureCanvasSnapshot(canvasRef.current),
+                                                    sourceWing: 'bible-map',
+                                                });
+                                            }}
+                                            className="px-2 py-0.5 rounded-lg border border-light-border dark:border-dark-border hover:border-primary text-[9.5px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                                        >
+                                            <PenLine size={10} /> Note
+                                        </button>
+                                    </div>
+                                </div>
                             );
                         })}
                     </div>
                 )}
 
+                {panelTab === 'places' && filteredPlaces.length === 0 && (
+                    <p className="text-xs text-center opacity-60 py-8">No biblical sites match &ldquo;{searchQuery}&rdquo;.</p>
+                )}
                 {panelTab === 'places' &&
                     filteredPlaces.map((pl) => (
                         <button
@@ -1372,7 +1526,6 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                 <canvas
                     ref={canvasRef}
                     data-testid="bible-map-canvas"
-                    onWheel={handleWheel}
                     onPointerDown={handlePointerDown}
                     onPointerMove={handlePointerMove}
                     onPointerUp={handlePointerUp}
@@ -1381,7 +1534,7 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                         dragRef.current.active = false;
                         setHoveredPlace(null);
                     }}
-                    className={`w-full h-full block ${rulerActive ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
+                    className={`w-full h-full block touch-none ${rulerActive ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
                 />
 
                 {/* Top-Left Mobile Drawer Trigger + Desktop Preset Views */}
@@ -1467,18 +1620,16 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                         >
                             <RotateCcw size={14} />
                         </button>
-                        {activeJourney && (
-                            <button
-                                type="button"
-                                data-testid="map-snapshot-note-btn"
-                                onClick={() => handleSendJourneyToNote(true)}
-                                className="ml-1 px-2 py-1 rounded-lg bg-primary text-[#121212] text-[10px] font-black flex items-center gap-1 cursor-pointer"
-                                title="Capture Map Snapshot & Itinerary into Quick Note"
-                            >
-                                <Camera size={12} />
-                                <span className="hidden sm:inline">Snapshot</span>
-                            </button>
-                        )}
+                        <button
+                            type="button"
+                            data-testid="map-snapshot-note-btn"
+                            onClick={handleSendCurrentSnapshotToNote}
+                            className="ml-1 px-2 py-1 rounded-lg bg-primary text-[#121212] text-[10px] font-black flex items-center gap-1 cursor-pointer"
+                            title="Capture Map Snapshot into Quick Note"
+                        >
+                            <Camera size={12} />
+                            <span className="hidden sm:inline">Snapshot</span>
+                        </button>
                     </div>
 
                     {/* Ornate Cartographic Compass Rose (N · E · S · W + Intercardinals) */}
@@ -1546,18 +1697,14 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                     <MapPin size={14} className="text-primary shrink-0" />
                                     <h4 className="font-black text-sm">{selectedPlace.name}</h4>
-                                    <span
-                                        title={
-                                            selectedPlace.confidence === 'High'
-                                                ? 'Confirmed by archaeology & continuous history'
-                                                : selectedPlace.confidence === 'Traditional'
-                                                    ? 'Consistently placed by ancient historical tradition'
-                                                    : 'Multiple credible scholarly candidates exist'
-                                        }
-                                        className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-primary/15 text-primary"
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPinConfidenceHelp((v) => !v)}
+                                        title="Click to see what High / Traditional / Debated location confidence means"
+                                        className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-primary/15 text-primary hover:bg-primary/25 cursor-pointer flex items-center gap-0.5"
                                     >
-                                        {selectedPlace.confidence} Confidence
-                                    </span>
+                                        <Info size={9} /> {selectedPlace.confidence} Confidence
+                                    </button>
                                 </div>
                                 <p className="text-[11px] opacity-65">
                                     Modern: {selectedPlace.modernName} ({selectedPlace.region})
@@ -1565,12 +1712,23 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                             </div>
                             <button
                                 type="button"
-                                onClick={() => setSelectedPlace(null)}
+                                onClick={() => {
+                                    setSelectedPlace(null);
+                                    setShowPinConfidenceHelp(false);
+                                }}
+                                aria-label="Close site card"
                                 className="p-1 rounded-full hover:bg-light-background dark:hover:bg-dark-background cursor-pointer"
                             >
                                 <X size={15} />
                             </button>
                         </div>
+                        {showPinConfidenceHelp && (
+                            <div className="p-2 rounded-lg border border-primary/25 bg-primary/5 text-[10px] leading-relaxed space-y-0.5">
+                                <p><strong className="text-emerald-600 dark:text-emerald-400">High:</strong> Confirmed by archaeology &amp; continuous history.</p>
+                                <p><strong className="text-amber-600 dark:text-amber-400">Traditional:</strong> Consistently placed by ancient historical tradition.</p>
+                                <p><strong className="text-sky-600 dark:text-sky-400">Debated:</strong> 2–3 credible scholarly candidate locations exist.</p>
+                            </div>
+                        )}
                         <p className="text-xs leading-relaxed opacity-85">{selectedPlace.summary}</p>
                         {selectedPlace.confidenceNote && (
                             <p className="text-[10px] italic opacity-70 bg-light-background dark:bg-dark-background p-2 rounded-lg">
@@ -1760,6 +1918,16 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                                 >
                                     <ChevronRight size={14} />
                                 </button>
+                                <button
+                                    type="button"
+                                    data-testid="map-stepper-clear"
+                                    onClick={() => setActiveJourneyId(null)}
+                                    className="p-1.5 rounded-lg border border-light-border dark:border-dark-border hover:border-red-400/50 hover:text-red-500 cursor-pointer"
+                                    title="Clear active route overlay"
+                                    aria-label="Clear active route overlay"
+                                >
+                                    <X size={14} />
+                                </button>
                             </div>
                         </div>
 
@@ -1788,6 +1956,32 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                                 </button>
                             </div>
                         </div>
+                    </div>
+                )}
+
+                {/* Mandatory On-Canvas OSM + CARTO Attribution Pill (visible on Desktop & Mobile whenever Live Modern Map is ON!) */}
+                {liveModernTiles && (
+                    <div
+                        data-testid="map-osm-attribution"
+                        className="absolute bottom-2 right-2 z-20 px-2 py-0.5 rounded-md bg-light-surface/90 dark:bg-dark-surface/90 border border-light-border dark:border-dark-border text-[9px] font-semibold backdrop-blur-sm shadow-sm flex items-center gap-1"
+                    >
+                        <a
+                            href="https://www.openstreetmap.org/copyright"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline hover:text-primary"
+                        >
+                            © OpenStreetMap contributors
+                        </a>
+                        <span>·</span>
+                        <a
+                            href="https://carto.com/attributions"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline hover:text-primary"
+                        >
+                            © CARTO
+                        </a>
                     </div>
                 )}
             </div>

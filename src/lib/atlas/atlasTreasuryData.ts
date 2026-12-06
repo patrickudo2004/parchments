@@ -74,42 +74,50 @@ export async function fetchLiveMarkets(force = false): Promise<LiveMarketSnapsho
     }
 
     const base = loadCachedMarkets();
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return base;
+    }
     let gold = base.goldUsdPerOz;
     let silver = base.silverUsdPerOz;
     let fx = { ...base.fxRates };
     let gotAnyLive = false;
 
+    const fetchJsonWithTimeout = async (url: string) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        try {
+            const res = await fetch(url, { signal: controller.signal });
+            return res.ok ? await res.json() : null;
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+
     await Promise.allSettled([
-        fetch('https://api.gold-api.com/price/XAU')
-            .then((r) => (r.ok ? r.json() : null))
-            .then((d) => {
-                if (d && typeof d.price === 'number' && d.price > 500) {
-                    gold = d.price;
-                    gotAnyLive = true;
-                }
-            }),
-        fetch('https://api.gold-api.com/price/XAG')
-            .then((r) => (r.ok ? r.json() : null))
-            .then((d) => {
-                if (d && typeof d.price === 'number' && d.price > 5) {
-                    silver = d.price;
-                    gotAnyLive = true;
-                }
-            }),
-        fetch('https://open.er-api.com/v6/latest/USD')
-            .then((r) => (r.ok ? r.json() : null))
-            .then((d) => {
-                if (d && d.rates) {
-                    const nextFx = { ...fx };
-                    (['USD', 'GBP', 'EUR', 'NGN', 'CAD', 'AUD'] as DisplayCurrencyCode[]).forEach((code) => {
-                        if (typeof d.rates[code] === 'number' && d.rates[code] > 0) {
-                            nextFx[code] = d.rates[code];
-                        }
-                    });
-                    fx = nextFx;
-                    gotAnyLive = true;
-                }
-            }),
+        fetchJsonWithTimeout('https://api.gold-api.com/price/XAU').then((d) => {
+            if (d && typeof d.price === 'number' && d.price > 500) {
+                gold = d.price;
+                gotAnyLive = true;
+            }
+        }),
+        fetchJsonWithTimeout('https://api.gold-api.com/price/XAG').then((d) => {
+            if (d && typeof d.price === 'number' && d.price > 5) {
+                silver = d.price;
+                gotAnyLive = true;
+            }
+        }),
+        fetchJsonWithTimeout('https://open.er-api.com/v6/latest/USD').then((d) => {
+            if (d && d.rates) {
+                const nextFx = { ...fx };
+                (['USD', 'GBP', 'EUR', 'NGN', 'CAD', 'AUD'] as DisplayCurrencyCode[]).forEach((code) => {
+                    if (typeof d.rates[code] === 'number' && d.rates[code] > 0) {
+                        nextFx[code] = d.rates[code];
+                    }
+                });
+                fx = nextFx;
+                gotAnyLive = true;
+            }
+        }),
     ]);
 
     const snapshot: LiveMarketSnapshot = {
@@ -123,10 +131,12 @@ export async function fetchLiveMarkets(force = false): Promise<LiveMarketSnapsho
         isLive: gotAnyLive || base.isLive,
     };
 
-    try {
-        localStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt: Date.now(), snapshot }));
-    } catch {
-        // ignore
+    if (gotAnyLive) {
+        try {
+            localStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt: Date.now(), snapshot }));
+        } catch {
+            // ignore
+        }
     }
     return snapshot;
 }
@@ -159,9 +169,9 @@ export const BIBLICAL_TREASURE_PRESETS: BiblicalTreasurePreset[] = [
     { id: 'sheba-gold', name: 'Queen of Sheba’s Royal Gift', scriptureRef: '1 Kings 10:10', bookIdx: 10, chapter: 10, verse: 10, metal: 'gold', grams: 120 * 34200, biblicalQty: '120 Talents of gold (~4.1 metric tons)', note: 'Plus unmatched Arabian spices and precious stones.' },
     { id: 'solomon-hoh', name: 'Solomon’s Most Holy Place Gold', scriptureRef: '2 Chronicles 3:8', bookIdx: 13, chapter: 3, verse: 8, metal: 'gold', grams: 600 * 34200, biblicalQty: '600 Talents fine gold (~20.5 tons)', note: 'Pure gold plating overlaying the 20×20×20 cubit inner sanctuary.' },
     { id: 'judas-silver', name: 'Judas’ Thirty Pieces of Silver', scriptureRef: 'Matthew 26:15', bookIdx: 39, chapter: 26, verse: 15, metal: 'silver', grams: 30 * 14.2, dayWages: 120, biblicalQty: '30 Tyrian Shekels (~426g silver · 120 days’ wages)', note: 'Exact Mosaic indemnity price of a servant (Exod 21:32) & Zech 11:12.' },
-    { id: 'mary-spikenard', name: 'Mary’s Alabaster Jar of Spikenard', scriptureRef: 'Mark 14:3–5', bookIdx: 40, chapter: 14, verse: 5, metal: 'wage', dayWages: 300, biblicalQty: '300+ Denarii (~1 Full Year’s Wages!)', note: 'Imported Himalayan nard perfume poured out in extravagant love for Jesus.' },
+    { id: 'mary-spikenard', name: 'Mary’s Alabaster Jar of Spikenard', scriptureRef: 'Mark 14:3–5; John 12:3–5', bookIdx: 42, chapter: 12, verse: 3, metal: 'wage', dayWages: 300, biblicalQty: '300+ Denarii (~1 Full Year’s Wages!)', note: 'Imported Himalayan nard perfume poured out in extravagant love for Jesus.' },
     { id: 'goliath-armor', name: 'Goliath’s Bronze Scale Armor', scriptureRef: '1 Samuel 17:5', bookIdx: 8, chapter: 17, verse: 5, metal: 'bronze', grams: 5000 * 11.4, biblicalQty: '5,000 Shekels bronze (~57 kg / 125 lb)', note: 'In the Iron Age, heavy cast bronze armor was a king’s fortune.' },
-    { id: 'ten-thousand-talents', name: 'Unforgiving Servant’s Debt', scriptureRef: 'Matthew 18:24', bookIdx: 39, chapter: 18, verse: 24, metal: 'silver', grams: 10000 * 34200, dayWages: 60000000, biblicalQty: '10,000 Silver Talents (60 Million Days’ Wages!)', note: 'An intentionally unpayable cosmic debt illustrating the vastness of God’s grace.' },
+    { id: 'ten-thousand-talents', name: 'Unforgiving Servant’s Debt', scriptureRef: 'Matthew 18:24', bookIdx: 39, chapter: 18, verse: 24, metal: 'silver', grams: 10000 * 23100, dayWages: 60000000, biblicalQty: '10,000 Attic Silver Talents (60 Million Days’ Wages!)', note: 'An intentionally unpayable cosmic debt illustrating the vastness of God’s grace.' },
 ];
 
 export interface BiblicalGemOrMaterial {
@@ -204,7 +214,7 @@ export const BIBLICAL_GEMS_AND_MATERIALS: BiblicalGemOrMaterial[] = [
     { id: 'stone-amethyst', name: '9. Amethyst (Achlamah)', cluster: 'Aaron’s 12 Stones (Exod 28)', originalScript: 'אַחְלָמָה', transliteration: 'Achlamah', strongsId: 'H306', swatchHex: '#9333ea', modernIdentity: 'Royal Purple Quartz (Amethyst)', marketRangeUsd: '$20 – $150 / ct', scriptureRef: 'Exodus 28:19; Revelation 21:20', bookIdx: 1, chapter: 28, verse: 19, significance: 'Row 3, Stone 9 (Gad) — also the 12th jewel foundation of New Jerusalem!' },
     { id: 'stone-beryl', name: '10. Beryl / Tarshish Stone (Tarshish)', cluster: 'Aaron’s 12 Stones (Exod 28)', originalScript: 'תַּרְשִׁישׁ', transliteration: 'Tarshish', strongsId: 'H8658', swatchHex: '#14b8a6', modernIdentity: 'Sea-Green Aquamarine / Golden Beryl', marketRangeUsd: '$150 – $900 / ct', scriptureRef: 'Exodus 28:20; Ezekiel 1:16', bookIdx: 1, chapter: 28, verse: 20, significance: 'Row 4, Stone 10 (Asher) — Ezekiel’s heavenly throne-wheels gleamed like beryl!' },
     { id: 'stone-onyx-aaron', name: '11. Onyx / Sardonyx (Shoham)', cluster: 'Aaron’s 12 Stones (Exod 28)', originalScript: 'שֹׁהַם', transliteration: 'Shoham', strongsId: 'H7718', swatchHex: '#475569', modernIdentity: 'Banded Onyx / Sardonyx', marketRangeUsd: '$20 – $120 / ct', scriptureRef: 'Exodus 28:20; Genesis 2:12', bookIdx: 1, chapter: 28, verse: 20, significance: 'Row 4, Stone 11 (Joseph) — the exact same Eden gemstone (Gen 2:12) also mounted on Aaron’s two shoulders!' },
-    { id: 'stone-jasper', name: '12. Jasper (Yashpheh)', cluster: 'Aaron’s 12 Stones (Exod 28)', originalScript: 'יָשְׁפֵה', transliteration: 'Yashpheh', strongsId: 'H3471', swatchHex: '#22c55e', modernIdentity: 'Translucent Green/Crystal Jasper', marketRangeUsd: '$15 – $90 / ct', scriptureRef: 'Exodus 28:20; Revelation 21:11, 18', bookIdx: 65, chapter: 21, verse: 18, significance: 'Row 4, Stone 12 (Benjamin) — builds the 144-cubit wall & 1st foundation of New Jerusalem!' },
+    { id: 'stone-jasper', name: '12. Jasper (Yashpheh)', cluster: 'Aaron’s 12 Stones (Exod 28)', originalScript: 'יָשְׁפֵה', transliteration: 'Yashpheh', strongsId: 'H3471', swatchHex: '#22c55e', modernIdentity: 'Translucent Green/Crystal Jasper', marketRangeUsd: '$15 – $90 / ct', scriptureRef: 'Exodus 28:20; Revelation 21:18', bookIdx: 1, chapter: 28, verse: 20, significance: 'Row 4, Stone 12 (trad. Benjamin) — also builds the 144-cubit wall & 1st foundation of New Jerusalem!' },
 
     // --- JOB 28, EZEKIEL 28 & PALACES ---
     { id: 'job-rubies-coral', name: 'Rubies & Red Coral (Job 28 · Prov 3)', cluster: 'Job 28, Ezekiel 28 & Palaces', originalScript: 'פְּנִינִים / רָאמוֹת', transliteration: 'Peninim / Ramot', strongsId: 'H6443', swatchHex: '#e11d48', modernIdentity: 'Red Coral / Precious Rubies', marketRangeUsd: '$500 – $5,000+ / ct', scriptureRef: 'Job 28:18; Proverbs 3:15', bookIdx: 19, chapter: 3, verse: 15, significance: 'Wisdom is declared "more precious than rubies" — beyond every mined treasure of earth.' },
@@ -217,15 +227,15 @@ export const BIBLICAL_GEMS_AND_MATERIALS: BiblicalGemOrMaterial[] = [
     { id: 'rev-chalcedony-chrysoprase', name: 'Chalcedony, Sardonyx & Chrysoprase', cluster: 'New Jerusalem (Rev 21)', originalScript: 'χαλκηδών / χρυσόπρασος', transliteration: 'Chalkēdōn / Chrysoprasos', strongsId: 'G5472', swatchHex: '#34d399', modernIdentity: 'Sky-Blue Chalcedony & Apple-Green Chrysoprase', marketRangeUsd: '$25 – $350 / ct', scriptureRef: 'Revelation 21:19–20', bookIdx: 65, chapter: 21, verse: 19, significance: 'Three radiant foundation jewels unique to John’s apocalyptic portrait of New Jerusalem.' },
 
     // --- SACRED OILS, INCENSE, WOODS & DYES ---
-    { id: 'oil-recipe', name: 'Holy Anointing Oil Formula', cluster: 'Sacred Oils, Incense & Woods', originalScript: 'שֶׁמֶן מִשְׁחַת־קֹדֶשׁ', transliteration: 'Shemen Mishchat-Qodesh', strongsId: 'H4753', swatchHex: '#d97706', modernIdentity: 'Myrrh (500 sh), Cinnamon (250), Calamus (250), Cassia (500) + Olive Oil (1 hin)', marketRangeUsd: 'Sacred Sanctuary Blend', scriptureRef: 'Exodus 30:22–25', bookIdx: 1, chapter: 30, verse: 23, significance: 'Consecrated Tabernacle, Ark, and Aaron’s priesthood — strictly reserved for God’s service.' },
-    { id: 'incense-recipe', name: 'Sacred Sanctuary Incense', cluster: 'Sacred Oils, Incense & Woods', originalScript: 'קְטֹרֶת סַמִּים', transliteration: 'Qetoret Sammim', strongsId: 'H3828', swatchHex: '#a855f7', modernIdentity: 'Stacte · Onycha · Galbanum · Pure Frankincense', marketRangeUsd: '$20 – $90 / oz (Frankincense resin)', scriptureRef: 'Exodus 30:34–38', bookIdx: 1, chapter: 30, verse: 34, significance: 'Only verse in the Bible naming stacte, onycha & galbanum; burned morning & evening symbolizing prayer.' },
+    { id: 'oil-recipe', name: 'Holy Anointing Oil Formula', cluster: 'Sacred Oils, Incense & Woods', originalScript: 'שֶׁמֶן מִשְׁחַת־קֹדֶשׁ', transliteration: 'Shemen Mishchat-Qodesh', strongsId: 'H8081', swatchHex: '#d97706', modernIdentity: 'Myrrh (500 sh), Cinnamon (250), Calamus (250), Cassia (500) + Olive Oil (1 hin)', marketRangeUsd: 'Sacred Sanctuary Blend', scriptureRef: 'Exodus 30:22–25', bookIdx: 1, chapter: 30, verse: 23, significance: 'Consecrated Tabernacle, Ark, and Aaron’s priesthood — strictly reserved for God’s service.' },
+    { id: 'incense-recipe', name: 'Sacred Sanctuary Incense', cluster: 'Sacred Oils, Incense & Woods', originalScript: 'קְטֹרֶת סַמִּים', transliteration: 'Qetoret Sammim', strongsId: 'H7004', swatchHex: '#a855f7', modernIdentity: 'Stacte · Onycha · Galbanum · Pure Frankincense', marketRangeUsd: '$20 – $90 / oz (Frankincense resin)', scriptureRef: 'Exodus 30:34–38', bookIdx: 1, chapter: 30, verse: 34, significance: 'Only verse in the Bible naming stacte, onycha & galbanum; burned morning & evening symbolizing prayer.' },
     { id: 'sacred-woods', name: 'Gopher, Acacia, Cedar, Almug & Thyine Woods', cluster: 'Sacred Oils, Incense & Woods', originalScript: 'שִׁטִּים / אֶרֶז', transliteration: 'Shittim / Erez', strongsId: 'H7848', swatchHex: '#92400e', modernIdentity: 'Desert Acacia, Lebanon Cedar, Red Sandalwood', marketRangeUsd: 'Rare Architectural Timber', scriptureRef: 'Genesis 6:14; Exodus 25:10; 1 Kgs 10:11', bookIdx: 1, chapter: 25, verse: 10, significance: 'Incorruptible desert acacia formed the Ark & Tabernacle; fragrant Lebanon cedar lined Solomon’s Temple.' },
     { id: 'sacred-dyes', name: 'Tekhelet Blue, Tyrian Purple & Crimson Scarlet', cluster: 'Sacred Oils, Incense & Woods', originalScript: 'תְּכֵלֶת / אַרְגָּמָן', transliteration: 'Tekhelet / Argaman', strongsId: 'H8504', swatchHex: '#4f46e5', modernIdentity: 'Murex Sea-Snail Blue & Purple + Kermes Scarlet', marketRangeUsd: 'Worth more than its weight in silver in antiquity!', scriptureRef: 'Exodus 25:4; Acts 16:14 (Lydia)', bookIdx: 1, chapter: 25, verse: 4, significance: 'Woven into Tabernacle curtains, Veil & Aaron’s robes — Lydia of Thyatira traded this exact royal purple!' },
 ];
 
 export const FOUR_RIVERS_OF_EDEN = [
-    { name: '1. Pishon', hebrew: 'פִּישׁוֹן', region: 'Land of Havilah', treasure: 'Fine Gold, Bdellium & Onyx Stone', note: 'Meaning "Gushing / Spreading"; some scholars correlate with ancient fossil Wadi al-Batin flowing across northern Arabia.' },
-    { name: '2. Gihon', hebrew: 'גִּיחוֹן', region: 'Land of Cush', treasure: 'Fertile highland watershed', note: 'Meaning "Bursting Forth"; echoed in Jerusalem’s Gihon Spring (1 Kgs 1:33).' },
-    { name: '3. Hiddekel (Tigris)', hebrew: 'חִדֶּקֶל', region: 'East of Assyria (Nineveh)', treasure: 'Major Mesopotamian cradle river', note: 'Still flows ~1,150 miles from eastern Turkey past Nineveh to the Persian Gulf; Daniel stood by it in Dan 10:4!' },
-    { name: '4. Euphrates (Perath)', hebrew: 'פְּרָת', region: 'Babylon & Fertile Crescent', treasure: 'The Great River of Covenant Borders', note: 'Still flows ~1,740 miles past Carchemish, Babylon & Ur — the northeastern promise boundary to Abraham (Gen 15:18).' },
+    { name: '1. Pishon', hebrew: 'פִּישׁוֹן', strongsId: 'H6376', region: 'Land of Havilah', treasure: 'Fine Gold, Bdellium & Onyx Stone', note: 'Meaning "Gushing / Spreading"; some scholars correlate with ancient fossil Wadi al-Batin flowing across northern Arabia.' },
+    { name: '2. Gihon', hebrew: 'גִּיחוֹן', strongsId: 'H1521', region: 'Land of Cush', treasure: 'Fertile highland watershed', note: 'Meaning "Bursting Forth"; echoed in Jerusalem’s Gihon Spring (1 Kgs 1:33).' },
+    { name: '3. Hiddekel (Tigris)', hebrew: 'חִדֶּקֶל', strongsId: 'H2313', region: 'East of Assyria (Nineveh)', treasure: 'Major Mesopotamian cradle river', note: 'Still flows ~1,150 miles from eastern Turkey past Nineveh to the Persian Gulf; Daniel stood by it in Dan 10:4!' },
+    { name: '4. Euphrates (Perath)', hebrew: 'פְּרָת', strongsId: 'H6578', region: 'Babylon & Fertile Crescent', treasure: 'The Great River of Covenant Borders', note: 'Still flows ~1,740 miles past Carchemish, Babylon & Ur — the northeastern promise boundary to Abraham (Gen 15:18).' },
 ];

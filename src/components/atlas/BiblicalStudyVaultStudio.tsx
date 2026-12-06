@@ -36,7 +36,7 @@ import {
     ARCHAEOLOGY_WITNESSES,
     type MessianicProphecyEntry,
 } from '@/lib/atlas/atlasStudyVaultData';
-import { getDecryptedVersePreview, fetchMuseumWitnessMedia, type WikiContextCard } from '@/lib/atlas/atlasDataService';
+import { getDecryptedVersePreviewWithMeta, fetchMuseumWitnessMedia, type WikiContextCard } from '@/lib/atlas/atlasDataService';
 import { strongsAudioService } from '@/lib/bible/strongsAudioService';
 import { useUIStore } from '@/stores/uiStore';
 import {
@@ -52,13 +52,21 @@ interface BiblicalStudyVaultStudioProps {
     isDark: boolean;
     versionId: string;
     initialSubTab?: StudyVaultSubTab;
+    deepLinkNonce?: number;
     onOpenPassage: (bookIdx: number, chapter: number, verse?: number | null) => void;
     onSendToNote: (snippet: AtlasNoteSnippet) => void;
+}
+
+interface CachedVaultVerse {
+    text: string;
+    resolvedVersionId: string;
+    isFallback: boolean;
 }
 
 export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> = ({
     versionId,
     initialSubTab = 'names',
+    deepLinkNonce = 0,
     onOpenPassage,
     onSendToNote,
 }) => {
@@ -70,9 +78,10 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
     const [expandedCovenantId, setExpandedCovenantId] = useState<string | null>('cov-abrahamic');
     const [instFilter, setInstFilter] = useState<'All' | 'Strings' | 'Wind & Brass' | 'Percussion'>('All');
 
-    // Messianic Prophecies live decrypted text cache
+    // Messianic Prophecies & Gospel Harmony live decrypted text cache (includes fallback version metadata per GEMINI.md!)
     const [prophecyCat, setProphecyCat] = useState<'All' | MessianicProphecyEntry['category']>('All');
-    const [verseCache, setVerseCache] = useState<Record<string, string>>({});
+    const [verseCache, setVerseCache] = useState<Record<string, CachedVaultVerse>>({});
+    const [failedArchImgs, setFailedArchImgs] = useState<Record<string, boolean>>({});
 
     // Gospel Harmony state
     const [selectedHarmonyId, setSelectedHarmonyId] = useState<string>(GOSPEL_HARMONY_EVENTS[0].id);
@@ -88,7 +97,7 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
 
     useEffect(() => {
         setSubTab(initialSubTab);
-    }, [initialSubTab]);
+    }, [initialSubTab, deepLinkNonce]);
 
     // Subscribe to audio playback state
     useEffect(() => {
@@ -96,26 +105,33 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
         return () => unsub();
     }, []);
 
-    // Live decrypt OT & NT verses when Prophecies tab is open (ALWAYS uses bibleCryptoService via getDecryptedVersePreview!)
+    // Parallel live decrypt OT & NT verses when Prophecies tab is open (AES-GCM decrypted via bibleCryptoService!)
     useEffect(() => {
         if (subTab !== 'prophecies') return;
         let cancelled = false;
         (async () => {
-            const next: Record<string, string> = {};
+            const tasks: Array<{ key: string; book: string; chapter: number; verse: number }> = [];
             for (const p of MESSIANIC_PROPHECIES) {
                 const otKey = `${versionId}:${p.otBook}:${p.otChapter}:${p.otVerse}`;
                 const ntKey = `${versionId}:${p.ntBook}:${p.ntChapter}:${p.ntVerse}`;
-                if (!verseCache[otKey]) {
-                    const t = await getDecryptedVersePreview(versionId, p.otBook, p.otChapter, p.otVerse);
-                    if (t) next[otKey] = t;
-                }
-                if (!verseCache[ntKey]) {
-                    const t = await getDecryptedVersePreview(versionId, p.ntBook, p.ntChapter, p.ntVerse);
-                    if (t) next[ntKey] = t;
-                }
+                if (!verseCache[otKey]) tasks.push({ key: otKey, book: p.otBook, chapter: p.otChapter, verse: p.otVerse });
+                if (!verseCache[ntKey]) tasks.push({ key: ntKey, book: p.ntBook, chapter: p.ntChapter, verse: p.ntVerse });
             }
-            if (!cancelled && Object.keys(next).length > 0) {
-                setVerseCache((prev) => ({ ...prev, ...next }));
+            if (tasks.length === 0) return;
+            const entries = await Promise.all(
+                tasks.map(async (t) => {
+                    const meta = await getDecryptedVersePreviewWithMeta(versionId, t.book, t.chapter, t.verse);
+                    return [t.key, meta] as const;
+                })
+            );
+            if (!cancelled) {
+                const next: Record<string, CachedVaultVerse> = {};
+                for (const [k, meta] of entries) {
+                    if (meta.text) next[k] = meta;
+                }
+                if (Object.keys(next).length > 0) {
+                    setVerseCache((prev) => ({ ...prev, ...next }));
+                }
             }
         })();
         return () => {
@@ -123,7 +139,7 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
         };
     }, [subTab, versionId]);
 
-    // Live decrypt 4 parallel Gospel verses when Gospel Harmony event changes
+    // Parallel live decrypt 4 parallel Gospel verses when Gospel Harmony event changes
     const selectedHarmony = useMemo(
         () => GOSPEL_HARMONY_EVENTS.find((e) => e.id === selectedHarmonyId) || GOSPEL_HARMONY_EVENTS[0],
         [selectedHarmonyId]
@@ -133,16 +149,22 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
         if (subTab !== 'harmony') return;
         let cancelled = false;
         (async () => {
-            const next: Record<string, string> = {};
-            for (const slot of selectedHarmony.parallels) {
-                const key = `${versionId}:${slot.gospel}:${slot.chapter}:${slot.verse}`;
-                if (!verseCache[key]) {
-                    const txt = await getDecryptedVersePreview(versionId, slot.gospel, slot.chapter, slot.verse);
-                    if (txt) next[key] = txt;
+            const entries = await Promise.all(
+                selectedHarmony.parallels.map(async (slot) => {
+                    const key = `${versionId}:${slot.gospel}:${slot.chapter}:${slot.verse}`;
+                    if (verseCache[key]) return null;
+                    const meta = await getDecryptedVersePreviewWithMeta(versionId, slot.gospel, slot.chapter, slot.verse);
+                    return meta.text ? ([key, meta] as const) : null;
+                })
+            );
+            if (!cancelled) {
+                const next: Record<string, CachedVaultVerse> = {};
+                for (const item of entries) {
+                    if (item) next[item[0]] = item[1];
                 }
-            }
-            if (!cancelled && Object.keys(next).length > 0) {
-                setVerseCache((prev) => ({ ...prev, ...next }));
+                if (Object.keys(next).length > 0) {
+                    setVerseCache((prev) => ({ ...prev, ...next }));
+                }
             }
         })();
         return () => {
@@ -206,7 +228,7 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                     { id: 'covenants', label: 'Covenants', icon: BookOpen },
                     { id: 'instruments', label: 'Musical Instruments', icon: Music },
                     { id: 'parables', label: 'Parables & Miracles', icon: Lightbulb },
-                    { id: 'archaeology', label: 'Archaeology & MSS', icon: Landmark },
+                    { id: 'archaeology', label: 'Archaeology & Manuscripts', icon: Landmark },
                 ] as const).map((t) => {
                     const Icon = t.icon;
                     const active = subTab === t.id;
@@ -283,7 +305,7 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                                     ['Name', 'Original', 'Strong’s', 'Meaning', 'Key Reference'],
                                                     DIVINE_NAMES.map((n) => [n.name, n.originalScript, n.strongsId, n.meaning, n.firstOrKeyRef])
                                                 )}`,
-                                                summary: '16 foundational Hebrew & Greek names of God and Jesus.',
+                                                summary: `${DIVINE_NAMES.length} foundational Hebrew & Greek names of God and Jesus.`,
                                                 sourceWing: 'study-vault',
                                             })
                                         }
@@ -312,6 +334,16 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                 {DIVINE_NAMES.map((n) => {
                                     const speakKey = `DIVINE:${n.id}`;
                                     const isSpeaking = speakingId === speakKey.toUpperCase();
+                                    const yhwhPrefixWord = yhwhStyle === 'yahweh' ? 'Yahweh' : yhwhStyle === 'jehovah' ? 'Jehovah' : 'Adonai';
+                                    const yhwhPronPrefix = yhwhStyle === 'yahweh' ? 'yah-weh' : yhwhStyle === 'jehovah' ? 'je-ho-vah' : 'ah-doh-nye';
+                                    const displayTitle = n.usesYhwhPrefix
+                                        ? n.id === 'yhwh'
+                                            ? `YHWH (${yhwhPrefixWord} · The LORD)`
+                                            : n.name.replace(/^YHWH/i, yhwhPrefixWord)
+                                        : n.name;
+                                    const displayPron = n.usesYhwhPrefix
+                                        ? n.pronunciation.replace(/^yah-weh/i, yhwhPronPrefix)
+                                        : n.pronunciation;
                                     const resolvedSpoken = n.usesYhwhPrefix
                                         ? `${yhwhStyle === 'yahweh' ? 'yahweh' : yhwhStyle === 'jehovah' ? 'jehovah' : 'adonai'}${n.yhwhSuffixPhonetic ? ` ${n.yhwhSuffixPhonetic}` : ''}`
                                         : n.spokenPhonetic;
@@ -323,9 +355,9 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                         >
                                             <div className="flex items-start justify-between gap-2">
                                                 <div>
-                                                    <h3 className="font-black text-sm">{n.name}</h3>
+                                                    <h3 className="font-black text-sm">{displayTitle}</h3>
                                                     <p className="text-[11px] opacity-65">
-                                                        {n.transliteration} · <em>/{n.pronunciation}/</em>
+                                                        {n.transliteration} · <em>/{displayPron}/</em>
                                                     </p>
                                                 </div>
                                                 <button
@@ -349,7 +381,8 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                                             speakKey,
                                                             resolvedSpoken,
                                                             n.originalScript,
-                                                            n.testament === 'OT'
+                                                            n.testament === 'OT',
+                                                            n.usesYhwhPrefix ? 'biblical' : undefined
                                                         )
                                                     }
                                                     className={`px-2.5 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 cursor-pointer transition-all ${
@@ -414,8 +447,10 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
 
                             <div className="space-y-3">
                                 {filteredProphecies.map((p) => {
-                                    const otTxt = verseCache[`${versionId}:${p.otBook}:${p.otChapter}:${p.otVerse}`];
-                                    const ntTxt = verseCache[`${versionId}:${p.ntBook}:${p.ntChapter}:${p.ntVerse}`];
+                                    const otMeta = verseCache[`${versionId}:${p.otBook}:${p.otChapter}:${p.otVerse}`];
+                                    const ntMeta = verseCache[`${versionId}:${p.ntBook}:${p.ntChapter}:${p.ntVerse}`];
+                                    const otTxt = otMeta?.text;
+                                    const ntTxt = ntMeta?.text;
                                     return (
                                         <div
                                             key={p.id}
@@ -435,7 +470,7 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                                         onSendToNote({
                                                             title: `Prophecy — ${p.theme}`,
                                                             reference: `${p.otRef} → ${p.ntRef}`,
-                                                            html: `<h3>${escapeAtlasHtml(p.theme)}</h3><blockquote><p><strong>${escapeAtlasHtml(p.otRef)}:</strong> ${escapeAtlasHtml(otTxt || p.summary)}</p></blockquote><blockquote><p><strong>${escapeAtlasHtml(p.ntRef)}:</strong> ${escapeAtlasHtml(ntTxt || '')}</p></blockquote>`,
+                                                            html: `<h3>${escapeAtlasHtml(p.theme)}</h3><blockquote><p><strong>${escapeAtlasHtml(p.otRef)} (${escapeAtlasHtml((otMeta?.resolvedVersionId || versionId).toUpperCase())}):</strong> ${escapeAtlasHtml(otTxt || p.summary)}</p></blockquote><blockquote><p><strong>${escapeAtlasHtml(p.ntRef)} (${escapeAtlasHtml((ntMeta?.resolvedVersionId || versionId).toUpperCase())}):</strong> ${escapeAtlasHtml(ntTxt || '')}</p></blockquote>`,
                                                             summary: `${p.otRef} → ${p.ntRef}`,
                                                             sourceWing: 'study-vault',
                                                         })
@@ -447,9 +482,14 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                             </div>
                                             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                                 <div className="p-3 rounded-xl bg-amber-500/8 border border-amber-500/25 space-y-1">
-                                                    <div className="flex items-center justify-between">
-                                                        <span className="text-[10px] font-black uppercase text-amber-500">
+                                                    <div className="flex items-center justify-between gap-1">
+                                                        <span className="text-[10px] font-black uppercase text-amber-700 dark:text-amber-400">
                                                             OT Promise · {p.otRef}
+                                                            {otMeta?.isFallback && (
+                                                                <span className="ml-1 px-1 py-0.5 rounded bg-amber-500/20 text-[9px]">
+                                                                    {otMeta.resolvedVersionId.toUpperCase()}
+                                                                </span>
+                                                            )}
                                                         </span>
                                                         <button
                                                             type="button"
@@ -460,13 +500,18 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                                         </button>
                                                     </div>
                                                     <p className="font-serif text-xs leading-relaxed opacity-90">
-                                                        {otTxt || 'Loading encrypted scripture...'}
+                                                        {otTxt || 'Loading verse...'}
                                                     </p>
                                                 </div>
                                                 <div className="p-3 rounded-xl bg-emerald-500/8 border border-emerald-500/25 space-y-1">
-                                                    <div className="flex items-center justify-between">
-                                                        <span className="text-[10px] font-black uppercase text-emerald-500">
+                                                    <div className="flex items-center justify-between gap-1">
+                                                        <span className="text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-400">
                                                             NT Fulfillment · {p.ntRef}
+                                                            {ntMeta?.isFallback && (
+                                                                <span className="ml-1 px-1 py-0.5 rounded bg-emerald-500/20 text-[9px]">
+                                                                    {ntMeta.resolvedVersionId.toUpperCase()}
+                                                                </span>
+                                                            )}
                                                         </span>
                                                         <button
                                                             type="button"
@@ -477,7 +522,7 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                                         </button>
                                                     </div>
                                                     <p className="font-serif text-xs leading-relaxed opacity-90">
-                                                        {ntTxt || 'Loading encrypted scripture...'}
+                                                        {ntTxt || 'Loading verse...'}
                                                     </p>
                                                 </div>
                                             </div>
@@ -492,13 +537,36 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                     {/* 3. GOSPEL HARMONY (4 COLUMNS DESKTOP/TABLET · GOSPEL PILLS MOBILE) */}
                     {subTab === 'harmony' && (
                         <>
-                            <div>
-                                <h2 className="text-lg sm:text-xl font-black tracking-tight">
-                                    Four-Gospel Harmony (Matthew · Mark · Luke · John)
-                                </h2>
-                                <p className="text-xs opacity-75">
-                                    Compare parallel Gospel accounts side-by-side in your live decrypted Bible library.
-                                </p>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h2 className="text-lg sm:text-xl font-black tracking-tight">
+                                        Four-Gospel Harmony (Matthew · Mark · Luke · John)
+                                    </h2>
+                                    <p className="text-xs opacity-75">
+                                        Compare parallel Gospel accounts side-by-side from your Bible library.
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        onSendToNote({
+                                            title: `Gospel Harmony — ${selectedHarmony.title}`,
+                                            reference: selectedHarmony.parallels.map((s) => s.refLabel).join(' · '),
+                                            html: `<h2>${escapeAtlasHtml(selectedHarmony.title)}</h2><p><em>${escapeAtlasHtml(selectedHarmony.location)}</em> — ${escapeAtlasHtml(selectedHarmony.summary)}</p>${buildAtlasHtmlTable(
+                                                ['Gospel', 'Reference', 'Verse Text'],
+                                                selectedHarmony.parallels.map((slot) => {
+                                                    const m = verseCache[`${versionId}:${slot.gospel}:${slot.chapter}:${slot.verse}`];
+                                                    return [slot.gospel, slot.refLabel, m?.text || ''];
+                                                })
+                                            )}`,
+                                            summary: `${selectedHarmony.phase} · 4-Gospel parallel comparison`,
+                                            sourceWing: 'study-vault',
+                                        })
+                                    }
+                                    className="px-3 py-1.5 rounded-xl border border-light-border dark:border-dark-border hover:border-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                >
+                                    <PenLine size={12} className="text-primary" /> Insert Parallel Table
+                                </button>
                             </div>
 
                             <div className="flex gap-1.5 overflow-x-auto pb-1 custom-scrollbar">
@@ -551,7 +619,8 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                 {/* 4-Column Desktop/Tablet Grid (single selected pill on mobile!) */}
                                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
                                     {selectedHarmony.parallels.map((slot) => {
-                                        const txt = verseCache[`${versionId}:${slot.gospel}:${slot.chapter}:${slot.verse}`];
+                                        const meta = verseCache[`${versionId}:${slot.gospel}:${slot.chapter}:${slot.verse}`];
+                                        const txt = meta?.text;
                                         const hiddenOnMobile = slot.gospel !== mobileGospelFilter;
                                         return (
                                             <div
@@ -559,16 +628,17 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                                 className={`${hiddenOnMobile ? 'hidden md:flex' : 'flex'} flex-col justify-between p-3.5 rounded-xl border border-light-border dark:border-dark-border bg-light-background/75 dark:bg-dark-background/75 space-y-2`}
                                             >
                                                 <div className="space-y-1.5">
-                                                    <div className="flex items-center justify-between">
+                                                    <div className="flex items-center justify-between gap-1">
                                                         <span className="font-black text-xs text-primary">
                                                             {slot.gospel}
                                                         </span>
                                                         <span className="text-[10px] font-bold opacity-65">
                                                             {slot.refLabel}
+                                                            {meta?.isFallback ? ` (${meta.resolvedVersionId.toUpperCase()})` : ''}
                                                         </span>
                                                     </div>
                                                     <p className="font-serif text-xs leading-relaxed opacity-90">
-                                                        {txt || 'Decrypting parallel verse...'}
+                                                        {txt || 'Loading verse...'}
                                                     </p>
                                                 </div>
                                                 <button
@@ -589,13 +659,33 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                     {/* 4. BIBLICAL COVENANTS SPINE (DEEP EXPANDABLE RATIFICATION CEREMONY & CLAUSES!) */}
                     {subTab === 'covenants' && (
                         <>
-                            <div>
-                                <h2 className="text-lg sm:text-xl font-black tracking-tight">
-                                    The Seven Biblical Covenants Spine (Eden → New Covenant)
-                                </h2>
-                                <p className="text-xs opacity-75">
-                                    Expand any covenant to study its parties, biblical ratification ceremony, treaty clauses, cross-references, and fulfillment in Christ.
-                                </p>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h2 className="text-lg sm:text-xl font-black tracking-tight">
+                                        The Seven Biblical Covenants Spine (Eden → New Covenant)
+                                    </h2>
+                                    <p className="text-xs opacity-75">
+                                        Expand any covenant to study its parties, biblical ratification ceremony, treaty clauses, cross-references, and fulfillment in Christ.
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        onSendToNote({
+                                            title: 'The Seven Biblical Covenants Spine',
+                                            reference: 'Genesis 3:15 – Hebrews 8',
+                                            html: `<h2>The Seven Biblical Covenants (Eden → New Covenant)</h2>${buildAtlasHtmlTable(
+                                                ['Covenant', 'Mediator', 'Sign', 'Core Promise', 'Fulfillment in Christ'],
+                                                BIBLICAL_COVENANTS.map((c) => [c.name, c.mediator, c.sign, c.corePromise, c.christFulfillment])
+                                            )}`,
+                                            summary: '7 major biblical covenants with signs, ceremonies & Christ fulfillment.',
+                                            sourceWing: 'study-vault',
+                                        })
+                                    }
+                                    className="px-3 py-1.5 rounded-xl border border-light-border dark:border-dark-border hover:border-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                >
+                                    <PenLine size={12} className="text-primary" /> Insert Covenants Table
+                                </button>
                             </div>
                             <div className="space-y-3">
                                 {BIBLICAL_COVENANTS.map((c, idx) => {
@@ -687,7 +777,7 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                         Every instrument named in Temple worship — hear its Hebrew pronunciation, tap to inspect Strong’s, or read the passage!
                                     </p>
                                 </div>
-                                <div className="flex items-center gap-1 flex-wrap">
+                                <div className="flex items-center gap-1.5 flex-wrap">
                                     {(['All', 'Strings', 'Wind & Brass', 'Percussion'] as const).map((fam) => (
                                         <button
                                             key={fam}
@@ -702,6 +792,24 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                             {fam}
                                         </button>
                                     ))}
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            onSendToNote({
+                                                title: 'Biblical Musical Instruments (Psalm 150)',
+                                                reference: 'Genesis 4:21; Psalm 150',
+                                                html: `<h2>Biblical Musical Instruments</h2>${buildAtlasHtmlTable(
+                                                    ['Instrument', 'Hebrew & Strong’s', 'Family', 'Biblical Role', 'Scripture'],
+                                                    BIBLICAL_MUSICAL_INSTRUMENTS.map((i) => [i.name, `${i.originalScript} (${i.strongsId})`, i.family, i.biblicalRole, i.scriptureRef])
+                                                )}`,
+                                                summary: '8 biblical worship instruments from David’s Kinnor to Psalm 150.',
+                                                sourceWing: 'study-vault',
+                                            })
+                                        }
+                                        className="px-2.5 py-1 rounded-xl border border-light-border dark:border-dark-border hover:border-primary text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                    >
+                                        <PenLine size={12} className="text-primary" /> Insert Table
+                                    </button>
                                 </div>
                             </div>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -783,7 +891,7 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                         Filter iconic teachings and signs of Jesus with locations, Gospels, and instant Threads Reader access.
                                     </p>
                                 </div>
-                                <div className="flex items-center gap-1">
+                                <div className="flex items-center gap-1.5 flex-wrap">
                                     {(['All', 'Parable', 'Miracle'] as const).map((f) => (
                                         <button
                                             key={f}
@@ -798,6 +906,24 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                             {f === 'All' ? `All (${PARABLES_AND_MIRACLES.length})` : `${f}s`}
                                         </button>
                                     ))}
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            onSendToNote({
+                                                title: `Parables & Miracles of Jesus (${pmFilter})`,
+                                                reference: 'Matthew · Mark · Luke · John',
+                                                html: `<h2>Parables &amp; Miracles of Jesus (${escapeAtlasHtml(pmFilter)})</h2>${buildAtlasHtmlTable(
+                                                    ['Title', 'Kind', 'Location', 'Scripture', 'Key Takeaway'],
+                                                    filteredPM.map((x) => [x.title, x.kind, x.location, x.scriptureRef, x.takeaway])
+                                                )}`,
+                                                summary: `${filteredPM.length} parables & miracles of Jesus.`,
+                                                sourceWing: 'study-vault',
+                                            })
+                                        }
+                                        className="px-2.5 py-1 rounded-xl border border-light-border dark:border-dark-border hover:border-primary text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                    >
+                                        <PenLine size={12} className="text-primary" /> Insert Table
+                                    </button>
                                 </div>
                             </div>
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -848,19 +974,39 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                         {ARCHAEOLOGY_WITNESSES.length} verified museum inscriptions &amp; ancient manuscripts from The Met (CC0), Israel Museum, Louvre, British Museum &amp; Wikimedia Commons.
                                     </p>
                                 </div>
-                                <button
-                                    type="button"
-                                    data-testid="vault-arch-media-toggle"
-                                    onClick={() => setArchMediaOptIn((v) => !v)}
-                                    className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer ${
-                                        archMediaOptIn
-                                            ? 'bg-emerald-500 text-white'
-                                            : 'bg-primary/15 text-primary border border-primary/35'
-                                    }`}
-                                >
-                                    <ShieldCheck size={14} />
-                                    {archMediaOptIn ? `Museum Photos: ON (${Object.keys(archCards).length}/${ARCHAEOLOGY_WITNESSES.length})` : 'Load Museum Photos (Opt-In)'}
-                                </button>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                    <button
+                                        type="button"
+                                        data-testid="vault-arch-media-toggle"
+                                        onClick={() => setArchMediaOptIn((v) => !v)}
+                                        className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer ${
+                                            archMediaOptIn
+                                                ? 'bg-emerald-600 text-white'
+                                                : 'bg-primary/15 text-primary border border-primary/35'
+                                        }`}
+                                    >
+                                        <ShieldCheck size={14} />
+                                        {archMediaOptIn ? `Museum Photos: ON (${Object.keys(archCards).length}/${ARCHAEOLOGY_WITNESSES.length})` : 'Load Museum Photos (Opt-In)'}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            onSendToNote({
+                                                title: 'Biblical Archaeology & Manuscript Witnesses',
+                                                reference: 'OT & NT Historical Witnesses',
+                                                html: `<h2>Biblical Archaeology &amp; Manuscript Witnesses</h2>${buildAtlasHtmlTable(
+                                                    ['Witness', 'Date', 'Museum', 'Scripture', 'Significance'],
+                                                    ARCHAEOLOGY_WITNESSES.map((w) => [w.name, w.dateApprox, w.museum, w.scriptureLink, w.significance])
+                                                )}`,
+                                                summary: `${ARCHAEOLOGY_WITNESSES.length} landmark archaeological inscriptions & biblical manuscripts.`,
+                                                sourceWing: 'study-vault',
+                                            })
+                                        }
+                                        className="px-3 py-1.5 rounded-xl border border-light-border dark:border-dark-border hover:border-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                    >
+                                        <PenLine size={12} className="text-primary" /> Insert Table
+                                    </button>
+                                </div>
                             </div>
 
                             {archLoading && (
@@ -879,13 +1025,16 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                             data-testid={`vault-arch-card-${w.id}`}
                                             className="rounded-2xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface overflow-hidden flex flex-col"
                                         >
-                                            {archMediaOptIn && wiki?.thumbnailUrl && (
+                                            {archMediaOptIn && wiki?.thumbnailUrl && !failedArchImgs[w.id] && (
                                                 <div className="w-full h-48 bg-black/15 dark:bg-black/40 relative flex items-center justify-center overflow-hidden">
                                                     <img
                                                         src={wiki.thumbnailUrl}
                                                         alt={w.name}
                                                         data-testid={`vault-arch-img-${w.id}`}
                                                         loading="eager"
+                                                        onError={() =>
+                                                            setFailedArchImgs((prev) => ({ ...prev, [w.id]: true }))
+                                                        }
                                                         className="w-full h-full object-contain"
                                                     />
                                                 </div>
@@ -911,17 +1060,24 @@ export const BiblicalStudyVaultStudio: React.FC<BiblicalStudyVaultStudioProps> =
                                                     </p>
                                                     <p className="text-xs opacity-85 leading-relaxed">{w.significance}</p>
                                                 </div>
-                                                <div className="pt-2 border-t border-light-border dark:border-dark-border flex flex-wrap items-center justify-between gap-2">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => onOpenPassage(w.bookIdx, w.chapter, w.verse)}
-                                                        className="text-[11px] font-black text-primary hover:underline cursor-pointer"
-                                                    >
-                                                        {w.scriptureLink} →
-                                                    </button>
-                                                    <span className="text-[9px] opacity-65 font-semibold">
-                                                        {wiki?.licenseLine || w.licenseNote}
-                                                    </span>
+                                                <div className="pt-2 border-t border-light-border dark:border-dark-border space-y-1">
+                                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => onOpenPassage(w.bookIdx, w.chapter, w.verse)}
+                                                            className="text-[11px] font-black text-primary hover:underline cursor-pointer"
+                                                        >
+                                                            {w.scriptureLink} →
+                                                        </button>
+                                                        <span className="text-[9px] opacity-70 font-semibold">
+                                                            {wiki?.licenseLine || w.licenseNote}
+                                                        </span>
+                                                    </div>
+                                                    {archMediaOptIn && wiki?.creditLine && (
+                                                        <p className="text-[9px] opacity-60 truncate">
+                                                            {wiki.creditLine}
+                                                        </p>
+                                                    )}
                                                 </div>
                                             </div>
                                         </div>

@@ -527,7 +527,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
     useEffect(() => {
         if (!isPersistenceSynced) return; // Wait for IndexedDB to finish loading first
 
-        if (editor && shouldSync && currentNote?.content && ydoc) {
+        if (editor && !editor.isDestroyed && shouldSync && currentNote?.content && ydoc) {
             const fragment = ydoc.getXmlFragment('default');
 
             // Get current editor HTML to compare
@@ -563,7 +563,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
 
     const { setEditor } = useUIStore();
     useEffect(() => {
-        if (editor) {
+        if (editor && !editor.isDestroyed) {
             setEditor(editor);
             return () => setEditor(null);
         }
@@ -571,7 +571,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
 
     // Sync Focus Mode with Editor (only when the target heading changes in the store)
     useEffect(() => {
-        if (editor) {
+        if (editor && !editor.isDestroyed) {
             // We only need to tell the editor to switch focus if the target changes
             // The extension's apply() method handles position mapping during edits
             editor.commands.setFocusHeading(focusedHeadingPos);
@@ -580,14 +580,14 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
 
     // Sync Tiptap editability with pulpitMode AND Presentation Follower read-only lock!
     useEffect(() => {
-        if (editor) {
+        if (editor && !editor.isDestroyed) {
             editor.setEditable(!pulpitMode && !isFollowerReadOnly);
         }
     }, [editor, pulpitMode, isFollowerReadOnly]);
 
     // Sync TipTap content when switching active note (e.g. in Pulpit Mode note switcher or Deck)
     useEffect(() => {
-        if (editor && currentNote && !shouldSync) {
+        if (editor && !editor.isDestroyed && currentNote && !shouldSync) {
             if (lastLoadedNoteIdRef.current !== currentNote.id) {
                 lastLoadedNoteIdRef.current = currentNote.id;
                 editor.commands.setContent(currentNote.content || '');
@@ -618,8 +618,9 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
 
     // Update word count stats
     useEffect(() => {
-        if (editor) {
+        if (editor && !editor.isDestroyed) {
             const updateStats = () => {
+                if (editor.isDestroyed) return;
                 const words = editor.storage.characterCount.words();
                 const characters = editor.storage.characterCount.characters();
                 setEditorStats(words || 0, characters || 0);

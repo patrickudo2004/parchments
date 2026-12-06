@@ -12,7 +12,7 @@ import { CollaborationList } from '@/components/editor/CollaborationList';
 import { useReadingPlanStore } from '@/stores/readingPlanStore';
 
 export const TopBar: React.FC = () => {
-    const { currentNote, hasStudyspace } = useNoteStore();
+    const { currentNote, hasStudyspace, setCurrentNote } = useNoteStore();
     const {
         theme, themeVariant, setThemeVariant, toggleSettingsModal, toggleSearchModal,
         isExportModalOpen, exportFormat, closeExportModal, openExportModal,
@@ -77,11 +77,11 @@ export const TopBar: React.FC = () => {
         <header className="h-14 bg-light-surface dark:bg-dark-surface border-b border-light-border dark:border-dark-border flex items-center justify-between px-4 z-[120] relative pt-[var(--safe-area-top,0px)] gap-2">
             {/* Left: Branding & Quick Study / Lectio triggers */}
             <div className="flex items-center gap-3 sm:gap-4 shrink-0">
-                <div className="flex items-center gap-2 group cursor-pointer" onClick={() => window.location.href = '/'}>
+                <div role="button" tabIndex={0} aria-label="Parchments Home" className="flex items-center gap-2 group cursor-pointer" onClick={() => setCurrentNote(null)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setCurrentNote(null); }}>
                     <div className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center shrink-0">
                         <img src="/logo.png" alt="Parchments" className="w-full h-full object-contain filter drop-shadow-md group-hover:scale-110 transition-transform" />
                     </div>
-                    <span className="font-extrabold text-lg sm:text-xl text-primary tracking-tight hidden md:block">Parchments</span>
+                    <span className="font-extrabold text-lg sm:text-xl text-primary tracking-tight hidden lg:block">Parchments</span>
                 </div>
 
                 <button
@@ -93,7 +93,7 @@ export const TopBar: React.FC = () => {
                 </button>
 
                 <button
-                    onClick={() => useReadingPlanStore.setState({ isLectioModeActive: true, activePlanId: null })}
+                    onClick={() => useReadingPlanStore.setState({ isLectioModeActive: true, activePlanId: null })} title="Guided Daily Reading Plans & Devotional Study Mode"
                     className="flex items-center gap-1.5 px-3 py-1.5 bg-primary/10 text-primary text-xs font-black uppercase tracking-widest rounded-full hover:bg-primary/20 transition-all active:scale-95 shrink-0"
                 >
                     <BookOpen size={13} />
@@ -144,7 +144,7 @@ export const TopBar: React.FC = () => {
                     </div>
                     <div className="pl-9 pr-3 py-1.5 rounded-full bg-light-background dark:bg-dark-background border border-light-border dark:border-dark-border text-xs text-light-text-disabled w-40 flex items-center justify-between transition-all hover:border-primary/50">
                         <span>Search...</span>
-                        <kbd className="text-[10px] font-bold opacity-50 px-1 py-0.5 rounded bg-white dark:bg-dark-surface border border-light-border dark:border-dark-border shadow-sm">⌘K</kbd>
+                        <kbd className="text-[10px] font-bold opacity-50 px-1 py-0.5 rounded bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border shadow-sm">Ctrl+K</kbd>
                     </div>
                 </div>
 

@@ -13,7 +13,8 @@
  *  (https://trekhleb.dev/bible-cross-references/?t=kjv), itself inspired by Chris Harrison &
  *  Christoph Römhild's BibleViz (https://www.chrisharrison.net/index.php/visualizations/BibleViz).
  */
-import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
     X,
     Compass,
@@ -52,9 +53,10 @@ import { CanonicalWallView } from './CanonicalWallView';
 import { ThreadsReaderView } from './ThreadsReaderView';
 import { MiniNoteModal, type MiniNoteVerseContext } from './MiniNoteModal';
 import { AtlasContextDrawer } from './AtlasContextDrawer';
-import { AtlasQuickSearch, type AtlasQuickSearchAction } from './AtlasQuickSearch';
+import type { AtlasQuickSearchAction } from './AtlasQuickSearch';
 import type { StudyVaultSubTab } from './BiblicalStudyVaultStudio';
 
+const AtlasQuickSearch = lazy(() => import('./AtlasQuickSearch'));
 const BibleMapStudio = lazy(() => import('./BibleMapStudio'));
 const BiblicalScaleStudio = lazy(() => import('./BiblicalScaleStudio'));
 const BiblicalLineageStudio = lazy(() => import('./BiblicalLineageStudio'));
@@ -76,6 +78,8 @@ export const ScriptureAtlasMode: React.FC = () => {
     const isDark = theme === 'dark';
     const [showThemeMenu, setShowThemeMenu] = useState(false);
     const [showStrengthTooltip, setShowStrengthTooltip] = useState(false);
+    const themeMenuRef = useRef<HTMLDivElement | null>(null);
+    const strengthTooltipRef = useRef<HTMLDivElement | null>(null);
     const [incomingNoteSnippet, setIncomingNoteSnippet] = useState<AtlasNoteSnippet | null>(null);
 
     const [graph, setGraph] = useState<AtlasChapterGraph | null>(null);
@@ -94,7 +98,15 @@ export const ScriptureAtlasMode: React.FC = () => {
     // Deep-link states for specialized wings
     const [mapInitialJourneyId, setMapInitialJourneyId] = useState<string | null>(null);
     const [mapInitialBattleId, setMapInitialBattleId] = useState<string | null>(null);
+    const [mapInitialPlaceId, setMapInitialPlaceId] = useState<string | null>(null);
+    const [scaleInitialTab, setScaleInitialTab] = useState<'blueprints' | 'converter' | 'treasury' | undefined>(undefined);
+    const [scaleInitialStructureId, setScaleInitialStructureId] = useState<string | null>(null);
+    const [lineageInitialTab, setLineageInitialTab] = useState<'lifespans' | 'trees' | 'kings' | undefined>(undefined);
+    const [lineageInitialTreeId, setLineageInitialTreeId] = useState<string | null>(null);
+    const [calendarInitialTab, setCalendarInitialTab] = useState<'live' | 'timeline' | 'feasts' | undefined>(undefined);
+    const [calendarInitialItemId, setCalendarInitialItemId] = useState<string | null>(null);
     const [vaultInitialSubTab, setVaultInitialSubTab] = useState<StudyVaultSubTab>('names');
+    const [deepLinkNonce, setDeepLinkNonce] = useState(0);
     const [isQuickSearchOpen, setIsQuickSearchOpen] = useState(false);
 
     const handleSendSnippetToNote = (snippet: AtlasNoteSnippet) => {
@@ -102,9 +114,11 @@ export const ScriptureAtlasMode: React.FC = () => {
         setIsMiniNoteOpen(true);
     };
 
-    const handleJumpToMap = (opts: { journeyId?: string; battleId?: string }) => {
+    const handleJumpToMap = (opts: { journeyId?: string; battleId?: string; placeId?: string }) => {
         setMapInitialJourneyId(opts.journeyId || null);
         setMapInitialBattleId(opts.battleId || null);
+        setMapInitialPlaceId(opts.placeId || null);
+        setDeepLinkNonce((n) => n + 1);
         setIsReadingMode(false);
         setMacroView('map');
     };
@@ -113,18 +127,28 @@ export const ScriptureAtlasMode: React.FC = () => {
         if (action.kind === 'passage') {
             handleOpenPassage(action.bookIdx, action.chapter, action.verse ?? 1);
         } else if (action.kind === 'map') {
-            handleJumpToMap({ journeyId: action.journeyId, battleId: action.battleId });
+            handleJumpToMap({ journeyId: action.journeyId, battleId: action.battleId, placeId: action.placeId });
         } else if (action.kind === 'scale') {
+            setScaleInitialTab(action.tab || 'blueprints');
+            setScaleInitialStructureId(action.structureId || null);
+            setDeepLinkNonce((n) => n + 1);
             setIsReadingMode(false);
             setMacroView('scale');
         } else if (action.kind === 'lineage') {
+            setLineageInitialTab(action.tab || 'lifespans');
+            setLineageInitialTreeId(action.treeId || null);
+            setDeepLinkNonce((n) => n + 1);
             setIsReadingMode(false);
             setMacroView('lineage');
         } else if (action.kind === 'calendar') {
+            setCalendarInitialTab(action.tab || 'live');
+            setCalendarInitialItemId(action.itemId || null);
+            setDeepLinkNonce((n) => n + 1);
             setIsReadingMode(false);
             setMacroView('calendar');
         } else if (action.kind === 'vault') {
             setVaultInitialSubTab(action.subTab);
+            setDeepLinkNonce((n) => n + 1);
             setIsReadingMode(false);
             setMacroView('vault');
         }
@@ -170,7 +194,7 @@ export const ScriptureAtlasMode: React.FC = () => {
         };
     }, [isScriptureAtlasOpen, graph]);
 
-    // Escape & Ctrl+K inside Atlas
+    // Escape, Click-Outside & Ctrl+K inside Atlas
     useEffect(() => {
         if (!isScriptureAtlasOpen) return;
         const onKey = (e: KeyboardEvent) => {
@@ -178,14 +202,29 @@ export const ScriptureAtlasMode: React.FC = () => {
                 e.preventDefault();
                 setIsQuickSearchOpen((v) => !v);
             } else if (e.key === 'Escape') {
-                if (isQuickSearchOpen) setIsQuickSearchOpen(false);
+                if (showThemeMenu) setShowThemeMenu(false);
+                else if (showStrengthTooltip) setShowStrengthTooltip(false);
+                else if (isQuickSearchOpen) setIsQuickSearchOpen(false);
                 else if (showCreditsModal) setShowCreditsModal(false);
                 else if (isContextOpen) setIsContextOpen(false);
             }
         };
+        const onPointerDown = (e: MouseEvent) => {
+            const target = e.target as Node;
+            if (showThemeMenu && themeMenuRef.current && !themeMenuRef.current.contains(target)) {
+                setShowThemeMenu(false);
+            }
+            if (showStrengthTooltip && strengthTooltipRef.current && !strengthTooltipRef.current.contains(target)) {
+                setShowStrengthTooltip(false);
+            }
+        };
         window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-    }, [isScriptureAtlasOpen, isQuickSearchOpen, showCreditsModal, isContextOpen]);
+        document.addEventListener('mousedown', onPointerDown);
+        return () => {
+            window.removeEventListener('keydown', onKey);
+            document.removeEventListener('mousedown', onPointerDown);
+        };
+    }, [isScriptureAtlasOpen, isQuickSearchOpen, showCreditsModal, isContextOpen, showThemeMenu, showStrengthTooltip]);
 
     const layout = useMemo(
         () => buildOrderedCanonLayout(canonOrder, includeNtInTanakh),
@@ -234,10 +273,10 @@ export const ScriptureAtlasMode: React.FC = () => {
         >
             {/* TOP GALLERY HEADER */}
             <header
-                className="px-3 sm:px-5 py-2.5 border-b border-light-border dark:border-dark-border bg-light-surface/95 dark:bg-dark-surface/95 flex flex-wrap items-center justify-between gap-2 shrink-0 backdrop-blur-xl z-20"
+                className="px-3 sm:px-5 py-2.5 border-b border-light-border dark:border-dark-border bg-light-surface/95 dark:bg-dark-surface/95 flex flex-wrap items-center justify-between gap-2 shrink-0 backdrop-blur-xl z-40 max-w-full overflow-x-clip"
             >
                 {/* Left: Brand & View Switcher */}
-                <div className="flex items-center gap-2.5 flex-wrap">
+                <div className="flex items-center gap-2.5 flex-wrap min-w-0 max-w-full">
                     <div className="flex items-center gap-2">
                         <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-500 shrink-0">
                             <Compass size={17} />
@@ -273,15 +312,18 @@ export const ScriptureAtlasMode: React.FC = () => {
                                     key={tab.id}
                                     type="button"
                                     data-testid={`atlas-view-${tab.id}`}
+                                    aria-label={tab.label}
+                                    title={tab.label}
                                     onClick={() => {
                                         if (tab.id === 'map') {
                                             setMapInitialJourneyId(null);
                                             setMapInitialBattleId(null);
+                                            setMapInitialPlaceId(null);
                                         }
                                         setMacroView(tab.id);
                                         setIsReadingMode(false);
                                     }}
-                                    className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                                    className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                                         active
                                             ? isDark
                                                 ? 'bg-amber-400 text-[#121212] shadow-sm'
@@ -290,7 +332,7 @@ export const ScriptureAtlasMode: React.FC = () => {
                                     }`}
                                 >
                                     <Icon size={13} />
-                                    <span className="hidden sm:inline">{tab.label}</span>
+                                    <span>{tab.label}</span>
                                 </button>
                             );
                         })}
@@ -299,8 +341,10 @@ export const ScriptureAtlasMode: React.FC = () => {
                             <button
                                 type="button"
                                 data-testid="atlas-view-reader"
+                                aria-label="Threads Reader"
+                                title="Threads Reader"
                                 onClick={() => setIsReadingMode(true)}
-                                className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                                className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                                     isReadingMode
                                         ? isDark
                                             ? 'bg-amber-400 text-[#121212] shadow-sm'
@@ -309,7 +353,7 @@ export const ScriptureAtlasMode: React.FC = () => {
                                 }`}
                             >
                                 <BookOpen size={13} />
-                                <span className="hidden sm:inline">Threads</span>
+                                <span>Threads</span>
                             </button>
                         )}
                     </div>
@@ -391,7 +435,7 @@ export const ScriptureAtlasMode: React.FC = () => {
                         <Info size={15} />
                     </button>
                     {/* 6-Theme Sanctuary Picker Dropdown */}
-                    <div className="relative">
+                    <div ref={themeMenuRef} className="relative">
                         <button
                             type="button"
                             data-testid="atlas-theme-toggle"
@@ -498,7 +542,7 @@ export const ScriptureAtlasMode: React.FC = () => {
                     </div>
 
                     {/* Link Focus / Strength Slider + ⓘ Explanation Popover */}
-                    <div className="flex items-center gap-2 relative">
+                    <div ref={strengthTooltipRef} className="flex items-center gap-2 relative">
                         <SlidersHorizontal size={12} className="opacity-65 shrink-0" />
                         <span className="text-[11px] font-semibold opacity-75">Focus:</span>
                         <span className="hidden md:inline text-[10px] opacity-55">All Links</span>
@@ -570,142 +614,163 @@ export const ScriptureAtlasMode: React.FC = () => {
                     <div className="w-full h-full flex flex-col items-center justify-center gap-3 p-6 text-center">
                         <p className="text-sm font-bold text-red-400">{graphError || 'Unable to load Atlas graph'}</p>
                     </div>
-                ) : isReadingMode && currentPassage ? (
-                    <ThreadsReaderView
-                        bookIdx={currentPassage.bookIdx}
-                        chapter={currentPassage.chapter}
-                        highlightVerse={currentPassage.verse}
-                        layout={layout}
-                        isDark={isDark}
-                        versionId={atlasVersion}
-                        onChangeVersion={setAtlasVersion}
-                        canGoBack={trailIndex >= 0}
-                        canGoForward={trailIndex < trail.length - 1}
-                        onGoBack={handleHistoryBack}
-                        onGoForward={handleHistoryForward}
-                        onReturnToAtlas={() => setIsReadingMode(false)}
-                        onNavigateToPassage={handleOpenPassage}
-                        onOpenMiniNote={(ctx) => {
-                            setMiniNoteContext(ctx);
-                            setIsMiniNoteOpen(true);
-                        }}
-                        onOpenContextDrawer={() => setIsContextOpen(true)}
-                    />
-                ) : macroView === 'halo' ? (
-                    <RadialHaloCanvas
-                        graph={graph}
-                        layout={layout}
-                        isDark={isDark}
-                        colorMode={colorMode}
-                        otNtOnly={otNtOnly}
-                        minVotes={minVotes}
-                        versionId={atlasVersion}
-                        onSelectChapter={(bIdx, ch) => handleOpenPassage(bIdx, ch, 1)}
-                    />
-                ) : macroView === 'arc' ? (
-                    <LinearArcCanvas
-                        graph={graph}
-                        layout={layout}
-                        isDark={isDark}
-                        colorMode={colorMode}
-                        otNtOnly={otNtOnly}
-                        minVotes={minVotes}
-                        versionId={atlasVersion}
-                        onSelectChapter={(bIdx, ch) => handleOpenPassage(bIdx, ch, 1)}
-                        onSwitchView={(v) => setMacroView(v)}
-                    />
-                ) : macroView === 'map' ? (
-                    <Suspense
-                        fallback={
-                            <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-xs opacity-70">
-                                <Loader2 size={24} className="animate-spin text-primary" />
-                                <span>Loading 2D Topographic Bible Map &amp; 30 Journeys...</span>
-                            </div>
-                        }
-                    >
-                        <BibleMapStudio
-                            isDark={isDark}
-                            onOpenPassage={handleOpenPassage}
-                            onSendToNote={handleSendSnippetToNote}
-                            initialJourneyId={mapInitialJourneyId}
-                            initialBattleId={mapInitialBattleId}
-                        />
-                    </Suspense>
-                ) : macroView === 'scale' ? (
-                    <Suspense
-                        fallback={
-                            <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-xs opacity-70">
-                                <Loader2 size={24} className="animate-spin text-primary" />
-                                <span>Loading Biblical Dimensions &amp; Scale Studio...</span>
-                            </div>
-                        }
-                    >
-                        <BiblicalScaleStudio
-                            isDark={isDark}
-                            onOpenPassage={handleOpenPassage}
-                            onSendToNote={handleSendSnippetToNote}
-                        />
-                    </Suspense>
-                ) : macroView === 'lineage' ? (
-                    <Suspense
-                        fallback={
-                            <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-xs opacity-70">
-                                <Loader2 size={24} className="animate-spin text-primary" />
-                                <span>Loading Biblical Genealogies, Priesthood &amp; Kings...</span>
-                            </div>
-                        }
-                    >
-                        <BiblicalLineageStudio
-                            isDark={isDark}
-                            onOpenPassage={handleOpenPassage}
-                            onSendToNote={handleSendSnippetToNote}
-                            onJumpToMap={handleJumpToMap}
-                        />
-                    </Suspense>
-                ) : macroView === 'calendar' ? (
-                    <Suspense
-                        fallback={
-                            <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-xs opacity-70">
-                                <Loader2 size={24} className="animate-spin text-primary" />
-                                <span>Loading Live Biblical, Hebrew &amp; Greek Calendar + BC→AD Timeline...</span>
-                            </div>
-                        }
-                    >
-                        <BiblicalTimelineCalendarStudio
-                            isDark={isDark}
-                            onOpenPassage={handleOpenPassage}
-                            onSendToNote={handleSendSnippetToNote}
-                            onJumpToMap={handleJumpToMap}
-                            onJumpToWing={(w) => {
-                                setIsReadingMode(false);
-                                setMacroView(w);
-                            }}
-                        />
-                    </Suspense>
-                ) : macroView === 'vault' ? (
-                    <Suspense
-                        fallback={
-                            <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-xs opacity-70">
-                                <Loader2 size={24} className="animate-spin text-primary" />
-                                <span>Loading Biblical Study Vault...</span>
-                            </div>
-                        }
-                    >
-                        <BiblicalStudyVaultStudio
-                            isDark={isDark}
-                            versionId={atlasVersion}
-                            initialSubTab={vaultInitialSubTab}
-                            onOpenPassage={handleOpenPassage}
-                            onSendToNote={handleSendSnippetToNote}
-                        />
-                    </Suspense>
                 ) : (
-                    <CanonicalWallView
-                        graph={graph}
-                        layout={layout}
-                        isDark={isDark}
-                        onSelectChapter={(bIdx, ch) => handleOpenPassage(bIdx, ch, 1)}
-                    />
+                    <>
+                        {/* Keep active Atlas Studio mounted when reading Threads so "Back to Atlas" preserves exact state! */}
+                        <div className={isReadingMode && currentPassage ? 'hidden' : 'w-full h-full'}>
+                            {macroView === 'halo' ? (
+                                <RadialHaloCanvas
+                                    graph={graph}
+                                    layout={layout}
+                                    isDark={isDark}
+                                    colorMode={colorMode}
+                                    otNtOnly={otNtOnly}
+                                    minVotes={minVotes}
+                                    versionId={atlasVersion}
+                                    onSelectChapter={(bIdx, ch) => handleOpenPassage(bIdx, ch, 1)}
+                                />
+                            ) : macroView === 'arc' ? (
+                                <LinearArcCanvas
+                                    graph={graph}
+                                    layout={layout}
+                                    isDark={isDark}
+                                    colorMode={colorMode}
+                                    otNtOnly={otNtOnly}
+                                    minVotes={minVotes}
+                                    versionId={atlasVersion}
+                                    onSelectChapter={(bIdx, ch) => handleOpenPassage(bIdx, ch, 1)}
+                                    onSwitchView={(v) => setMacroView(v)}
+                                />
+                            ) : macroView === 'map' ? (
+                                <Suspense
+                                    fallback={
+                                        <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-xs opacity-70">
+                                            <Loader2 size={24} className="animate-spin text-primary" />
+                                            <span>Loading 2D Topographic Bible Map &amp; 31 Journeys...</span>
+                                        </div>
+                                    }
+                                >
+                                    <BibleMapStudio
+                                        isDark={isDark}
+                                        onOpenPassage={handleOpenPassage}
+                                        onSendToNote={handleSendSnippetToNote}
+                                        initialJourneyId={mapInitialJourneyId}
+                                        initialBattleId={mapInitialBattleId}
+                                        initialPlaceId={mapInitialPlaceId}
+                                        deepLinkNonce={deepLinkNonce}
+                                    />
+                                </Suspense>
+                            ) : macroView === 'scale' ? (
+                                <Suspense
+                                    fallback={
+                                        <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-xs opacity-70">
+                                            <Loader2 size={24} className="animate-spin text-primary" />
+                                            <span>Loading Biblical Dimensions &amp; Scale Studio...</span>
+                                        </div>
+                                    }
+                                >
+                                    <BiblicalScaleStudio
+                                        isDark={isDark}
+                                        onOpenPassage={handleOpenPassage}
+                                        onSendToNote={handleSendSnippetToNote}
+                                        initialTab={scaleInitialTab}
+                                        initialStructureId={scaleInitialStructureId}
+                                        deepLinkNonce={deepLinkNonce}
+                                    />
+                                </Suspense>
+                            ) : macroView === 'lineage' ? (
+                                <Suspense
+                                    fallback={
+                                        <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-xs opacity-70">
+                                            <Loader2 size={24} className="animate-spin text-primary" />
+                                            <span>Loading Biblical Genealogies, Priesthood &amp; Kings...</span>
+                                        </div>
+                                    }
+                                >
+                                    <BiblicalLineageStudio
+                                        isDark={isDark}
+                                        onOpenPassage={handleOpenPassage}
+                                        onSendToNote={handleSendSnippetToNote}
+                                        onJumpToMap={handleJumpToMap}
+                                        initialTab={lineageInitialTab}
+                                        initialTreeId={lineageInitialTreeId}
+                                        deepLinkNonce={deepLinkNonce}
+                                    />
+                                </Suspense>
+                            ) : macroView === 'calendar' ? (
+                                <Suspense
+                                    fallback={
+                                        <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-xs opacity-70">
+                                            <Loader2 size={24} className="animate-spin text-primary" />
+                                            <span>Loading Live Biblical, Hebrew &amp; Greek Calendar + BC→AD Timeline...</span>
+                                        </div>
+                                    }
+                                >
+                                    <BiblicalTimelineCalendarStudio
+                                        isDark={isDark}
+                                        onOpenPassage={handleOpenPassage}
+                                        onSendToNote={handleSendSnippetToNote}
+                                        onJumpToMap={handleJumpToMap}
+                                        onJumpToWing={(w) => {
+                                            setIsReadingMode(false);
+                                            setMacroView(w);
+                                        }}
+                                        initialTab={calendarInitialTab}
+                                        initialItemId={calendarInitialItemId}
+                                        deepLinkNonce={deepLinkNonce}
+                                    />
+                                </Suspense>
+                            ) : macroView === 'vault' ? (
+                                <Suspense
+                                    fallback={
+                                        <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-xs opacity-70">
+                                            <Loader2 size={24} className="animate-spin text-primary" />
+                                            <span>Loading Biblical Study Vault...</span>
+                                        </div>
+                                    }
+                                >
+                                    <BiblicalStudyVaultStudio
+                                        isDark={isDark}
+                                        versionId={atlasVersion}
+                                        initialSubTab={vaultInitialSubTab}
+                                        deepLinkNonce={deepLinkNonce}
+                                        onOpenPassage={handleOpenPassage}
+                                        onSendToNote={handleSendSnippetToNote}
+                                    />
+                                </Suspense>
+                            ) : (
+                                <CanonicalWallView
+                                    graph={graph}
+                                    layout={layout}
+                                    isDark={isDark}
+                                    onSelectChapter={(bIdx, ch) => handleOpenPassage(bIdx, ch, 1)}
+                                />
+                            )}
+                        </div>
+
+                        {isReadingMode && currentPassage && (
+                            <ThreadsReaderView
+                                bookIdx={currentPassage.bookIdx}
+                                chapter={currentPassage.chapter}
+                                highlightVerse={currentPassage.verse}
+                                layout={layout}
+                                isDark={isDark}
+                                versionId={atlasVersion}
+                                onChangeVersion={setAtlasVersion}
+                                canGoBack={trailIndex >= 0}
+                                canGoForward={trailIndex < trail.length - 1}
+                                onGoBack={handleHistoryBack}
+                                onGoForward={handleHistoryForward}
+                                onReturnToAtlas={() => setIsReadingMode(false)}
+                                onNavigateToPassage={handleOpenPassage}
+                                onOpenMiniNote={(ctx) => {
+                                    setMiniNoteContext(ctx);
+                                    setIsMiniNoteOpen(true);
+                                }}
+                                onOpenContextDrawer={() => setIsContextOpen(true)}
+                            />
+                        )}
+                    </>
                 )}
             </div>
 
@@ -742,33 +807,37 @@ export const ScriptureAtlasMode: React.FC = () => {
                 </footer>
             )}
 
-            {/* CREDITS & INSPIRATION POPOVER MODAL */}
-            {showCreditsModal && (
+            {/* CREDITS & INSPIRATION POPOVER MODAL (Portaled above all Atlas chrome) */}
+            {showCreditsModal && typeof document !== 'undefined' && createPortal(
                 <div
                     data-testid="atlas-credits-modal"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="About Scripture Atlas and Credits"
                     onClick={() => setShowCreditsModal(false)}
-                    className="fixed inset-0 z-[180] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+                    className="fixed inset-0 z-[188] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
                 >
                     <div
                         onClick={(e) => e.stopPropagation()}
-                        className={`w-full max-w-md rounded-2xl border p-5 shadow-2xl space-y-3.5 ${
+                        className={`w-full max-w-lg max-h-[85vh] overflow-y-auto custom-scrollbar rounded-2xl border p-5 shadow-2xl space-y-3.5 ${
                             isDark
                                 ? 'bg-[#11172b] border-white/15 text-white'
                                 : 'bg-[#fffdf8] border-amber-900/20 text-[#241a0e]'
                         }`}
                     >
                         <div className="flex items-center justify-between">
-                            <h3 className="font-black text-sm tracking-tight">About Scripture Atlas &amp; Credits</h3>
+                            <h3 className="font-black text-sm tracking-tight">About Scripture Atlas &amp; Data Licenses</h3>
                             <button
                                 type="button"
                                 onClick={() => setShowCreditsModal(false)}
+                                aria-label="Close Credits Modal"
                                 className="p-1 rounded-full hover:bg-current/10 cursor-pointer"
                             >
                                 <X size={16} />
                             </button>
                         </div>
                         <p className="text-xs leading-relaxed opacity-85">
-                            Parchments&apos; experimental <strong>Scripture Atlas</strong> combines a custom 60 FPS Radial Halo Ring, Canonical Library Wall, and interactive Arc &amp; Thread views over your offline Treasury of Scripture Knowledge cross-reference dataset ({graph?.totalVerseLinks.toLocaleString() || '310,231'} weighted links).
+                            Parchments&apos; <strong>Scripture Atlas Lab</strong> combines a 60 FPS Radial Halo Ring, Canonical Library Wall, 2D Topographic Bible Map, Architectural Scale Studio, Genealogies &amp; Kings, Live Biblical/Hebrew/Greek Calendar, and Study Vault over your offline cross-reference graph ({graph?.totalVerseLinks.toLocaleString() || '310,231'} weighted links).
                         </p>
                         <div
                             className={`rounded-xl p-3.5 border space-y-2 text-xs ${
@@ -800,19 +869,57 @@ export const ScriptureAtlasMode: React.FC = () => {
                                 .
                             </p>
                         </div>
-                        <p className="text-[11px] opacity-70 leading-relaxed">
-                            Built 100% inside Parchments using your offline encrypted Bible library, OpenBible.info Cross-References &amp; Geocoding (CC BY 4.0), Natural Earth 1:50m physical &amp; country vectors (CC0 Public Domain), Theographic Bible Metadata (CC BY-SA 4.0), STEPBible Strong&apos;s Lexicon (CC BY 4.0), original Parchments architectural cutaway plates, opt-in OpenStreetMap &amp; CARTO map tiles, opt-in The Metropolitan Museum of Art Open Access (CC0) &amp; Wikimedia Commons public-domain/CC photography, and optional live spot/FX feeds via gold-api.com &amp; open.er-api.com.
-                        </p>
+                        <div className="space-y-1.5 text-[11px] opacity-80 leading-relaxed">
+                            <p className="font-bold text-[10px] uppercase tracking-wider opacity-70">Open Datasets &amp; Opt-In APIs</p>
+                            <ul className="list-disc pl-4 space-y-1">
+                                <li>
+                                    <a href="https://www.openbible.info/labs/cross-references/" target="_blank" rel="noreferrer" className="underline hover:text-amber-500">OpenBible.info Cross-References &amp; Geocoding</a>{' '}
+                                    (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer" className="underline">CC BY 4.0</a>)
+                                </li>
+                                <li>
+                                    <a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer" className="underline hover:text-amber-500">Natural Earth 1:50m Physical &amp; Country Vectors</a> (CC0 Public Domain)
+                                </li>
+                                <li>
+                                    <a href="https://www.stepbible.org/" target="_blank" rel="noreferrer" className="underline hover:text-amber-500">STEPBible Strong&apos;s Lexicon</a>{' '}
+                                    (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer" className="underline">CC BY 4.0</a>) &amp;{' '}
+                                    <a href="https://github.com/robertrouse/theographic-bible-metadata" target="_blank" rel="noreferrer" className="underline hover:text-amber-500">Theographic Bible Metadata</a>{' '}
+                                    (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" className="underline">CC BY-SA 4.0</a>)
+                                </li>
+                                <li>
+                                    Opt-in Live Modern Map Tiles:{' '}
+                                    <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline hover:text-amber-500">© OpenStreetMap contributors (ODbL)</a> &amp;{' '}
+                                    <a href="https://carto.com/attributions" target="_blank" rel="noreferrer" className="underline hover:text-amber-500">© CARTO</a> (non-commercial opt-in basemap)
+                                </li>
+                                <li>
+                                    Opt-in Museum Photography:{' '}
+                                    <a href="https://www.metmuseum.org/about-the-met/policies-and-documents/open-access" target="_blank" rel="noreferrer" className="underline hover:text-amber-500">The Metropolitan Museum of Art Open Access (CC0 1.0)</a> &amp;{' '}
+                                    <a href="https://commons.wikimedia.org/" target="_blank" rel="noreferrer" className="underline hover:text-amber-500">Wikimedia Commons</a> (individual credits &amp; licenses shown on each card)
+                                </li>
+                                <li>
+                                    Opt-in Live Currency &amp; Metals:{' '}
+                                    <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer" className="underline hover:text-amber-500">Rates By Exchange Rate API</a> &amp;{' '}
+                                    <a href="https://gold-api.com" target="_blank" rel="noreferrer" className="underline hover:text-amber-500">gold-api.com</a>
+                                </li>
+                                <li>
+                                    Architectural Cutaway Plates: Original Parchments Editorial Illustrations.
+                                </li>
+                            </ul>
+                        </div>
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
 
-            {/* Unified Cross-Wing Atlas Quick-Jump Search Modal (z-[185]) */}
-            <AtlasQuickSearch
-                isOpen={isQuickSearchOpen}
-                onClose={() => setIsQuickSearchOpen(false)}
-                onSelect={handleQuickSearchAction}
-            />
+            {/* Unified Cross-Wing Atlas Quick-Jump Search Modal (Lazy-loaded, Portaled z-[190]) */}
+            {isQuickSearchOpen && (
+                <Suspense fallback={null}>
+                    <AtlasQuickSearch
+                        isOpen={isQuickSearchOpen}
+                        onClose={() => setIsQuickSearchOpen(false)}
+                        onSelect={handleQuickSearchAction}
+                    />
+                </Suspense>
+            )}
 
             {/* Floating Draggable & Resizable Mini Note Modal (z-[175]) */}
             <MiniNoteModal

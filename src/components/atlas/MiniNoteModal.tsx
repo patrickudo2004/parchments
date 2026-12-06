@@ -11,6 +11,7 @@
  *  - 1-click "Pin to Research" shortcut
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, useDragControls } from 'framer-motion';
 import {
     X,
@@ -48,8 +49,10 @@ interface MiniNoteModalProps {
     onClose: () => void;
     contextVerse?: MiniNoteVerseContext | null;
     incomingSnippet?: AtlasNoteSnippet | null;
-    /** Optional initial note ID to open immediately in Browse & Edit mode (e.g. Lectio daily journal!) */
+    /** Optional initial note ID to open immediately in Browse & Edit mode */
     initialNoteId?: string | null;
+    /** When true (e.g. Lectio Float Note), never hijack or overwrite the docked global currentNote! */
+    preserveCurrentNote?: boolean;
     /** Optional header subtitle override */
     subtitle?: string;
 }
@@ -60,6 +63,7 @@ export const MiniNoteModal: React.FC<MiniNoteModalProps> = ({
     contextVerse,
     incomingSnippet = null,
     initialNoteId = null,
+    preserveCurrentNote = false,
     subtitle = 'Access, edit, or jot notes without leaving your passage',
 }) => {
     const constraintsRef = useRef<HTMLDivElement | null>(null);
@@ -139,11 +143,33 @@ export const MiniNoteModal: React.FC<MiniNoteModalProps> = ({
         );
     }, [workspaceItems, searchQuery]);
 
-    // Load a specific note into Browse & Edit editor
+    // Auto-sync targetNoteId if search filter hides the currently selected append target
+    useEffect(() => {
+        if (mode !== 'append') return;
+        if (filteredWorkspaceItems.length > 0 && !filteredWorkspaceItems.some((w) => w.id === targetNoteId)) {
+            setTargetNoteId(filteredWorkspaceItems[0].id);
+        }
+    }, [mode, filteredWorkspaceItems, targetNoteId]);
+
+    // Escape key dismissal
+    useEffect(() => {
+        if (!isOpen) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                e.stopPropagation();
+                onClose();
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [isOpen, onClose]);
+
+    // Load a specific note into Browse & Edit editor without hijacking docked Lectio journal when preserveCurrentNote is set
     const loadWorkspaceNoteForEdit = async (noteId: string) => {
         const item = workspaceItems.find((w) => w.id === noteId);
         if (!item) return;
         setLoadingNote(true);
+        const snapshotCurrent = preserveCurrentNote ? useNoteStore.getState().currentNote : null;
         try {
             if (item.isLocal) {
                 await openLocalFile(item.localItem);
@@ -153,8 +179,13 @@ export const MiniNoteModal: React.FC<MiniNoteModalProps> = ({
                     setTitle(loaded.title || item.title);
                     setBody(noteHtmlToEditableMarkdown(loaded.content || ''));
                 }
+                if (preserveCurrentNote && snapshotCurrent && snapshotCurrent.id !== loaded?.id) {
+                    setCurrentNote(snapshotCurrent);
+                }
             } else {
-                setCurrentNote(item.note);
+                if (!preserveCurrentNote) {
+                    setCurrentNote(item.note);
+                }
                 setEditingNoteId(item.note.id);
                 setTitle(item.note.title || '');
                 setBody(noteHtmlToEditableMarkdown(item.note.content || ''));
@@ -167,9 +198,12 @@ export const MiniNoteModal: React.FC<MiniNoteModalProps> = ({
         }
     };
 
-    // Sync opening context (incoming snippet, verse, or initial note ID for Lectio!)
+    // Sync opening context (incoming snippet, verse, or initial note ID!)
     useEffect(() => {
-        if (!isOpen) return;
+        if (!isOpen) {
+            setEditingNoteId(null);
+            return;
+        }
         setJustSaved(false);
 
         if (incomingSnippet) {
@@ -186,7 +220,7 @@ export const MiniNoteModal: React.FC<MiniNoteModalProps> = ({
             setTitle(`Study Note — ${contextVerse.reference}`);
         }
 
-        if (initialNoteId && !editingNoteId) {
+        if (initialNoteId && !preserveCurrentNote) {
             const exists = workspaceItems.some((w) => w.id === initialNoteId);
             if (exists) {
                 setMode('browse');
@@ -198,7 +232,7 @@ export const MiniNoteModal: React.FC<MiniNoteModalProps> = ({
             setTargetNoteId(initialNoteId || currentNote?.id || workspaceItems[0].id);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isOpen, contextVerse?.reference, incomingSnippet?.title, incomingSnippet?.reference, initialNoteId]);
+    }, [isOpen, contextVerse?.reference, incomingSnippet?.title, incomingSnippet?.reference, initialNoteId, preserveCurrentNote]);
 
     // Pointer resize listeners on Desktop
     useEffect(() => {
@@ -318,6 +352,7 @@ export const MiniNoteModal: React.FC<MiniNoteModalProps> = ({
                 if (isMobile) closeLeftSidebar();
             }
 
+            const snapshotCurrent = preserveCurrentNote ? useNoteStore.getState().currentNote : null;
             const attachmentsHtml = buildAttachmentsHtml();
 
             if (mode === 'browse' && editingNoteId) {
@@ -325,6 +360,9 @@ export const MiniNoteModal: React.FC<MiniNoteModalProps> = ({
                 const finalHtml = attachmentsHtml ? `${bodyHtml}\n<hr/>\n${attachmentsHtml}` : bodyHtml;
                 const finalTitle = title.trim() || 'Untitled Note';
                 await saveCurrentNote(finalTitle, finalHtml, editingNoteId);
+                if (preserveCurrentNote && snapshotCurrent && snapshotCurrent.id !== editingNoteId) {
+                    setCurrentNote(snapshotCurrent);
+                }
                 showToast(`Updated "${finalTitle}"!`, 'success');
                 setAttachedVerses([]);
                 setAttachedSnippets([]);
@@ -339,16 +377,22 @@ export const MiniNoteModal: React.FC<MiniNoteModalProps> = ({
                         const loaded = useNoteStore.getState().currentNote;
                         if (loaded) {
                             const combined = `${loaded.content || ''}\n<hr/>\n${snippetHtml}\n<p></p>`;
-                            setCurrentNote({ ...loaded, content: combined });
                             await saveCurrentNote(loaded.title, combined, loaded.id);
+                            if (preserveCurrentNote && snapshotCurrent && snapshotCurrent.id !== loaded.id) {
+                                setCurrentNote(snapshotCurrent);
+                            } else {
+                                setCurrentNote({ ...loaded, content: combined });
+                            }
                             showToast(`Appended to "${loaded.title}"!`, 'success');
                         }
                     } else {
                         const target = useNoteStore.getState().notes.find((n) => n.id === targetNoteId);
                         if (target) {
                             const combined = `${target.content || ''}\n<hr/>\n${snippetHtml}\n<p></p>`;
-                            setCurrentNote({ ...target, content: combined });
                             await saveCurrentNote(target.title, combined, target.id);
+                            if (!preserveCurrentNote || snapshotCurrent?.id === target.id) {
+                                setCurrentNote({ ...target, content: combined });
+                            }
                             showToast(`Appended to "${target.title}"!`, 'success');
                         }
                     }
@@ -366,10 +410,15 @@ export const MiniNoteModal: React.FC<MiniNoteModalProps> = ({
                 const created = await createNote(null, finalTitle);
                 if (created) {
                     const fullHtml = `<h1>${escapeAtlasHtml(finalTitle)}</h1>\n${snippetHtml}\n<p></p>`;
-                    setCurrentNote({ ...created, title: finalTitle, content: fullHtml });
                     await saveCurrentNote(finalTitle, fullHtml, created.id);
+                    if (preserveCurrentNote && snapshotCurrent) {
+                        setCurrentNote(snapshotCurrent);
+                    } else {
+                        setCurrentNote({ ...created, title: finalTitle, content: fullHtml });
+                    }
                     showToast(`Saved "${finalTitle}" to your workspace!`, 'success');
                 }
+                setTitle('');
                 setBody('');
                 setAttachedVerses([]);
                 setAttachedSnippets([]);
@@ -385,11 +434,11 @@ export const MiniNoteModal: React.FC<MiniNoteModalProps> = ({
         }
     };
 
-    return (
+    const modalContent = (
         <div
             ref={constraintsRef}
             data-testid="mini-note-modal"
-            className={`fixed inset-0 z-[175] pointer-events-none flex justify-center ${
+            className={`fixed inset-0 z-[182] pointer-events-none flex justify-center ${
                 isMobile ? 'items-end' : 'items-center'
             }`}
         >
@@ -784,4 +833,7 @@ export const MiniNoteModal: React.FC<MiniNoteModalProps> = ({
             </motion.div>
         </div>
     );
+
+    if (typeof document === 'undefined') return modalContent;
+    return createPortal(modalContent, document.body);
 };

@@ -380,7 +380,7 @@ export const BIBLICAL_MONTHS: BiblicalMonthDef[] = [
         datedEvents: [
             { day: 1, title: 'High Priest Aaron Passes on Mount Hor (Age 123) · Ezra Arrives in Jerusalem', scriptureRef: 'Num 33:38; Ezra 7:9', bookIdx: 3, chapter: 33, verse: 38, kind: 'history' },
             { day: 7, title: 'Nebuzaradan Enters Jerusalem to Burn the Temple', scriptureRef: '2 Kings 25:8–9', bookIdx: 11, chapter: 25, verse: 8, kind: 'fast' },
-            { day: 9, title: 'Tisha B’Av — Destruction of Both First (586 BC) & Second (AD 70) Temples', scriptureRef: 'Jer 52:12; Zech 7:3', bookIdx: 23, chapter: 52, verse: 12, kind: 'fast' },
+            { day: 9, title: 'Tisha B’Av — Traditional Fast for First (586 BC, 2 Kgs 25:8 / Jer 52:12) & Second (AD 70) Temples', scriptureRef: 'Jer 52:12; Zech 7:3', bookIdx: 23, chapter: 52, verse: 12, kind: 'fast' },
             { day: 15, title: 'Tu B’Av — Ancient Joyful Vineyard Festival', scriptureRef: 'Judges 21:19–21', bookIdx: 6, chapter: 21, verse: 21, kind: 'feast' },
         ],
         scriptureRef: 'Ezra 7:8–9; 2 Kings 25:8', bookIdx: 14, chapter: 7, verse: 9,
@@ -421,7 +421,7 @@ export const BIBLICAL_MONTHS: BiblicalMonthDef[] = [
         biblicalEvents: ['Solomon completes the First Temple after 7 years (1 Kgs 6:38)', 'Jeroboam I institutes unauthorized rival feast in Israel (1 Kgs 12:32)'],
         feastsInMonth: ['No biblical festivals (quiet agricultural sowing)'],
         datedEvents: [
-            { day: 1, title: 'Solomon Completes the First Temple (Month of Bul, 7 Years Built)', scriptureRef: '1 Kings 6:38', bookIdx: 10, chapter: 6, verse: 38, kind: 'history' },
+            { day: 1, title: 'Solomon Completes the First Temple (Month of Bul — exact day unspecified in 1 Kgs 6:38)', scriptureRef: '1 Kings 6:38', bookIdx: 10, chapter: 6, verse: 38, kind: 'history' },
             { day: 15, title: 'Jeroboam I Sets Up Unauthorized Counterfeit Feast at Bethel', scriptureRef: '1 Kings 12:32–33', bookIdx: 10, chapter: 12, verse: 32, kind: 'history' },
         ],
         scriptureRef: '1 Kings 6:38', bookIdx: 10, chapter: 6, verse: 38,
@@ -522,6 +522,7 @@ export interface LiveCalendarComparison {
     hebrewDay: number;
     hebrewMonthRaw: string;
     hebrewYear: number;
+    firstDayWeekday: number; // 0 (Sun) .. 6 (Sat) for the 1st of the active Hebrew month
     monthDef: BiblicalMonthDef;
     isLeapAdarII: boolean;
     olympiadNote: string;
@@ -643,7 +644,14 @@ export function convertGregorianToBiblicalCalendars(date: Date): LiveCalendarCom
                 });
             }
         }
-        const extra = extraObservances.find((e) => e.sacredMonth === hp.sacredNumber && e.day === hp.day);
+        const normProbeMonth = hp.monthRaw.toLowerCase().trim();
+        const isAdarI = normProbeMonth === 'adar i' || normProbeMonth === 'adar 1';
+        const extra = extraObservances.find(
+            (e) =>
+                e.sacredMonth === hp.sacredNumber &&
+                e.day === hp.day &&
+                !(e.sacredMonth === 12 && isAdarI)
+        );
         if (extra && !seenUpcoming.has(extra.name) && upcomingFeasts.length < 4) {
             seenUpcoming.add(extra.name);
             upcomingFeasts.push({
@@ -671,11 +679,24 @@ export function convertGregorianToBiblicalCalendars(date: Date): LiveCalendarCom
         day: 'numeric',
     });
 
-    // Ancient Greek Olympiad calculation (1st Olympiad began Summer 776 BC!)
+    // Ancient Greek Olympiad calculation (1st Olympiad began Summer ~July 776 BC, 4-year cycle, no Year 0)
+    const formatOrdinal = (n: number): string => {
+        const mod100 = n % 100;
+        if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+        const mod10 = n % 10;
+        if (mod10 === 1) return `${n}st`;
+        if (mod10 === 2) return `${n}nd`;
+        if (mod10 === 3) return `${n}rd`;
+        return `${n}th`;
+    };
     const gYear = safeDate.getFullYear();
-    const yearsSince776BC = gYear + 775; // no year 0
+    const olympiadStartYear = safeDate.getMonth() < 6 ? gYear - 1 : gYear;
+    const yearsSince776BC = Math.max(0, olympiadStartYear + 775); // no year 0: AD 1 summer = 776 yrs after 776 BC
     const olympiadNum = Math.floor(yearsSince776BC / 4) + 1;
     const olympiadYr = (yearsSince776BC % 4) + 1;
+
+    // Exact weekday (0=Sun..6=Sat) of Day 1 of the active Hebrew month
+    const firstDayWeekday = (((dow - ((cur.day - 1) % 7)) % 7) + 7) % 7;
 
     return {
         gregorianDate: safeDate,
@@ -686,9 +707,10 @@ export function convertGregorianToBiblicalCalendars(date: Date): LiveCalendarCom
         hebrewDay: cur.day,
         hebrewMonthRaw: cur.monthRaw,
         hebrewYear: cur.year,
+        firstDayWeekday,
         monthDef,
         isLeapAdarII: cur.isLeapAdarII,
-        olympiadNote: `${olympiadNum}th Olympiad, Year ${olympiadYr} (reckoned from 776 BC)`,
+        olympiadNote: `${formatOrdinal(olympiadNum)} Olympiad, Year ${olympiadYr} (reckoned from Summer 776 BC)`,
         nextFeast,
         upcomingFeasts,
     };

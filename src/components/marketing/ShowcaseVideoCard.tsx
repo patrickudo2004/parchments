@@ -3,11 +3,12 @@ import { Volume2, VolumeX, RotateCcw } from 'lucide-react';
 import { APP_VERSION } from '@/lib/version';
 
 const TOUR_CHAPTERS = [
-    { label: '1. Scripture Scan & Hover', sec: 1 },
-    { label: '2. Dark Mode & [[Auto-Quote]]', sec: 9.5 },
-    { label: '3. Greek/Hebrew & 500k TSK', sec: 15.5 },
-    { label: '4. Offline Theological Voice AI', sec: 21 },
-    { label: '5. Sunday Pulpit Teleprompter', sec: 25 },
+    { label: '1. Scripture Atlas: Halo, Arc & Map', sec: 2.6 },
+    { label: '2. Scale Cutaways & Patriarchs', sec: 12.0 },
+    { label: '3. Tables, Notes & 6 Themes', sec: 21.0 },
+    { label: '4. STEPBible Greek/Hebrew & 500k TSK', sec: 29.5 },
+    { label: '5. Lectio Divina & Ctrl+K Search', sec: 36.5 },
+    { label: '6. Voice AI, Pulpit & Air-Gap QR', sec: 43.0 },
 ];
 
 export const ShowcaseVideoCard: React.FC = () => {
@@ -41,7 +42,7 @@ export const ShowcaseVideoCard: React.FC = () => {
                         <span className="w-2.5 h-2.5 rounded-full bg-amber-500/80" />
                         <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/80" />
                         <span className="ml-2 font-mono text-[11px] text-white/70 font-semibold">
-                            🎬 30-Second Guided Product Tour (v{APP_VERSION})
+                            🎬 54-Second Full Product Showcase (v{APP_VERSION})
                         </span>
                     </div>
 
@@ -54,17 +55,17 @@ export const ShowcaseVideoCard: React.FC = () => {
                                     ? 'bg-primary text-black hover:scale-105 shadow-lg shadow-primary/25'
                                     : 'bg-white/15 text-white border border-white/20 hover:bg-white/25'
                             }`}
-                            aria-label={isTourMuted ? 'Unmute guided voiceover tour' : 'Mute guided tour audio'}
+                            aria-label={isTourMuted ? 'Unmute product showcase soundtrack' : 'Mute product showcase soundtrack'}
                         >
                             {isTourMuted ? (
                                 <>
                                     <VolumeX size={15} />
-                                    <span>Unmute Voiceover Tour</span>
+                                    <span>Unmute Soundtrack</span>
                                 </>
                             ) : (
                                 <>
                                     <Volume2 size={15} className="text-primary" />
-                                    <span>Voiceover Active (Tap to Mute)</span>
+                                    <span>Soundtrack Active (Tap to Mute)</span>
                                 </>
                             )}
                         </button>

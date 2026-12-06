@@ -33,6 +33,7 @@ export const MarketingLayout: React.FC<MarketingLayoutProps> = ({ children }) =>
                     </a>
 
                     <div className="hidden md:flex items-center gap-6 lg:gap-8">
+                        <a href="/features" className="text-sm font-medium text-white/60 hover:text-white transition-colors">Features</a>
                         <a href="/#scenarios" onClick={(e) => handleSectionLink(e, 'scenarios')} className="text-sm font-medium text-white/60 hover:text-white transition-colors">Scenarios</a>
                         <a href="/#comparison" onClick={(e) => handleSectionLink(e, 'comparison')} className="text-sm font-medium text-white/60 hover:text-white transition-colors">Comparison</a>
                         <a href="/guide" className="text-sm font-medium text-white/60 hover:text-white transition-colors">Guide</a>
@@ -52,6 +53,12 @@ export const MarketingLayout: React.FC<MarketingLayoutProps> = ({ children }) =>
 
                     <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
                         <a
+                            href="/features"
+                            className="md:hidden px-2 py-1.5 text-[11px] font-semibold text-white/75 hover:text-white transition-colors whitespace-nowrap"
+                        >
+                            Features
+                        </a>
+                        <a
                             href="/guide"
                             className="md:hidden px-2 py-1.5 text-[11px] font-semibold text-white/70 hover:text-white transition-colors whitespace-nowrap"
                         >
@@ -59,7 +66,7 @@ export const MarketingLayout: React.FC<MarketingLayoutProps> = ({ children }) =>
                         </a>
                         <a
                             href="/releases"
-                            className="md:hidden px-2 py-1.5 text-[11px] font-semibold text-white/70 hover:text-white transition-colors whitespace-nowrap"
+                            className="hidden sm:inline-block md:hidden px-2 py-1.5 text-[11px] font-semibold text-white/70 hover:text-white transition-colors whitespace-nowrap"
                         >
                             Releases
                         </a>
@@ -155,6 +162,7 @@ export const MarketingLayout: React.FC<MarketingLayoutProps> = ({ children }) =>
                         <div>
                             <h4 className="text-xs font-bold uppercase tracking-widest text-primary mb-6">Product</h4>
                             <ul className="space-y-4 text-sm text-white/40">
+                                <li><a href="/features" className="hover:text-white transition-colors text-white/70 font-medium">All Features & Screenshots</a></li>
                                 <li><a href="/#scenarios" onClick={(e) => handleSectionLink(e, 'scenarios')} className="hover:text-white transition-colors">Study Scenarios</a></li>
                                 <li><a href="/guide" className="hover:text-white transition-colors">User Guide & Video Tour</a></li>
                                 <li><a href="/releases" className="hover:text-white transition-colors">Releases & Updates</a></li>

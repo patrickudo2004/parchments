@@ -367,12 +367,13 @@ export const LandingPage: React.FC = () => {
                                 </a>
 
                                 <a
-                                    href="/guide"
-                                    className="group min-h-[56px] px-7 py-4 bg-white/5 text-white font-black rounded-2xl border border-white/10 flex items-center gap-3 hover:bg-white hover:text-black transition-all hover:scale-105 active:scale-95 shadow-2xl shadow-white/5 cursor-pointer touch-manipulation"
-                                    aria-label="Read the Parchments User Guide and feature documentation"
+                                    href="/features"
+                                    className="group min-h-[56px] px-7 py-4 bg-white/5 text-white font-black rounded-2xl border border-white/15 flex items-center gap-3 hover:bg-white hover:text-black transition-all hover:scale-105 active:scale-95 shadow-2xl shadow-white/5 cursor-pointer touch-manipulation"
+                                    aria-label="Explore all Parchments features with full-resolution screenshots"
                                 >
                                     <Layout size={22} aria-hidden="true" />
-                                    <span>User Guide</span>
+                                    <span>Explore All Features</span>
+                                    <ArrowRight size={18} aria-hidden="true" />
                                 </a>
                             </div>
 
@@ -484,8 +485,23 @@ export const LandingPage: React.FC = () => {
                             </div>
 
                             {/* Widescreen Guided Product Tour Video Showcase */}
-                            <div className="pt-10 w-full">
+                            <div className="pt-10 w-full space-y-5">
                                 <ShowcaseVideoCard />
+                                <div className="flex flex-wrap items-center justify-center gap-3 text-sm">
+                                    <a
+                                        href="/features"
+                                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/5 hover:bg-primary hover:text-[#121212] text-white/85 border border-white/10 hover:border-primary font-bold transition-all"
+                                    >
+                                        <span>Browse Every Feature & Live Screenshot</span>
+                                        <ArrowRight size={15} aria-hidden="true" />
+                                    </a>
+                                    <a
+                                        href="/guide"
+                                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-transparent hover:bg-white/5 text-white/60 hover:text-white border border-white/10 font-semibold transition-all"
+                                    >
+                                        <span>Read the User Guide</span>
+                                    </a>
+                                </div>
                             </div>
                         </div>
                     </motion.div>

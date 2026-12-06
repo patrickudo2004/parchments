@@ -12,6 +12,7 @@ import { JoinHandler } from '@/components/sync/JoinHandler';
 import { useSpaceSync } from '@/hooks/useSpaceSync';
 import { useVersionCheck } from '@/hooks/useVersionCheck';
 import { LandingPage } from '@/components/marketing/LandingPage';
+import { FeaturesPage } from '@/components/marketing/FeaturesPage';
 import { UserGuide } from '@/components/marketing/UserGuide';
 import { PrivacyPolicy } from '@/components/marketing/PrivacyPolicy';
 import { TermsOfService } from '@/components/marketing/TermsOfService';
@@ -66,6 +67,7 @@ const App: React.FC = () => {
                     <EditorContainer />
                 </MainLayout>
             } />
+            <Route path="/features" element={<FeaturesPage />} />
             <Route path="/guide" element={<UserGuide />} />
             <Route path="/privacy" element={<PrivacyPolicy />} />
             <Route path="/terms" element={<TermsOfService />} />

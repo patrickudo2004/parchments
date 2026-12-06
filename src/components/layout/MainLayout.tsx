@@ -37,6 +37,10 @@ import { storagePersistence } from '@/lib/utils/storagePersistence';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { UpdateBanner, VersionLockModal } from './VersioningUI';
 import { LectioMode } from '@/components/bible/LectioMode';
+const ScriptureAtlasMode = React.lazy(() =>
+    import('@/components/atlas/ScriptureAtlasMode').then((m) => ({ default: m.ScriptureAtlasMode }))
+);
+import { applySanctuaryTheme } from '@/lib/theme/sanctuaryThemes';
 import { HostApprovalToast } from '@/components/sync/HostApprovalToast';
 import { ShareNoteModal } from '@/components/editor/ShareNoteModal';
 import { MigrationModal } from '@/components/notes/MigrationModal';
@@ -49,6 +53,7 @@ interface MainLayoutProps {
 export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
     const {
         theme,
+        themeVariant,
         density,
         isBibleModalOpen,
         isTemplateModalOpen,
@@ -93,10 +98,12 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         rightSidebarPosition,
         setRightSidebarPosition,
         mobileBibleState,
-        pulpitMode
+        pulpitMode,
+        isScriptureAtlasOpen
     } = useUIStore(
         useShallow(state => ({
             theme: state.theme,
+            themeVariant: state.themeVariant,
             density: state.density,
             isBibleModalOpen: state.isBibleModalOpen,
             isTemplateModalOpen: state.isTemplateModalOpen,
@@ -142,6 +149,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
             setRightSidebarPosition: state.setRightSidebarPosition,
             mobileBibleState: state.mobileBibleState,
             pulpitMode: state.pulpitMode,
+            isScriptureAtlasOpen: state.isScriptureAtlasOpen,
         }))
     );
     const { isLectioModeActive } = useReadingPlanStore();
@@ -234,18 +242,17 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         storagePersistence.requestPersistence();
     }, []);
 
-    // Ensure theme is applied to body on mount
+    // Ensure active Sanctuary Theme (Linen / Paper / Sepia / Cosmic Navy / Midnight / OLED) is applied to body
     React.useEffect(() => {
-        if (theme === 'dark') {
-            document.body.classList.add('dark');
-        } else {
-            document.body.classList.remove('dark');
-        }
-    }, [theme]);
+        applySanctuaryTheme(themeVariant || (theme === 'dark' ? 'midnight' : 'linen'));
+    }, [theme, themeVariant]);
 
-    // Global Keyboard Shortcuts
+    // Global Keyboard Shortcuts (guarded when full-screen overlays like Scripture Atlas or Lectio are active)
     React.useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
+            if (isScriptureAtlasOpen || isLectioModeActive) {
+                return;
+            }
             if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
                 e.preventDefault();
                 window.print();
@@ -283,7 +290,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [toggleSearchModal, hasStudyspace, createNote, openLooseFile, toggleUserGuide, toggleFocusMode]);
+    }, [toggleSearchModal, hasStudyspace, createNote, openLooseFile, toggleUserGuide, toggleFocusMode, isScriptureAtlasOpen, isLectioModeActive, isFocusMode]);
 
     return (
         <ErrorBoundary>
@@ -532,6 +539,11 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
 
             {/* Global Modals */}
             <LectioMode />
+            {isScriptureAtlasOpen && (
+                <React.Suspense fallback={null}>
+                    <ScriptureAtlasMode />
+                </React.Suspense>
+            )}
             <HostApprovalToast />
             <ShareNoteModal
                 isOpen={isShareModalOpen}

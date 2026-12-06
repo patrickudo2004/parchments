@@ -10,6 +10,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import type { BibleVerse, BibleVersion, ReadingPlanTrack, ReadingPlan } from '@/types/database';
 import { BIBLE_BOOKS } from '@/lib/bible/BibleData';
 import { RichTextEditor } from '@/components/editor/RichTextEditor';
+import { MiniNoteModal } from '@/components/atlas/MiniNoteModal';
 import { downloadPlanIcs, formatPlanScheduleText } from '@/lib/bible/icsExportService';
 import { LectioStudyPopover } from '@/components/bible/LectioStudyPopover';
 import { LECTIO_PRESETS, parsePastedCuratedText, type LectioPreset } from '@/lib/bible/lectioPresets';
@@ -42,6 +43,7 @@ import {
     X,
     PlusCircle,
     RotateCcw,
+    StickyNote,
     Pin,
     Layers,
     FileText,
@@ -72,7 +74,9 @@ import {
     MessageSquare,
     Cloud,
     WifiOff,
-    RefreshCw
+    RefreshCw,
+    PenLine,
+    ArrowLeftRight
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -119,7 +123,19 @@ export const LectioMode: React.FC = () => {
 
     // Workspace Split & Focus states
     const [zenFocus, setZenFocus] = useState(false);
+    const [noteOnLeft, setNoteOnLeft] = useState<boolean>(() => {
+        try { return localStorage.getItem('parchments-lectio-note-left') === '1'; } catch { return false; }
+    });
+    const [isFloatingNoteOpen, setIsFloatingNoteOpen] = useState(false);
     const [splitRatio, setSplitRatio] = useState(50);
+
+    useEffect(() => {
+        try {
+            localStorage.setItem('parchments-lectio-note-left', noteOnLeft ? '1' : '0');
+        } catch {
+            // Ignore storage quota or private-mode access errors
+        }
+    }, [noteOnLeft]);
 
     // Devotional Timer states
     const [timerSeconds, setTimerSeconds] = useState(0);
@@ -794,7 +810,8 @@ export const LectioMode: React.FC = () => {
 
         const onPointerMove = (moveEvent: PointerEvent) => {
             const deltaX = moveEvent.clientX - startX;
-            const deltaPercent = (deltaX / containerWidth) * 100;
+            const signedDelta = noteOnLeft ? -deltaX : deltaX;
+            const deltaPercent = (signedDelta / containerWidth) * 100;
             const newRatio = Math.min(80, Math.max(20, initialRatio + deltaPercent));
             setSplitRatio(newRatio);
         };
@@ -1106,6 +1123,33 @@ export const LectioMode: React.FC = () => {
                                     <Share2 size={16} />
                                 </button>
 
+                                {/* Swap Scripture & Study Journal Left/Right Sides */}
+                                <button
+                                    type="button"
+                                    data-testid="lectio-swap-sides-btn"
+                                    onClick={() => {
+                                        setNoteOnLeft((prev) => !prev);
+                                        if (zenFocus) setZenFocus(false);
+                                    }}
+                                    className={`hidden md:flex min-w-[36px] min-h-[36px] px-2 items-center justify-center gap-1 rounded-full transition-all duration-200 hover:bg-light-background dark:hover:bg-dark-background text-xs font-bold ${noteOnLeft ? 'text-primary bg-primary/15' : 'text-light-text-secondary dark:text-dark-text-secondary'}`}
+                                    title={noteOnLeft ? 'Dock Note on Right Side' : 'Dock Note on Left Side'}
+                                >
+                                    <ArrowLeftRight size={15} />
+                                    <span className="hidden xl:inline">{noteOnLeft ? 'Note Left' : 'Note Right'}</span>
+                                </button>
+
+                                {/* Float Quick Note Mode (Keeps docked journal intact + opens Floating Resizable Note!) */}
+                                <button
+                                    type="button"
+                                    data-testid="lectio-float-note-btn"
+                                    onClick={() => setIsFloatingNoteOpen((prev) => !prev)}
+                                    className={`flex min-w-[36px] min-h-[36px] px-2 items-center justify-center gap-1 rounded-full transition-all duration-200 hover:bg-light-background dark:hover:bg-dark-background text-xs font-bold ${isFloatingNoteOpen ? 'text-primary bg-primary/15' : 'text-light-text-secondary dark:text-dark-text-secondary'}`}
+                                    title="Float Quick Note (Draggable, Resizable, Access Any Workspace Note)"
+                                >
+                                    <PenLine size={15} />
+                                    <span className="hidden lg:inline">Float Note</span>
+                                </button>
+
                                 {/* Zen Focus Toggle Button */}
                                 <button
                                     type="button"
@@ -1319,6 +1363,19 @@ export const LectioMode: React.FC = () => {
 
                             <button
                                 type="button"
+                                data-testid="lectio-mobile-float-note-btn"
+                                onClick={() => {
+                                    setIsFloatingNoteOpen((v) => !v);
+                                    setShowMobileToolsTray(false);
+                                }}
+                                className="px-2.5 min-h-[36px] rounded-xl text-xs font-bold flex items-center gap-1.5 bg-primary/15 border border-primary/35 text-primary"
+                            >
+                                <StickyNote size={14} />
+                                <span>Float Note</span>
+                            </button>
+
+                            <button
+                                type="button"
                                 onClick={() => {
                                     setSharingPlan(activePlan);
                                     setIsSharingModalOpen(true);
@@ -1489,8 +1546,8 @@ export const LectioMode: React.FC = () => {
                     </div>
                 )}
 
-                {/* Dual Split Content Workspace */}
-                <div className="flex-1 flex overflow-hidden relative">
+                {/* Dual Split Content Workspace (Supports Note Docked on Right OR Left!) */}
+                <div className={`flex-1 flex overflow-hidden relative ${!isMobile && noteOnLeft ? 'flex-row-reverse' : 'flex-row'}`}>
                     {/* LEFT PANEL: Clean Scripture Reader */}
                     <div
                         style={{
@@ -1780,14 +1837,14 @@ export const LectioMode: React.FC = () => {
                     {!isMobile && !zenFocus && (
                         <div
                             onPointerDown={handleDividerPointerDown}
-                            className="w-1.5 hover:w-2 bg-light-border dark:border-dark-border hover:bg-primary/50 cursor-col-resize transition-all shrink-0 relative group flex items-center justify-center select-none z-20"
+                            className="w-1.5 hover:w-2 bg-light-border dark:bg-dark-border hover:bg-primary/50 cursor-col-resize transition-all shrink-0 relative group flex items-center justify-center select-none z-20"
                             title="Drag to resize Scripture / Journal split"
                         >
                             <div className="h-8 w-1 bg-light-text-disabled group-hover:bg-primary rounded-full transition-colors" />
                         </div>
                     )}
 
-                    {/* RIGHT PANEL: Daily Summary Journal Editor */}
+                    {/* RIGHT / LEFT DOCKED PANEL: Daily Summary Journal Editor */}
                     <div
                         data-testid="lectio-journal-pane"
                         onClick={handleJournalPanelClick}
@@ -1798,12 +1855,12 @@ export const LectioMode: React.FC = () => {
                                     ? '0%'
                                     : `${100 - splitRatio}%`
                         }}
-                        className={`h-full flex flex-col bg-white dark:bg-dark-surface overflow-hidden relative ${zenFocus || (isMobile && activeMobileTab !== 'journal') ? 'hidden' : 'flex'
+                        className={`h-full flex flex-col bg-light-surface dark:bg-dark-surface overflow-hidden relative ${zenFocus || (isMobile && activeMobileTab !== 'journal') ? 'hidden' : 'flex'
                             }`}
                     >
                         {activeNoteId ? (
                             <div className="flex-1 h-full flex flex-col overflow-hidden relative">
-                                <RichTextEditor activeRoom={null} identity={null} shouldSync={isPlanShared} />
+                                <RichTextEditor key={activeNoteId} activeRoom={null} identity={null} shouldSync={isPlanShared} />
                             </div>
                         ) : (
                             <div className="h-full flex items-center justify-center p-8 text-center text-light-text-disabled">
@@ -1843,6 +1900,32 @@ export const LectioMode: React.FC = () => {
                         />
                     )}
                 </AnimatePresence>
+
+                {/* Floating Draggable & Resizable Quick Note Studio inside Lectio Mode (preserves docked journal!) */}
+                <MiniNoteModal
+                    isOpen={isFloatingNoteOpen}
+                    onClose={() => setIsFloatingNoteOpen(false)}
+                    preserveCurrentNote={true}
+                    subtitle="Lectio Floating Note · Jot or browse any note while keeping your docked journal intact"
+                    contextVerse={
+                        selectedLectioVerses.length > 0
+                            ? {
+                                  reference:
+                                      selectedLectioVerses.length === 1
+                                          ? `${selectedLectioVerses[0].book} ${selectedLectioVerses[0].chapter}:${selectedLectioVerses[0].verse}`
+                                          : `${selectedLectioVerses[0].book} ${selectedLectioVerses[0].chapter}:${selectedLectioVerses[0].verse}–${selectedLectioVerses[selectedLectioVerses.length - 1].verse}`,
+                                  text: selectedLectioVerses.map((v) => v.text).join(' '),
+                                  versionLabel: lectioVersionDisplayAbbr || versionId,
+                              }
+                            : verses[0]
+                                ? {
+                                      reference: `${verses[0].book} ${verses[0].chapter}:${verses[0].verse}`,
+                                      text: verses[0].text,
+                                      versionLabel: lectioVersionDisplayAbbr || versionId,
+                                  }
+                                : null
+                    }
+                />
 
                 {sharedModals}
             </div>

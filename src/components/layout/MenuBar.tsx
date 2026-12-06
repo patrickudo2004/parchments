@@ -23,14 +23,15 @@ export const MenuBar: React.FC = () => {
         editorFontSize,
         toggleFocusMode,
         togglePulpitMode,
-        toggleUserGuide
+        toggleUserGuide, openScriptureAtlas
     } = useUIStore();
     const { currentNote, saveCurrentNote, createNote, createFolder, hasStudyspace, openLocalFolder, openLooseFile } = useNoteStore();
     const [activeMenu, setActiveMenu] = useState<string | null>(null);
     const menuRef = useRef<HTMLDivElement>(null);
 
     const handleItemClick = (label: string) => {
-        if (!activeEditor && ['Undo', 'Redo', 'Sermon Template', 'Current Date', 'Horizontal Line', 'Find in Note'].includes(label)) {
+        const liveEditor = activeEditor && !activeEditor.isDestroyed ? activeEditor : null;
+        if (!liveEditor && ['Undo', 'Redo', 'Sermon Template', 'Current Date', 'Horizontal Line', 'Find in Note'].includes(label)) {
             showToast('Open a note to use this feature', 'info');
             return;
         }
@@ -47,11 +48,11 @@ export const MenuBar: React.FC = () => {
                 openLooseFile();
                 break;
             case 'New Folder':
-                createFolder('New Folder', null);
+                if (!hasStudyspace) { toggleNoFolderModal(true); } else { createFolder('New Folder', null); }
                 break;
             case 'Quick Save':
                 if (currentNote) {
-                    saveCurrentNote(currentNote.title, activeEditor?.getHTML() || currentNote.content, currentNote.id);
+                    saveCurrentNote(currentNote.title, liveEditor?.getHTML() || currentNote.content, currentNote.id);
                     showToast('Note saved!', 'success');
                 }
                 break;
@@ -104,26 +105,26 @@ export const MenuBar: React.FC = () => {
                 toggleSearchModal('bible:');
                 break;
             case 'Undo':
-                activeEditor?.chain().focus().undo().run();
+                liveEditor?.chain().focus().undo().run();
                 break;
             case 'Redo':
-                activeEditor?.chain().focus().redo().run();
+                liveEditor?.chain().focus().redo().run();
                 break;
             case 'Find in Note':
                 showToast('Use Ctrl+F to find in browser', 'info');
                 break;
             case 'Current Date':
-                activeEditor?.chain().focus().insertContent(new Date().toLocaleDateString()).run();
+                liveEditor?.chain().focus().insertContent(new Date().toLocaleDateString()).run();
                 break;
             case 'Horizontal Line':
-                activeEditor?.chain().focus().setHorizontalRule().run();
+                liveEditor?.chain().focus().setHorizontalRule().run();
                 break;
             case 'Voice Dictation':
                 toggleLeftSidebar('voice');
                 break;
             case 'Sermon Template':
-                if (activeEditor) {
-                    activeEditor.chain().focus().insertContent(`
+                if (liveEditor) {
+                    liveEditor.chain().focus().insertContent(`
                         <h1>Sermon Title</h1>
                         <p><strong>Scripture:</strong> [Reference]</p>
                         <p><strong>Theme:</strong> [Theme]</p>
@@ -142,8 +143,13 @@ export const MenuBar: React.FC = () => {
                     `).run();
                 }
                 break;
-            default:
-                console.log(`Clicked ${label}`);
+            case 'Scripture Atlas': openScriptureAtlas(); break;
+            case 'Word Count': {
+                const t = liveEditor?.getText() || '';
+                showToast(`Word Count: ${(t.trim() ? t.trim().split(/\s+/).length : 0).toLocaleString()} words`, 'info');
+                break;
+            }
+            default: break;
         }
         setActiveMenu(null);
     };
@@ -192,7 +198,7 @@ export const MenuBar: React.FC = () => {
                 { label: 'Zoom In', shortcut: 'Ctrl++' },
                 { label: 'Zoom Out', shortcut: 'Ctrl+-' },
                 { type: 'separator' },
-                { label: 'Markdown Preview', shortcut: 'Ctrl+Shift+P' },
+                { label: 'Scripture Atlas', shortcut: '' },
             ]
         },
         {
@@ -209,7 +215,8 @@ export const MenuBar: React.FC = () => {
         {
             label: 'Tools',
             items: [
-                { label: 'Strong\'s Lookup', shortcut: 'Ctrl+K' },
+                { label: 'Scripture Atlas', shortcut: '' },
+                { label: 'Strong\'s Lookup', shortcut: '' },
                 { label: 'Voice Dictation', shortcut: 'Ctrl+Shift+R' },
                 { type: 'separator' },
                 { label: 'Word Count', shortcut: '' },
@@ -241,7 +248,7 @@ export const MenuBar: React.FC = () => {
     }, []);
 
     return (
-        <div className="h-12 bg-light-surface dark:bg-dark-surface border-b border-light-border dark:border-dark-border flex items-center justify-between px-4 shrink-0 relative z-[100] overflow-visible gap-2 bg-white dark:bg-[#1A1A1A]">
+        <div className="h-12 bg-light-surface dark:bg-dark-surface border-b border-light-border dark:border-dark-border flex items-center justify-between px-4 shrink-0 relative z-[100] overflow-visible gap-2">
             {/* Left: Traditional Menu */}
             <div className="flex items-center gap-0.5 shrink-0" ref={menuRef}>
                 {MENU_STRUCTURE.map((menu) => (

@@ -13,7 +13,8 @@ import {
     Sparkles,
     AlertCircle,
     RotateCcw,
-    QrCode
+    QrCode,
+    Compass
 } from 'lucide-react';
 import { useNoteStore } from '@/stores/noteStore';
 import { VoiceRecorder } from '@/components/voice/VoiceRecorder';
@@ -35,7 +36,7 @@ export const EmptyState: React.FC = () => {
         reconnectLocalFolder
     } = useNoteStore();
 
-    const { openRightSidebar, isLeftSidebarOpen, closeLeftSidebar, openShareModal } = useUIStore();
+    const { openRightSidebar, isLeftSidebarOpen, closeLeftSidebar, openShareModal, openScriptureAtlas } = useUIStore();
     const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
     const didInitialCloseRef = useRef(false);
 
@@ -65,7 +66,7 @@ export const EmptyState: React.FC = () => {
                     {/* Logo & Welcome Header */}
                     <div className="mb-6 relative mt-2 sm:mt-4">
                         <div className="absolute inset-0 bg-primary/15 rounded-full blur-2xl animate-pulse" />
-                        <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-3xl bg-light-surface dark:bg-[#141414] border border-light-border dark:border-white/10 shadow-xl flex items-center justify-center p-3">
+                        <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-3xl bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border shadow-xl flex items-center justify-center p-3">
                             <img src="/logo.png" alt="Parchments" className="w-full h-full object-contain" />
                         </div>
                     </div>
@@ -114,7 +115,7 @@ export const EmptyState: React.FC = () => {
                         {/* Card 1: Local Computer Folder */}
                         <div className={`relative p-6 sm:p-7 rounded-3xl border transition-all duration-300 flex flex-col justify-between ${
                             canOpenLocalFolder
-                                ? 'bg-light-surface dark:bg-[#121212] border-light-border dark:border-white/10 hover:border-primary/50 shadow-xl'
+                                ? 'bg-light-surface dark:bg-dark-surface border-light-border dark:border-dark-border hover:border-primary/50 shadow-xl'
                                 : 'bg-light-surface/60 dark:bg-white/[0.02] border-light-border/40 dark:border-white/5 opacity-80'
                         }`}>
                             <div>
@@ -169,7 +170,7 @@ export const EmptyState: React.FC = () => {
                         </div>
 
                         {/* Card 2: Browser Database */}
-                        <div className="relative p-6 sm:p-7 rounded-3xl bg-light-surface dark:bg-[#121212] border border-light-border dark:border-white/10 hover:border-primary/50 shadow-xl transition-all duration-300 flex flex-col justify-between">
+                        <div className="relative p-6 sm:p-7 rounded-3xl bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border hover:border-primary/50 shadow-xl transition-all duration-300 flex flex-col justify-between">
                             <div>
                                 <div className="flex items-center justify-between gap-2 mb-4">
                                     <div className="w-12 h-12 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center">
@@ -225,6 +226,14 @@ export const EmptyState: React.FC = () => {
                         >
                             <QrCode size={15} className="text-emerald-500" />
                             <span>Receive Shared Note</span>
+                        </button>
+                        <button
+                            data-testid="welcome-atlas-btn"
+                            onClick={() => openScriptureAtlas()}
+                            className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-indigo-500/12 border border-indigo-500/30 text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20 hover:border-indigo-500/50 transition-all cursor-pointer touch-manipulation min-h-[44px]"
+                        >
+                            <Compass size={15} className="text-indigo-500" />
+                            <span>Scripture Atlas</span>
                         </button>
                         <button
                             onClick={() => openRightSidebar('bible')}

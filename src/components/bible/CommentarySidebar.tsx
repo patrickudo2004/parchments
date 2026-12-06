@@ -69,7 +69,7 @@ export const CommentarySidebar: React.FC<{ isIndependent?: boolean }> = ({ isInd
         const citation = `${entry.sourceName} on ${book} ${chapter}${entry.verse ? `:${entry.verse}` : ''}`;
         const quoteHtml = `<blockquote><p>${entry.text}</p><p><em>— ${citation}</em></p></blockquote>`;
 
-        if (activeEditor) {
+        if (activeEditor && !activeEditor.isDestroyed) {
             activeEditor.commands.insertContent(quoteHtml);
             showToast('Commentary copied to note!', 'success');
         } else if (currentNote) {

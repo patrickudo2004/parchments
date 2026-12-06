@@ -98,6 +98,40 @@ export class MarkdownService {
                 }
             });
 
+            // Rule 6: GFM Pipe Tables (lossless round-trip for Local Folder .md notes!)
+            td.addRule('gfmTable', {
+                filter: (node) => node.nodeName === 'TABLE',
+                replacement: (_content, node) => {
+                    const tableEl = node as HTMLTableElement;
+                    const rows = Array.from(tableEl.querySelectorAll('tr'));
+                    if (rows.length === 0) return '';
+
+                    const serializeCell = (cell: Element): string => {
+                        const raw = td.turndown(cell.innerHTML || '').trim();
+                        return raw
+                            .replace(/\r?\n+/g, '<br>')
+                            .replace(/\|/g, '\\|');
+                    };
+
+                    const matrix = rows.map((tr) =>
+                        Array.from(tr.children)
+                            .filter((c) => c.nodeName === 'TH' || c.nodeName === 'TD')
+                            .map(serializeCell)
+                    );
+                    const colCount = Math.max(1, ...matrix.map((r) => r.length));
+                    const padRow = (r: string[]) => {
+                        const out = [...r];
+                        while (out.length < colCount) out.push('');
+                        return `| ${out.join(' | ')} |`;
+                    };
+
+                    const headerRow = matrix[0] || [];
+                    const separator = `| ${Array(colCount).fill('---').join(' | ')} |`;
+                    const bodyRows = matrix.slice(1).map(padRow);
+                    return `\n\n${padRow(headerRow)}\n${separator}\n${bodyRows.join('\n')}\n\n`;
+                },
+            });
+
             this.turndown = td;
         }
         return this.turndown;
@@ -204,7 +238,7 @@ export class MarkdownService {
 
         // Sanitize rendered HTML while preserving rich TipTap scripture tags and metadata
         const cleanHtml = DOMPurify.sanitize(rawHtml, {
-            ADD_TAGS: ['mark', 'u', 's', 'sup', 'sub'],
+            ADD_TAGS: ['mark', 'u', 's', 'sup', 'sub', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'colgroup', 'col'],
             ADD_ATTR: [
                 'data-book',
                 'data-chapter',
@@ -213,6 +247,9 @@ export class MarkdownService {
                 'data-segments',
                 'data-scripture',
                 'data-asset-name',
+                'colspan',
+                'rowspan',
+                'colwidth',
                 'target',
                 'rel',
                 'class',

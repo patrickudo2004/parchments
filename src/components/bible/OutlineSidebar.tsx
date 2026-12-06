@@ -161,9 +161,10 @@ export const OutlineSidebar: React.FC = () => {
     };
 
     useEffect(() => {
-        if (!activeEditor || isDragging) return;
+        if (!activeEditor || activeEditor.isDestroyed || isDragging) return;
 
         const updateOutline = () => {
+            if (activeEditor.isDestroyed) return;
             const headingItems: HeadingItem[] = [];
             const scriptureMap = new Map<string, ScriptureOutlineItem>();
             const seenPositions = new Set<number>();
@@ -273,7 +274,7 @@ export const OutlineSidebar: React.FC = () => {
     }, [activeEditor, isDragging]);
 
     const scrollToPosition = (pos: number) => {
-        if (!activeEditor) return;
+        if (!activeEditor || activeEditor.isDestroyed) return;
         const maxPos = activeEditor.state.doc.content.size;
         const safePos = Math.max(1, Math.min(pos, maxPos));
         activeEditor.chain().focus().setTextSelection(safePos).scrollIntoView().run();
@@ -319,7 +320,7 @@ export const OutlineSidebar: React.FC = () => {
     };
 
     const handleDragEnd = () => {
-        if (!activeEditor) {
+        if (!activeEditor || activeEditor.isDestroyed) {
             setIsDragging(false);
             return;
         }

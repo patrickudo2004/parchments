@@ -155,7 +155,7 @@ export const DictionarySidebar: React.FC<{ isIndependent?: boolean }> = ({ isInd
         const citation = `Easton's Bible Dictionary — "${selectedEntry.term}"`;
         const quoteHtml = `<blockquote><p><strong>${selectedEntry.term}:</strong> ${selectedEntry.definition}</p><p><em>— ${citation}</em></p></blockquote>`;
 
-        if (activeEditor) {
+        if (activeEditor && !activeEditor.isDestroyed) {
             activeEditor.commands.insertContent(quoteHtml);
             showToast('Definition inserted into note!', 'success');
         } else if (currentNote) {
@@ -179,7 +179,7 @@ export const DictionarySidebar: React.FC<{ isIndependent?: boolean }> = ({ isInd
         const citation = `Nave's Topical Bible — "${selectedTopicalEntry.topic}"`;
         const quoteHtml = `<blockquote><p><strong>Topic: ${selectedTopicalEntry.topic}</strong></p><ul>${subtopicsHtml}</ul><p><em>— ${citation}</em></p></blockquote>`;
 
-        if (activeEditor) {
+        if (activeEditor && !activeEditor.isDestroyed) {
             activeEditor.commands.insertContent(quoteHtml);
             showToast('Topical index inserted into note!', 'success');
         } else if (currentNote) {

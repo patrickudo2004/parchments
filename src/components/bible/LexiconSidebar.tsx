@@ -263,7 +263,7 @@ export const LexiconSidebar: React.FC<{ isIndependent?: boolean }> = ({ isIndepe
 
     const handleInsertIntoNote = () => {
         if (!entry) return;
-        if (!activeEditor || !activeEditor.isEditable) {
+        if (!activeEditor || activeEditor.isDestroyed || !activeEditor.isEditable) {
             handleCopyEntry();
             showToast(
                 activeEditor

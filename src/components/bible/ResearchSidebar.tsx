@@ -64,7 +64,7 @@ export const ResearchSidebar: React.FC<{ isIndependent?: boolean }> = ({ isIndep
             content = `<blockquote>${pin.content}<cite>— ${pin.reference}</cite></blockquote><p></p>`;
         }
 
-        if (activeEditor && activeEditor.isEditable) {
+        if (activeEditor && !activeEditor.isDestroyed && activeEditor.isEditable) {
             // Use parseOptions to ensure HTML is parsed into marks, not escaped
             activeEditor.chain().focus().insertContent(content, { parseOptions: { preserveWhitespace: true } }).run();
             setCopiedId(pin.id + (refOnly ? '-ref' : ''));
@@ -98,7 +98,7 @@ export const ResearchSidebar: React.FC<{ isIndependent?: boolean }> = ({ isIndep
             content += '<p></p>';
         }
 
-        if (activeEditor && activeEditor.isEditable) {
+        if (activeEditor && !activeEditor.isDestroyed && activeEditor.isEditable) {
             activeEditor.chain().focus().insertContent(content, { parseOptions: { preserveWhitespace: true } }).run();
             showToast(`Inserted ${selectedPins.length} items!`, 'success');
         } else {

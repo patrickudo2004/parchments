@@ -154,7 +154,7 @@ export const PulpitMode: React.FC<PulpitModeProps> = ({ editor, title, onExit })
     // and only load new HTML when the preacher switches to a different note via Sunday Deck / Switcher.
     const prevPulpitNoteIdRef = useRef<string | null>(currentNote?.id ?? null);
     useEffect(() => {
-        if (!editor || !currentNote?.id) return;
+        if (!editor || editor.isDestroyed || !currentNote?.id) return;
         if (prevPulpitNoteIdRef.current !== currentNote.id) {
             prevPulpitNoteIdRef.current = currentNote.id;
             editor.commands.setContent(currentNote.content || '');

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { useEditor, EditorContent, ReactNodeViewRenderer } from '@tiptap/react';
+import { useEditor, EditorContent, ReactNodeViewRenderer, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import TextAlign from '@tiptap/extension-text-align';
@@ -14,6 +14,10 @@ import ListItem from '@tiptap/extension-list-item';
 import Blockquote from '@tiptap/extension-blockquote';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
+import { Table } from '@tiptap/extension-table';
+import TableRow from '@tiptap/extension-table-row';
+import TableHeader from '@tiptap/extension-table-header';
+import TableCell from '@tiptap/extension-table-cell';
 import CharacterCount from '@tiptap/extension-character-count';
 import { ScriptureExtension } from './extensions/ScriptureExtension';
 import { ScriptureQuoteExtension } from './extensions/ScriptureQuoteExtension';
@@ -46,6 +50,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
     const titleRef = React.useRef<HTMLTextAreaElement>(null);
     const editorScrollRef = React.useRef<HTMLDivElement>(null);
     const latestScrollTopRef = React.useRef<number>(0);
+    const editorInstanceRef = React.useRef<Editor | null>(null);
     const {
         writingLayout,
         editorFontFamily,
@@ -344,6 +349,13 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
             }),
             TaskList,
             TaskItem.configure({ nested: true }),
+            Table.configure({
+                resizable: true,
+                HTMLAttributes: { class: 'parchments-table' },
+            }),
+            TableRow,
+            TableHeader,
+            TableCell,
             TextAlign.configure({
                 types: ['heading', 'paragraph', 'listItem', 'blockquote'],
             }),
@@ -494,7 +506,11 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
         // Only set content when in local-only mode
         ...(shouldSync ? {} : { content: currentNote?.content || '' }),
         enableInputRules: markdownSupport ? true : ['scripture', 'scriptureQuote'],
+        onCreate: ({ editor: createdEditor }) => {
+            editorInstanceRef.current = createdEditor;
+        },
         onUpdate: ({ editor }) => {
+            if (editor.isDestroyed) return;
             const html = editor.getHTML();
             debouncedSave(titleValueRef.current, html);
             if (shouldSync && ydoc) {
@@ -507,6 +523,14 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                 }
             }
         },
+        onDestroy: () => {
+            const destroyed = editorInstanceRef.current;
+            editorInstanceRef.current = null;
+            const ui = useUIStore.getState();
+            if (destroyed && ui.activeEditor === destroyed) {
+                ui.setEditor(null);
+            }
+        },
     }, [currentNote?.id, ydoc, provider, shouldSync, activeRoom, identity, markdownSupport]);
 
     // Seed Yjs with local content if it's empty and we're starting a sync session.
@@ -516,7 +540,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
     useEffect(() => {
         if (!isPersistenceSynced) return; // Wait for IndexedDB to finish loading first
 
-        if (editor && shouldSync && currentNote?.content && ydoc) {
+        if (editor && !editor.isDestroyed && shouldSync && currentNote?.content && ydoc) {
             const fragment = ydoc.getXmlFragment('default');
 
             // Get current editor HTML to compare
@@ -552,15 +576,19 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
 
     const { setEditor } = useUIStore();
     useEffect(() => {
-        if (editor) {
+        if (editor && !editor.isDestroyed) {
             setEditor(editor);
-            return () => setEditor(null);
+            return () => {
+                if (useUIStore.getState().activeEditor === editor) {
+                    setEditor(null);
+                }
+            };
         }
     }, [editor, setEditor]);
 
     // Sync Focus Mode with Editor (only when the target heading changes in the store)
     useEffect(() => {
-        if (editor) {
+        if (editor && !editor.isDestroyed) {
             // We only need to tell the editor to switch focus if the target changes
             // The extension's apply() method handles position mapping during edits
             editor.commands.setFocusHeading(focusedHeadingPos);
@@ -569,14 +597,14 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
 
     // Sync Tiptap editability with pulpitMode AND Presentation Follower read-only lock!
     useEffect(() => {
-        if (editor) {
+        if (editor && !editor.isDestroyed) {
             editor.setEditable(!pulpitMode && !isFollowerReadOnly);
         }
     }, [editor, pulpitMode, isFollowerReadOnly]);
 
     // Sync TipTap content when switching active note (e.g. in Pulpit Mode note switcher or Deck)
     useEffect(() => {
-        if (editor && currentNote && !shouldSync) {
+        if (editor && !editor.isDestroyed && currentNote && !shouldSync) {
             if (lastLoadedNoteIdRef.current !== currentNote.id) {
                 lastLoadedNoteIdRef.current = currentNote.id;
                 editor.commands.setContent(currentNote.content || '');
@@ -607,8 +635,9 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
 
     // Update word count stats
     useEffect(() => {
-        if (editor) {
+        if (editor && !editor.isDestroyed) {
             const updateStats = () => {
+                if (editor.isDestroyed) return;
                 const words = editor.storage.characterCount.words();
                 const characters = editor.storage.characterCount.characters();
                 setEditorStats(words || 0, characters || 0);

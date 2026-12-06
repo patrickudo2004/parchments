@@ -174,6 +174,9 @@ class StrongsAudioService {
     };
     private listeners = new Set<Listener>();
     private activeAudio: HTMLAudioElement | null = null;
+    private activeObjectUrl: string | null = null;
+    private activeWatchdog: number | null = null;
+    private playbackGen = 0;
     private voicesCache: SpeechSynthesisVoice[] = [];
 
     constructor() {
@@ -399,14 +402,29 @@ class StrongsAudioService {
     }
 
     stop() {
+        this.playbackGen += 1;
+        if (this.activeWatchdog !== null) {
+            window.clearTimeout(this.activeWatchdog);
+            this.activeWatchdog = null;
+        }
         if (this.activeAudio) {
             try {
+                this.activeAudio.onended = null;
+                this.activeAudio.onerror = null;
                 this.activeAudio.pause();
                 this.activeAudio.currentTime = 0;
             } catch {
                 // ignore
             }
             this.activeAudio = null;
+        }
+        if (this.activeObjectUrl) {
+            try {
+                URL.revokeObjectURL(this.activeObjectUrl);
+            } catch {
+                // ignore
+            }
+            this.activeObjectUrl = null;
         }
         if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
             try {
@@ -419,29 +437,37 @@ class StrongsAudioService {
     }
 
     /** Tier 1 lookup: plays cached studio audio clip if user has an offline Audio Pack cached */
-    private async tryPlayCachedClip(normalizedId: string): Promise<boolean> {
+    private async tryPlayCachedClip(normalizedId: string, gen: number): Promise<boolean> {
         if (typeof window === 'undefined' || !('caches' in window)) return false;
         try {
             const cache = await caches.open(AUDIO_CACHE_NAME);
+            if (gen !== this.playbackGen) return true;
             const match =
                 (await cache.match(`/strongs-audio/${normalizedId}.opus`)) ||
                 (await cache.match(`/strongs-audio/${normalizedId}.mp3`));
+            if (gen !== this.playbackGen) return true;
             if (!match) return false;
 
             const blob = await match.blob();
+            if (gen !== this.playbackGen) return true;
             const url = URL.createObjectURL(blob);
             const audio = new Audio(url);
             this.activeAudio = audio;
+            this.activeObjectUrl = url;
             this.emit({ speakingId: normalizedId, isLoading: false, activeEngine: 'cache', error: null });
 
             await new Promise<void>((resolve, reject) => {
                 audio.onended = () => {
+                    if (this.activeObjectUrl === url) this.activeObjectUrl = null;
                     URL.revokeObjectURL(url);
                     if (this.activeAudio === audio) this.activeAudio = null;
-                    this.emit({ speakingId: null, isLoading: false, activeEngine: null });
+                    if (gen === this.playbackGen) {
+                        this.emit({ speakingId: null, isLoading: false, activeEngine: null });
+                    }
                     resolve();
                 };
                 audio.onerror = () => {
+                    if (this.activeObjectUrl === url) this.activeObjectUrl = null;
                     URL.revokeObjectURL(url);
                     if (this.activeAudio === audio) this.activeAudio = null;
                     reject(new Error('Cached clip playback failed'));
@@ -470,11 +496,12 @@ class StrongsAudioService {
         }
 
         this.stop();
+        const gen = this.playbackGen;
         this.emit({ speakingId: normalizedId, isLoading: true, error: null });
 
         // Tier 1: Cached Studio Audio Pack (0 MB base bloat)
-        const playedFromCache = await this.tryPlayCachedClip(normalizedId);
-        if (playedFromCache) return;
+        const playedFromCache = await this.tryPlayCachedClip(normalizedId, gen);
+        if (playedFromCache || gen !== this.playbackGen) return;
 
         // Tier 2 & 3: Local Speech Synthesis (Native he-IL/el-GR or Biblical Phonetic)
         if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
@@ -514,20 +541,24 @@ class StrongsAudioService {
 
         // Safety watchdog in case a WebView/browser swallows `onend`
         const watchdog = window.setTimeout(() => {
-            if (this.state.speakingId === normalizedId) {
+            if (gen === this.playbackGen && this.state.speakingId === normalizedId) {
+                this.activeWatchdog = null;
                 this.emit({ speakingId: null, isLoading: false, activeEngine: null });
             }
         }, 5000);
+        this.activeWatchdog = watchdog;
 
         utterance.onend = () => {
+            if (this.activeWatchdog === watchdog) this.activeWatchdog = null;
             window.clearTimeout(watchdog);
-            if (this.state.speakingId === normalizedId) {
+            if (gen === this.playbackGen && this.state.speakingId === normalizedId) {
                 this.emit({ speakingId: null, isLoading: false, activeEngine: null });
             }
         };
         utterance.onerror = () => {
+            if (this.activeWatchdog === watchdog) this.activeWatchdog = null;
             window.clearTimeout(watchdog);
-            if (this.state.speakingId === normalizedId) {
+            if (gen === this.playbackGen && this.state.speakingId === normalizedId) {
                 this.emit({ speakingId: null, isLoading: false, activeEngine: null });
             }
         };
@@ -535,6 +566,94 @@ class StrongsAudioService {
         try {
             window.speechSynthesis.speak(utterance);
         } catch {
+            if (this.activeWatchdog === watchdog) this.activeWatchdog = null;
+            window.clearTimeout(watchdog);
+            this.emit({ speakingId: null, isLoading: false, activeEngine: null, error: 'Could not start speech synthesis.' });
+        }
+    }
+
+    /**
+     * Speaks a multi-word or compound biblical phrase (e.g. "Alpha kai Omega", "Yahweh Yireh", "El Shaddai")
+     * without letting single-word Strong's ID overrides (like G1 -> "alpha" or H3068 -> "yehhovah")
+     * truncate or override the full phrase!
+     */
+    async speakCustomPhrase(
+        speakingKey: string,
+        phoneticText: string,
+        originalScript: string,
+        isHebrew: boolean,
+        overrideStyle?: PronunciationStyle
+    ): Promise<void> {
+        const key = speakingKey.toUpperCase();
+        if (this.state.speakingId === key) {
+            this.stop();
+            return;
+        }
+        this.stop();
+        const gen = this.playbackGen;
+        this.emit({ speakingId: key, isLoading: true, error: null });
+
+        if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+            this.emit({
+                speakingId: null,
+                isLoading: false,
+                activeEngine: null,
+                error: 'Audio pronunciation is unavailable on this browser.',
+            });
+            return;
+        }
+
+        const style = overrideStyle || this.getStyle();
+        const nativeVoice = style === 'native' ? this.findNativeVoice(isHebrew ? 'hebrew' : 'greek') : null;
+
+        const utterance = new SpeechSynthesisUtterance();
+        if (nativeVoice && originalScript) {
+            utterance.voice = nativeVoice;
+            utterance.lang = nativeVoice.lang;
+            utterance.text = this.cleanLemmaForNativeTTS(originalScript, isHebrew);
+            utterance.rate = 0.80;
+            this.emit({ speakingId: key, isLoading: false, activeEngine: 'native', error: null });
+        } else {
+            const engVoice = this.findClearEnglishVoice();
+            if (engVoice) {
+                utterance.voice = engVoice;
+                utterance.lang = engVoice.lang;
+            } else {
+                utterance.lang = 'en-US';
+            }
+            utterance.text = phoneticText;
+            utterance.rate = 0.82;
+            utterance.pitch = 1.0;
+            this.emit({ speakingId: key, isLoading: false, activeEngine: 'phonetic', error: null });
+        }
+
+        const watchdog = window.setTimeout(() => {
+            if (gen === this.playbackGen && this.state.speakingId === key) {
+                this.activeWatchdog = null;
+                this.emit({ speakingId: null, isLoading: false, activeEngine: null });
+            }
+        }, 6500);
+        this.activeWatchdog = watchdog;
+
+        utterance.onend = () => {
+            if (this.activeWatchdog === watchdog) this.activeWatchdog = null;
+            window.clearTimeout(watchdog);
+            if (gen === this.playbackGen && this.state.speakingId === key) {
+                this.emit({ speakingId: null, isLoading: false, activeEngine: null });
+            }
+        };
+        utterance.onerror = () => {
+            if (this.activeWatchdog === watchdog) this.activeWatchdog = null;
+            window.clearTimeout(watchdog);
+            if (gen === this.playbackGen && this.state.speakingId === key) {
+                this.emit({ speakingId: null, isLoading: false, activeEngine: null });
+            }
+        };
+
+        try {
+            window.speechSynthesis.speak(utterance);
+        } catch {
+            if (this.activeWatchdog === watchdog) this.activeWatchdog = null;
             window.clearTimeout(watchdog);
             this.emit({ speakingId: null, isLoading: false, activeEngine: null, error: 'Could not start speech synthesis.' });
         }

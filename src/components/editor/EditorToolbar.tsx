@@ -15,7 +15,8 @@ import {
     AlignCenter,
     AlignRight,
     Quote,
-    Minus,
+    SeparatorHorizontal,
+    Table as TableIcon,
     Link as LinkIcon,
     Image as ImageIcon,
     Highlighter,
@@ -58,6 +59,45 @@ const TEXT_COLOR_SWATCHES = [
     { label: 'Muted Slate', color: '#6B7280' },
 ];
 
+interface ToolbarButtonProps {
+    onClick: () => void;
+    isActive?: boolean;
+    icon: React.ComponentType<{ size?: number }>;
+    title?: string;
+    disabled?: boolean;
+    testId?: string;
+}
+
+const Button: React.FC<ToolbarButtonProps> = ({
+    onClick,
+    isActive,
+    icon: Icon,
+    title,
+    disabled,
+    testId,
+}) => {
+    const isMobile = useUIStore((s) => s.isMobile);
+    return (
+        <button
+            type="button"
+            data-testid={testId}
+            onClick={onClick}
+            onMouseDown={(e) => {
+                if (!isMobile) e.preventDefault();
+            }}
+            title={title}
+            disabled={disabled}
+            className={`p-1.5 rounded transition-all flex items-center justify-center min-w-[34px] min-h-[34px] sm:min-w-[36px] sm:min-h-[36px] ${
+                isActive
+                    ? 'bg-primary text-white shadow-md'
+                    : 'text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background'
+            } ${disabled ? 'opacity-30 cursor-not-allowed' : ''}`}
+        >
+            <Icon size={17} />
+        </button>
+    );
+};
+
 export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
     const { showToast, pulpitMode, togglePulpitMode, isMobile } = useUIStore();
     const { saveLocalAsset, currentNote, saveCurrentNote } = useNoteStore();
@@ -65,6 +105,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
     const [previousUrl, setPreviousUrl] = useState('');
     const [isCaseMenuExpanded, setIsCaseMenuExpanded] = useState(false);
     const [openColorMenu, setOpenColorMenu] = useState<'highlight' | 'text' | null>(null);
+    const [openTableMenu, setOpenTableMenu] = useState(false);
     const [showAdvanced, setShowAdvanced] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
     const [isDictating, setIsDictating] = useState(false);
@@ -88,7 +129,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
         const handleKey = (e: KeyboardEvent) => {
             if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'r') {
                 e.preventDefault();
-                if (editor) {
+                if (editor && !editor.isDestroyed) {
                     inlineDictation.toggle(editor);
                 }
             }
@@ -98,7 +139,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
     }, [editor]);
 
     const handleSave = async () => {
-        if (!currentNote || !editor) return;
+        if (!currentNote || !editor || editor.isDestroyed) return;
         setIsSaving(true);
         try {
             await saveCurrentNote(currentNote.title, editor.getHTML());
@@ -111,7 +152,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
         }
     };
 
-    if (!editor) return null;
+    if (!editor || editor.isDestroyed) return null;
 
     const handleIndent = () => {
         if (editor.isActive('taskItem')) {
@@ -139,26 +180,6 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
             }
         }
     };
-
-    const Button = ({ onClick, isActive, icon: Icon, title, disabled, testId }: any) => (
-        <button
-            type="button"
-            data-testid={testId}
-            onClick={onClick}
-            onMouseDown={(e) => {
-                if (!isMobile) e.preventDefault();
-            }}
-            title={title}
-            disabled={disabled}
-            className={`p-1.5 rounded transition-all flex items-center justify-center min-w-[34px] min-h-[34px] sm:min-w-[36px] sm:min-h-[36px] ${
-                isActive
-                    ? 'bg-primary text-white shadow-md'
-                    : 'text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background'
-            } ${disabled ? 'opacity-30 cursor-not-allowed' : ''}`}
-        >
-            <Icon size={17} />
-        </button>
-    );
 
     const setLink = () => {
         const url = editor?.getAttributes('link').href;
@@ -483,9 +504,19 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                                 />
                                 <Button
                                     onClick={() => editor.chain().focus().setHorizontalRule().run()}
-                                    icon={Minus}
-                                    title="Insert Horizontal Divider"
+                                    icon={SeparatorHorizontal}
+                                    title="Insert Horizontal Divider Line"
                                     testId="toolbar-hr-btn"
+                                />
+                                <Button
+                                    onClick={() => {
+                                        setOpenColorMenu(null);
+                                        setOpenTableMenu((prev) => !prev);
+                                    }}
+                                    isActive={editor.isActive('table') || openTableMenu}
+                                    icon={TableIcon}
+                                    title="Insert or Edit Table"
+                                    testId="toolbar-table-btn"
                                 />
                                 <Button
                                     onClick={() => editor.chain().focus().toggleStrike().run()}
@@ -643,6 +674,119 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                 </div>
             )}
 
+            {/* Table Actions Popover Bar (non-clipping on desktop & mobile) */}
+            {openTableMenu && (
+                <div
+                    data-testid="toolbar-table-menu"
+                    className="px-3 py-1.5 border-t border-light-border dark:border-dark-border bg-light-background/95 dark:bg-dark-background/95 flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+                >
+                    <span className="text-[10px] font-black uppercase tracking-widest text-light-text-secondary dark:text-dark-text-secondary shrink-0 mr-1">
+                        Table:
+                    </span>
+                    {!editor.isActive('table') ? (
+                        <>
+                            {([
+                                { label: '2×3 Table', rows: 3, cols: 2 },
+                                { label: '3×3 Table', rows: 3, cols: 3 },
+                                { label: '4×4 Table', rows: 4, cols: 4 },
+                            ] as const).map((preset) => (
+                                <button
+                                    key={preset.label}
+                                    type="button"
+                                    data-testid={`toolbar-table-insert-${preset.cols}x${preset.rows}`}
+                                    onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
+                                    onClick={() => {
+                                        editor.chain().focus().insertTable({ rows: preset.rows, cols: preset.cols, withHeaderRow: true }).run();
+                                        setOpenTableMenu(false);
+                                    }}
+                                    className="px-2.5 py-1 text-[11px] font-bold rounded-md bg-primary/15 text-primary hover:bg-primary hover:text-white transition-colors shrink-0 cursor-pointer"
+                                >
+                                    + {preset.label}
+                                </button>
+                            ))}
+                        </>
+                    ) : (
+                        <>
+                            <button
+                                type="button"
+                                onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
+                                onClick={() => editor.chain().focus().addRowBefore().run()}
+                                className="px-2 py-1 text-[10px] font-bold rounded-md border border-light-border dark:border-dark-border hover:border-primary text-light-text-primary dark:text-dark-text-primary shrink-0 cursor-pointer"
+                            >
+                                + Row Above
+                            </button>
+                            <button
+                                type="button"
+                                onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
+                                onClick={() => editor.chain().focus().addRowAfter().run()}
+                                className="px-2 py-1 text-[10px] font-bold rounded-md border border-light-border dark:border-dark-border hover:border-primary text-light-text-primary dark:text-dark-text-primary shrink-0 cursor-pointer"
+                            >
+                                + Row Below
+                            </button>
+                            <button
+                                type="button"
+                                onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
+                                onClick={() => editor.chain().focus().deleteRow().run()}
+                                className="px-2 py-1 text-[10px] font-bold rounded-md border border-light-border dark:border-dark-border hover:border-red-500 text-light-text-secondary hover:text-red-500 shrink-0 cursor-pointer"
+                            >
+                                − Row
+                            </button>
+                            <button
+                                type="button"
+                                onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
+                                onClick={() => editor.chain().focus().addColumnBefore().run()}
+                                className="px-2 py-1 text-[10px] font-bold rounded-md border border-light-border dark:border-dark-border hover:border-primary text-light-text-primary dark:text-dark-text-primary shrink-0 cursor-pointer"
+                            >
+                                + Col Left
+                            </button>
+                            <button
+                                type="button"
+                                onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
+                                onClick={() => editor.chain().focus().addColumnAfter().run()}
+                                className="px-2 py-1 text-[10px] font-bold rounded-md border border-light-border dark:border-dark-border hover:border-primary text-light-text-primary dark:text-dark-text-primary shrink-0 cursor-pointer"
+                            >
+                                + Col Right
+                            </button>
+                            <button
+                                type="button"
+                                onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
+                                onClick={() => editor.chain().focus().deleteColumn().run()}
+                                className="px-2 py-1 text-[10px] font-bold rounded-md border border-light-border dark:border-dark-border hover:border-red-500 text-light-text-secondary hover:text-red-500 shrink-0 cursor-pointer"
+                            >
+                                − Col
+                            </button>
+                            <button
+                                type="button"
+                                onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
+                                onClick={() => editor.chain().focus().toggleHeaderRow().run()}
+                                className="px-2 py-1 text-[10px] font-bold rounded-md border border-light-border dark:border-dark-border hover:border-primary text-light-text-primary dark:text-dark-text-primary shrink-0 cursor-pointer"
+                            >
+                                Header Row
+                            </button>
+                            <button
+                                type="button"
+                                data-testid="toolbar-table-delete-btn"
+                                onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
+                                onClick={() => {
+                                    editor.chain().focus().deleteTable().run();
+                                    setOpenTableMenu(false);
+                                }}
+                                className="px-2 py-1 text-[10px] font-bold rounded-md bg-red-500/15 text-red-500 hover:bg-red-500 hover:text-white transition-colors shrink-0 cursor-pointer"
+                            >
+                                Delete Table
+                            </button>
+                        </>
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => setOpenTableMenu(false)}
+                        className="ml-auto px-2 py-0.5 text-[10px] font-bold text-light-text-disabled hover:text-primary shrink-0 cursor-pointer"
+                    >
+                        Done
+                    </button>
+                </div>
+            )}
+
             {/* Mobile Secondary Expandable Row */}
             {isMobile && showAdvanced && (
                 <div className="h-12 w-full flex items-center px-3 gap-1.5 border-t border-light-border dark:border-dark-border overflow-x-auto no-scrollbar animate-in slide-in-from-top-4 duration-300">
@@ -681,8 +825,19 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                         />
                         <Button
                             onClick={() => editor.chain().focus().setHorizontalRule().run()}
-                            icon={Minus}
-                            title="Divider"
+                            icon={SeparatorHorizontal}
+                            title="Horizontal Divider Line"
+                            testId="mobile-toolbar-hr-btn"
+                        />
+                        <Button
+                            onClick={() => {
+                                setOpenColorMenu(null);
+                                setOpenTableMenu((prev) => !prev);
+                            }}
+                            isActive={editor.isActive('table') || openTableMenu}
+                            icon={TableIcon}
+                            title="Insert or Edit Table"
+                            testId="mobile-toolbar-table-btn"
                         />
                         <Button
                             onClick={() => editor.chain().focus().toggleStrike().run()}

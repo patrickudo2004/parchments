@@ -145,6 +145,116 @@ body.dark {
     color: var(--color-dark-text-primary);
 }
 
+/* ============================================================================
+   6 APP-WIDE SANCTUARY THEME PALETTES (Cascade across every view & modal!)
+   ============================================================================ */
+body[data-theme="paper"] {
+    --color-light-background: #F8FAFC;
+    --color-light-surface: #FFFFFF;
+    --color-light-sidebar: #F1F5F9;
+    --color-light-border: #E2E8F0;
+    --color-light-text-primary: #0F172A;
+    --color-light-text-secondary: #475569;
+    --color-light-text-disabled: #94A3B8;
+    --color-primary: #B68A3E;
+    --color-primary-hover: #9C732E;
+}
+
+body[data-theme="sepia"] {
+    --color-light-background: #F4ECDC;
+    --color-light-surface: #FAF4E8;
+    --color-light-sidebar: #EDE2CC;
+    --color-light-border: #DFD2B8;
+    --color-light-text-primary: #2B2012;
+    --color-light-text-secondary: #5C4930;
+    --color-light-text-disabled: #9C896E;
+    --color-primary: #A67226;
+    --color-primary-hover: #8B5C1B;
+}
+
+body[data-theme="cosmic"] {
+    --color-dark-background: #090D18;
+    --color-dark-surface: #11182A;
+    --color-dark-sidebar: #0D1322;
+    --color-dark-elevated: #1A243D;
+    --color-dark-border: #222F4C;
+    --color-dark-text-primary: #EEF2FA;
+    --color-dark-text-secondary: #98A6C3;
+    --color-dark-text-disabled: #5B6987;
+    --color-primary: #E0B45A;
+    --color-primary-hover: #C89B40;
+    --color-primary-hover-dark: #ECC776;
+    --color-scripture-hover-bg-dark: #1A243D;
+    --color-scripture-selection-dark: #253457;
+}
+
+body[data-theme="oled"] {
+    --color-dark-background: #000000;
+    --color-dark-surface: #0B0B0D;
+    --color-dark-sidebar: #050507;
+    --color-dark-elevated: #141418;
+    --color-dark-border: #1F1F24;
+    --color-dark-text-primary: #F8F8FA;
+    --color-dark-text-secondary: #9E9EA8;
+    --color-dark-text-disabled: #5C5C66;
+    --color-primary: #D8AE5E;
+    --color-primary-hover: #BF9546;
+    --color-scripture-hover-bg-dark: #141418;
+    --color-scripture-selection-dark: #23232A;
+}
+
+/* ============================================================================
+   TIPTAP TABLES & DIVIDER LINE STYLING (Responsive across all 6 themes)
+   ============================================================================ */
+.tiptap-editor .ProseMirror table {
+    border-collapse: collapse;
+    table-layout: auto;
+    width: 100%;
+    margin: 1.25rem 0;
+    overflow: hidden;
+    border-radius: 0.65rem;
+    border: 1px solid var(--color-light-border);
+}
+
+.dark .tiptap-editor .ProseMirror table {
+    border-color: var(--color-dark-border);
+}
+
+.tiptap-editor .ProseMirror td,
+.tiptap-editor .ProseMirror th {
+    min-width: 4.5rem;
+    border: 1px solid var(--color-light-border);
+    padding: 0.55rem 0.75rem;
+    vertical-align: top;
+    position: relative;
+    text-align: left;
+}
+
+.dark .tiptap-editor .ProseMirror td,
+.dark .tiptap-editor .ProseMirror th {
+    border-color: var(--color-dark-border);
+}
+
+.tiptap-editor .ProseMirror th {
+    font-weight: 700;
+    background-color: color-mix(in srgb, var(--color-primary) 12%, transparent);
+    font-size: 0.9em;
+}
+
+.tiptap-editor .ProseMirror .selectedCell::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: color-mix(in srgb, var(--color-primary) 18%, transparent);
+    pointer-events: none;
+}
+
+.tiptap-editor .ProseMirror .tableWrapper {
+    overflow-x: auto;
+    max-width: 100%;
+    margin: 1rem 0;
+}
+
 /* Obsidian-calibrated Editor Typography (unlayered to cleanly override Tailwind .prose defaults) */
 .tiptap-editor .tiptap h1,
 .tiptap-editor .ProseMirror h1 {

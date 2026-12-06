@@ -57,6 +57,17 @@ export const StrongsModal: React.FC<StrongsModalProps> = ({ strongsId, onClose }
     const activeId = selectedStrongsId || strongsId;
 
     useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                e.stopPropagation();
+                onClose();
+            }
+        };
+        window.addEventListener('keydown', onKey, { capture: true });
+        return () => window.removeEventListener('keydown', onKey, { capture: true });
+    }, [onClose]);
+
+    useEffect(() => {
         let cancelled = false;
         if (activeId) {
             setLoading(true);
@@ -174,7 +185,7 @@ export const StrongsModal: React.FC<StrongsModalProps> = ({ strongsId, onClose }
 
     const handleInsertIntoNote = () => {
         if (!entry) return;
-        if (!activeEditor || !activeEditor.isEditable) {
+        if (!activeEditor || activeEditor.isDestroyed || !activeEditor.isEditable) {
             handleCopy();
             showToast(
                 activeEditor
@@ -290,7 +301,8 @@ export const StrongsModal: React.FC<StrongsModalProps> = ({ strongsId, onClose }
                                     e.stopPropagation();
                                     onClose();
                                 }}
-                                className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40 rounded-full transition-colors"
+                                className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40 rounded-full transition-colors cursor-pointer"
+                                data-testid="strongs-modal-close"
                                 aria-label="Close Strong's Modal"
                             >
                                 <X size={18} />

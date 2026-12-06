@@ -72,7 +72,7 @@ export const LiveSessionBar: React.FC = () => {
         if (!backup || !currentNote || currentNote.id !== backup.noteId) return;
         setRestoring(true);
         try {
-            if (activeEditor) {
+            if (activeEditor && !activeEditor.isDestroyed) {
                 activeEditor.commands.setContent(backup.content);
             }
             await saveCurrentNote(backup.title, backup.content, currentNote.id);
@@ -86,7 +86,7 @@ export const LiveSessionBar: React.FC = () => {
 
     const handleSavePersonalCopy = async () => {
         if (!currentNote) return;
-        const html = activeEditor ? activeEditor.getHTML() : currentNote.content;
+        const html = activeEditor && !activeEditor.isDestroyed ? activeEditor.getHTML() : currentNote.content;
         const copyTitle = `${currentNote.title || localSyncNoteTitle || 'Shared Note'} (My Copy)`;
         const created = await createNote(null, copyTitle);
         if (created) {

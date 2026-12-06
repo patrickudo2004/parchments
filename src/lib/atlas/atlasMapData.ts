@@ -352,7 +352,13 @@ export const BIBLICAL_PLACES: BiblicalPlace[] = [
     { id: 'iconium', name: 'Iconium', modernName: 'Konya, Turkey', lon: 32.493, lat: 37.871, region: 'Anatolia', confidence: 'High', summary: 'Galatian city where Paul and Barnabas spoke boldly amid fierce opposition.', bookIdx: 43, chapter: 14, verse: 1, scriptureRef: 'Acts 14:1' },
     { id: 'lystra', name: 'Lystra', modernName: 'Hatunsaray, Turkey', lon: 32.453, lat: 37.579, region: 'Anatolia', confidence: 'High', summary: 'Hometown of Timothy; Paul was hailed as Hermes and then stoned outside the gate.', bookIdx: 43, chapter: 14, verse: 8, scriptureRef: 'Acts 14:8' },
     { id: 'derbe', name: 'Derbe', modernName: 'Kerti Höyük, Turkey', lon: 33.164, lat: 37.350, region: 'Anatolia', confidence: 'High', summary: 'Easternmost Galatian stop of Paul’s 1st missionary journey.', bookIdx: 43, chapter: 14, verse: 20, scriptureRef: 'Acts 14:20' },
-    { id: 'ephesus', name: 'Ephesus', modernName: 'Selçuk, Turkey', lon: 27.341, lat: 37.941, region: 'Anatolia', confidence: 'High', summary: 'Capital of Roman Asia; Paul taught 3 years in Tyrannus’ hall; first of the 7 Churches of Revelation.', bookIdx: 43, chapter: 19, verse: 1, scriptureRef: 'Acts 19:1' },
+    { id: 'ephesus', name: 'Ephesus', modernName: 'Selçuk, Turkey', lon: 27.341, lat: 37.941, region: 'Anatolia', confidence: 'High', summary: 'Capital of Roman Asia; Paul taught 3 years in Tyrannus’ hall; 1st of the 7 Churches of Revelation (lost first love).', bookIdx: 43, chapter: 19, verse: 1, scriptureRef: 'Acts 19:1; Rev 2:1' },
+    { id: 'smyrna', name: 'Smyrna', modernName: 'İzmir, Turkey', lon: 27.143, lat: 38.419, region: 'Anatolia', confidence: 'High', summary: '2nd Church of Revelation (Rev 2:8–11); commended with zero rebuke amid poverty and persecution; home of martyr Polycarp.', bookIdx: 65, chapter: 2, verse: 8, scriptureRef: 'Revelation 2:8' },
+    { id: 'pergamum', name: 'Pergamum', modernName: 'Bergama, Turkey', lon: 27.184, lat: 39.132, region: 'Anatolia', confidence: 'High', summary: '3rd Church of Revelation ("where Satan’s throne is" — monumental Zeus Altar & Acropolis); faithful martyr Antipas.', bookIdx: 65, chapter: 2, verse: 12, scriptureRef: 'Revelation 2:12' },
+    { id: 'thyatira', name: 'Thyatira', modernName: 'Akhisar, Turkey', lon: 27.840, lat: 38.921, region: 'Anatolia', confidence: 'High', summary: '4th Church of Revelation; trade-guild purple-dye hub and hometown of Lydia (Acts 16:14).', bookIdx: 65, chapter: 2, verse: 18, scriptureRef: 'Revelation 2:18' },
+    { id: 'sardis', name: 'Sardis', modernName: 'Sart, Turkey', lon: 28.040, lat: 38.488, region: 'Anatolia', confidence: 'High', summary: '5th Church of Revelation; wealthy ancient Lydian capital warned: "You have a reputation of being alive, but you are dead — wake up!"', bookIdx: 65, chapter: 3, verse: 1, scriptureRef: 'Revelation 3:1' },
+    { id: 'philadelphia', name: 'Philadelphia', modernName: 'Alaşehir, Turkey', lon: 28.517, lat: 38.350, region: 'Anatolia', confidence: 'High', summary: '6th Church of Revelation; commended with zero rebuke — given an "open door that no one can shut."', bookIdx: 65, chapter: 3, verse: 7, scriptureRef: 'Revelation 3:7' },
+    { id: 'laodicea', name: 'Laodicea', modernName: 'Near Denizli, Turkey', lon: 29.108, lat: 37.835, region: 'Anatolia', confidence: 'High', summary: '7th Church of Revelation; banking, black-wool & eye-salve center piped lukewarm aqueduct water — "Behold, I stand at the door and knock!"', bookIdx: 65, chapter: 3, verse: 14, scriptureRef: 'Revelation 3:14' },
     { id: 'colossae', name: 'Colossae', modernName: 'Near Honaz, Turkey', lon: 29.261, lat: 37.786, region: 'Anatolia', confidence: 'High', summary: 'Lycus Valley church of Philemon, Onesimus, and Epaphras; recipients of Colossians.', bookIdx: 50, chapter: 1, verse: 2, scriptureRef: 'Colossians 1:2' },
     { id: 'patmos', name: 'Patmos', modernName: 'Patmos, Greece', lon: 26.547, lat: 37.310, region: 'Islands', confidence: 'High', summary: 'Aegean island where the Apostle John was exiled and received the Book of Revelation.', bookIdx: 65, chapter: 1, verse: 9, scriptureRef: 'Revelation 1:9' },
     { id: 'troas', name: 'Troas', modernName: 'Alexandria Troas, Turkey', lon: 26.155, lat: 39.754, region: 'Anatolia', confidence: 'High', summary: 'Aegean port where Paul received the Macedonian Call vision and raised Eutychus.', bookIdx: 43, chapter: 16, verse: 9, scriptureRef: 'Acts 16:9' },
@@ -924,7 +930,55 @@ export const BIBLICAL_JOURNEYS: BiblicalJourney[] = [
             { placeId: 'colossae', event: 'Onesimus returns from Paul in Rome carrying Colossians & Philemon — "no longer as a slave, but a beloved brother."', scriptureRef: 'Philemon 1:16', bookIdx: 56, chapter: 1, verse: 16 },
         ],
     },
+    {
+        id: 'seven-churches-revelation',
+        title: 'The Seven Churches of Revelation (Postal Circuit)',
+        character: 'Apostle John & 7 Asian Churches',
+        testament: 'NT',
+        era: 'c. AD 95 (Patmos Exile)',
+        color: '#fbbf24',
+        distanceNote: '~340-mile Roman Asian circular postal road',
+        summary: 'Christ’s seven letters dictated to John on Patmos follow the exact clockwise Roman postal highway across western Anatolia (modern Turkey) — from Ephesus north to Pergamum and curving inland to Laodicea.',
+        scriptureSpan: 'Revelation 1:9–3:22',
+        stops: [
+            { placeId: 'patmos', event: 'Exiled Apostle John sees the risen Christ walking among seven golden lampstands.', scriptureRef: 'Revelation 1:9', bookIdx: 65, chapter: 1, verse: 9 },
+            { placeId: 'ephesus', event: '1. Ephesus: Steadfast orthodoxy, called back to its First Love; Tree of Life promised.', scriptureRef: 'Revelation 2:1', bookIdx: 65, chapter: 2, verse: 1 },
+            { placeId: 'smyrna', event: '2. Smyrna: Faithful amid affliction & poverty ("Be faithful unto death — Crown of Life!").', scriptureRef: 'Revelation 2:8', bookIdx: 65, chapter: 2, verse: 8 },
+            { placeId: 'pergamum', event: '3. Pergamum: Holds fast Christ’s name near Satan’s throne; promised hidden manna & white stone.', scriptureRef: 'Revelation 2:12', bookIdx: 65, chapter: 2, verse: 12 },
+            { placeId: 'thyatira', event: '4. Thyatira: Growing love & service warned against compromise; promised the Morning Star.', scriptureRef: 'Revelation 2:18', bookIdx: 65, chapter: 2, verse: 18 },
+            { placeId: 'sardis', event: '5. Sardis: Called to wake up and strengthen what remains; white garments promised.', scriptureRef: 'Revelation 3:1', bookIdx: 65, chapter: 3, verse: 1 },
+            { placeId: 'philadelphia', event: '6. Philadelphia: Little strength yet kept His word — Open Door & Pillar in God’s Temple.', scriptureRef: 'Revelation 3:7', bookIdx: 65, chapter: 3, verse: 7 },
+            { placeId: 'laodicea', event: '7. Laodicea: Lukewarm wealth invited to buy true gold & eye-salve — "I stand at the door and knock!"', scriptureRef: 'Revelation 3:14', bookIdx: 65, chapter: 3, verse: 14 },
+        ],
+    },
 ];
+
+export const MODERN_COUNTRY_LABELS: Array<{ name: string; lon: number; lat: number }> = [
+    { name: 'ITALY', lon: 12.8, lat: 42.6 },
+    { name: 'GREECE', lon: 22.0, lat: 39.2 },
+    { name: 'TURKEY', lon: 34.5, lat: 39.2 },
+    { name: 'CYPRUS', lon: 33.2, lat: 35.1 },
+    { name: 'SYRIA', lon: 38.5, lat: 35.0 },
+    { name: 'LEBANON', lon: 35.8, lat: 33.9 },
+    { name: 'ISRAEL / PALESTINE', lon: 35.0, lat: 31.6 },
+    { name: 'JORDAN', lon: 36.7, lat: 31.2 },
+    { name: 'EGYPT', lon: 30.2, lat: 26.8 },
+    { name: 'IRAQ', lon: 43.8, lat: 33.2 },
+    { name: 'IRAN', lon: 51.5, lat: 32.8 },
+    { name: 'SAUDI ARABIA', lon: 43.0, lat: 24.0 },
+    { name: 'YEMEN', lon: 46.5, lat: 15.8 },
+];
+
+export function haversineMiles(lon1: number, lat1: number, lon2: number, lat2: number): number {
+    const toRad = (deg: number) => (deg * Math.PI) / 180;
+    const R = 3958.8;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 /**
  * 6 Shifting Empires of Biblical History (Translucent toggleable geographic territories)

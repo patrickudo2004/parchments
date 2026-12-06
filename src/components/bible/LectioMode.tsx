@@ -74,7 +74,8 @@ import {
     Cloud,
     WifiOff,
     RefreshCw,
-    PenLine
+    PenLine,
+    ArrowLeftRight
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -121,6 +122,7 @@ export const LectioMode: React.FC = () => {
 
     // Workspace Split & Focus states
     const [zenFocus, setZenFocus] = useState(false);
+    const [noteOnLeft, setNoteOnLeft] = useState(false);
     const [isFloatingNoteOpen, setIsFloatingNoteOpen] = useState(false);
     const [splitRatio, setSplitRatio] = useState(50);
 
@@ -797,7 +799,8 @@ export const LectioMode: React.FC = () => {
 
         const onPointerMove = (moveEvent: PointerEvent) => {
             const deltaX = moveEvent.clientX - startX;
-            const deltaPercent = (deltaX / containerWidth) * 100;
+            const signedDelta = noteOnLeft ? -deltaX : deltaX;
+            const deltaPercent = (signedDelta / containerWidth) * 100;
             const newRatio = Math.min(80, Math.max(20, initialRatio + deltaPercent));
             setSplitRatio(newRatio);
         };
@@ -1109,17 +1112,26 @@ export const LectioMode: React.FC = () => {
                                     <Share2 size={16} />
                                 </button>
 
-                                {/* Float Quick Note Mode (Full Scripture + Floating Resizable Note!) */}
+                                {/* Swap Scripture & Study Journal Left/Right Sides */}
+                                <button
+                                    type="button"
+                                    data-testid="lectio-swap-sides-btn"
+                                    onClick={() => {
+                                        setNoteOnLeft((prev) => !prev);
+                                        if (zenFocus) setZenFocus(false);
+                                    }}
+                                    className={`hidden md:flex min-w-[36px] min-h-[36px] px-2 items-center justify-center gap-1 rounded-full transition-all duration-200 hover:bg-light-background dark:hover:bg-dark-background text-xs font-bold ${noteOnLeft ? 'text-primary bg-primary/15' : 'text-light-text-secondary dark:text-dark-text-secondary'}`}
+                                    title={noteOnLeft ? 'Dock Note on Right Side' : 'Dock Note on Left Side'}
+                                >
+                                    <ArrowLeftRight size={15} />
+                                    <span className="hidden xl:inline">{noteOnLeft ? 'Note Left' : 'Note Right'}</span>
+                                </button>
+
+                                {/* Float Quick Note Mode (Keeps docked journal intact + opens Floating Resizable Note!) */}
                                 <button
                                     type="button"
                                     data-testid="lectio-float-note-btn"
-                                    onClick={() => {
-                                        const next = !isFloatingNoteOpen;
-                                        setIsFloatingNoteOpen(next);
-                                        if (next && !isMobile) {
-                                            setZenFocus(true);
-                                        }
-                                    }}
+                                    onClick={() => setIsFloatingNoteOpen((prev) => !prev)}
                                     className={`flex min-w-[36px] min-h-[36px] px-2 items-center justify-center gap-1 rounded-full transition-all duration-200 hover:bg-light-background dark:hover:bg-dark-background text-xs font-bold ${isFloatingNoteOpen ? 'text-primary bg-primary/15' : 'text-light-text-secondary dark:text-dark-text-secondary'}`}
                                     title="Float Quick Note (Draggable, Resizable, Access Any Workspace Note)"
                                 >
@@ -1510,8 +1522,8 @@ export const LectioMode: React.FC = () => {
                     </div>
                 )}
 
-                {/* Dual Split Content Workspace */}
-                <div className="flex-1 flex overflow-hidden relative">
+                {/* Dual Split Content Workspace (Supports Note Docked on Right OR Left!) */}
+                <div className={`flex-1 flex overflow-hidden relative ${!isMobile && noteOnLeft ? 'flex-row-reverse' : 'flex-row'}`}>
                     {/* LEFT PANEL: Clean Scripture Reader */}
                     <div
                         style={{

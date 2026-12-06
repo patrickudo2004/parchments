@@ -130,7 +130,11 @@ export const LectioMode: React.FC = () => {
     const [splitRatio, setSplitRatio] = useState(50);
 
     useEffect(() => {
-        try { localStorage.setItem('parchments-lectio-note-left', noteOnLeft ? '1' : '0'); } catch {}
+        try {
+            localStorage.setItem('parchments-lectio-note-left', noteOnLeft ? '1' : '0');
+        } catch {
+            // Ignore storage quota or private-mode access errors
+        }
     }, [noteOnLeft]);
 
     // Devotional Timer states
@@ -1856,7 +1860,7 @@ export const LectioMode: React.FC = () => {
                     >
                         {activeNoteId ? (
                             <div className="flex-1 h-full flex flex-col overflow-hidden relative">
-                                <RichTextEditor activeRoom={null} identity={null} shouldSync={isPlanShared} />
+                                <RichTextEditor key={activeNoteId} activeRoom={null} identity={null} shouldSync={isPlanShared} />
                             </div>
                         ) : (
                             <div className="h-full flex items-center justify-center p-8 text-center text-light-text-disabled">

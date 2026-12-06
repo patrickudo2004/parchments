@@ -30,7 +30,8 @@ export const MenuBar: React.FC = () => {
     const menuRef = useRef<HTMLDivElement>(null);
 
     const handleItemClick = (label: string) => {
-        if (!activeEditor && ['Undo', 'Redo', 'Sermon Template', 'Current Date', 'Horizontal Line', 'Find in Note'].includes(label)) {
+        const liveEditor = activeEditor && !activeEditor.isDestroyed ? activeEditor : null;
+        if (!liveEditor && ['Undo', 'Redo', 'Sermon Template', 'Current Date', 'Horizontal Line', 'Find in Note'].includes(label)) {
             showToast('Open a note to use this feature', 'info');
             return;
         }
@@ -51,7 +52,7 @@ export const MenuBar: React.FC = () => {
                 break;
             case 'Quick Save':
                 if (currentNote) {
-                    saveCurrentNote(currentNote.title, activeEditor?.getHTML() || currentNote.content, currentNote.id);
+                    saveCurrentNote(currentNote.title, liveEditor?.getHTML() || currentNote.content, currentNote.id);
                     showToast('Note saved!', 'success');
                 }
                 break;
@@ -104,26 +105,26 @@ export const MenuBar: React.FC = () => {
                 toggleSearchModal('bible:');
                 break;
             case 'Undo':
-                activeEditor?.chain().focus().undo().run();
+                liveEditor?.chain().focus().undo().run();
                 break;
             case 'Redo':
-                activeEditor?.chain().focus().redo().run();
+                liveEditor?.chain().focus().redo().run();
                 break;
             case 'Find in Note':
                 showToast('Use Ctrl+F to find in browser', 'info');
                 break;
             case 'Current Date':
-                activeEditor?.chain().focus().insertContent(new Date().toLocaleDateString()).run();
+                liveEditor?.chain().focus().insertContent(new Date().toLocaleDateString()).run();
                 break;
             case 'Horizontal Line':
-                activeEditor?.chain().focus().setHorizontalRule().run();
+                liveEditor?.chain().focus().setHorizontalRule().run();
                 break;
             case 'Voice Dictation':
                 toggleLeftSidebar('voice');
                 break;
             case 'Sermon Template':
-                if (activeEditor) {
-                    activeEditor.chain().focus().insertContent(`
+                if (liveEditor) {
+                    liveEditor.chain().focus().insertContent(`
                         <h1>Sermon Title</h1>
                         <p><strong>Scripture:</strong> [Reference]</p>
                         <p><strong>Theme:</strong> [Theme]</p>
@@ -142,7 +143,12 @@ export const MenuBar: React.FC = () => {
                     `).run();
                 }
                 break;
-            case 'Scripture Atlas Lab': openScriptureAtlas(); break; case 'Word Count': { const t = activeEditor?.getText() || ''; showToast(`Word Count: ${(t.trim() ? t.trim().split(/\s+/).length : 0).toLocaleString()} words`, 'info'); break; }
+            case 'Scripture Atlas Lab': openScriptureAtlas(); break;
+            case 'Word Count': {
+                const t = liveEditor?.getText() || '';
+                showToast(`Word Count: ${(t.trim() ? t.trim().split(/\s+/).length : 0).toLocaleString()} words`, 'info');
+                break;
+            }
             default: break;
         }
         setActiveMenu(null);

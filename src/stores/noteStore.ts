@@ -691,7 +691,10 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
         const nextTabs = openTabIds.includes(note.id) ? openTabIds : [...openTabIds, note.id];
         persistTabs(false, nextTabs, pinnedTabIds, note.id);
         set({ notes: [...notes, note], currentNote: note, openTabIds: nextTabs });
-        useUIStore.getState().activeEditor?.commands.setContent(initialHtml);
+        const createdEd = useUIStore.getState().activeEditor;
+        if (createdEd && !createdEd.isDestroyed) {
+            createdEd.commands.setContent(initialHtml);
+        }
         broadcastFolderChange(targetFolderId);
 
         if (!transcript && audioBlob) {
@@ -740,7 +743,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
             const formattedHtml = `<p>${transcript}</p>`;
             set({ currentNote: { ...currentNote, transcript, content: formattedHtml, updatedAt: Date.now() } });
             const activeEd = useUIStore.getState().activeEditor;
-            if (activeEd) {
+            if (activeEd && !activeEd.isDestroyed) {
                 activeEd.commands.setContent(formattedHtml);
             }
         }
@@ -2753,7 +2756,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
             });
 
             const activeEd = useUIStore.getState().activeEditor;
-            if (activeEd) {
+            if (activeEd && !activeEd.isDestroyed) {
                 activeEd.commands.setContent(`<h1>Voice Transcript</h1><p>${transcript || 'Transcribing audio...'}</p>`);
             }
 

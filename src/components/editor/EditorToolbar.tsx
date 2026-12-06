@@ -59,6 +59,45 @@ const TEXT_COLOR_SWATCHES = [
     { label: 'Muted Slate', color: '#6B7280' },
 ];
 
+interface ToolbarButtonProps {
+    onClick: () => void;
+    isActive?: boolean;
+    icon: React.ComponentType<{ size?: number }>;
+    title?: string;
+    disabled?: boolean;
+    testId?: string;
+}
+
+const Button: React.FC<ToolbarButtonProps> = ({
+    onClick,
+    isActive,
+    icon: Icon,
+    title,
+    disabled,
+    testId,
+}) => {
+    const isMobile = useUIStore((s) => s.isMobile);
+    return (
+        <button
+            type="button"
+            data-testid={testId}
+            onClick={onClick}
+            onMouseDown={(e) => {
+                if (!isMobile) e.preventDefault();
+            }}
+            title={title}
+            disabled={disabled}
+            className={`p-1.5 rounded transition-all flex items-center justify-center min-w-[34px] min-h-[34px] sm:min-w-[36px] sm:min-h-[36px] ${
+                isActive
+                    ? 'bg-primary text-white shadow-md'
+                    : 'text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background'
+            } ${disabled ? 'opacity-30 cursor-not-allowed' : ''}`}
+        >
+            <Icon size={17} />
+        </button>
+    );
+};
+
 export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
     const { showToast, pulpitMode, togglePulpitMode, isMobile } = useUIStore();
     const { saveLocalAsset, currentNote, saveCurrentNote } = useNoteStore();
@@ -90,7 +129,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
         const handleKey = (e: KeyboardEvent) => {
             if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'r') {
                 e.preventDefault();
-                if (editor) {
+                if (editor && !editor.isDestroyed) {
                     inlineDictation.toggle(editor);
                 }
             }
@@ -100,7 +139,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
     }, [editor]);
 
     const handleSave = async () => {
-        if (!currentNote || !editor) return;
+        if (!currentNote || !editor || editor.isDestroyed) return;
         setIsSaving(true);
         try {
             await saveCurrentNote(currentNote.title, editor.getHTML());
@@ -113,7 +152,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
         }
     };
 
-    if (!editor) return null;
+    if (!editor || editor.isDestroyed) return null;
 
     const handleIndent = () => {
         if (editor.isActive('taskItem')) {
@@ -141,26 +180,6 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
             }
         }
     };
-
-    const Button = ({ onClick, isActive, icon: Icon, title, disabled, testId }: any) => (
-        <button
-            type="button"
-            data-testid={testId}
-            onClick={onClick}
-            onMouseDown={(e) => {
-                if (!isMobile) e.preventDefault();
-            }}
-            title={title}
-            disabled={disabled}
-            className={`p-1.5 rounded transition-all flex items-center justify-center min-w-[34px] min-h-[34px] sm:min-w-[36px] sm:min-h-[36px] ${
-                isActive
-                    ? 'bg-primary text-white shadow-md'
-                    : 'text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background'
-            } ${disabled ? 'opacity-30 cursor-not-allowed' : ''}`}
-        >
-            <Icon size={17} />
-        </button>
-    );
 
     const setLink = () => {
         const url = editor?.getAttributes('link').href;

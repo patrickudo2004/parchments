@@ -128,7 +128,7 @@ export const PairNoteModal: React.FC<PairNoteModalProps> = ({
 
         // Capture freshest unsaved editor content when hosting the currently active note
         const freshContent =
-          currentNote?.id === targetNote.id && activeEditor
+          currentNote?.id === targetNote.id && activeEditor && !activeEditor.isDestroyed
             ? activeEditor.getHTML()
             : (targetNote.content || '');
 

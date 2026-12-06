@@ -137,8 +137,10 @@ export const ShareNoteModal: React.FC<ShareNoteModalProps> = ({
         (effectiveNoteId && currentNote?.id === effectiveNoteId ? currentNote : null);
 
     // Always capture freshest unsaved editor keystrokes when sharing the currently open note!
+    // Guard with isOpen && !activeEditor.isDestroyed so TipTap 3.35+ (which clears editor.schema on destroy)
+    // cannot throw inside DOMSerializer.fromSchema while this always-mounted modal is closed or transitioning notes.
     const liveNoteContent =
-        note && currentNote?.id === note.id && activeEditor
+        isOpen && note && currentNote?.id === note.id && activeEditor && !activeEditor.isDestroyed
             ? activeEditor.getHTML()
             : (note?.content || '');
     const isDesktop = isTauriEnvironment();

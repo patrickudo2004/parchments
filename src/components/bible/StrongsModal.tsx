@@ -185,7 +185,7 @@ export const StrongsModal: React.FC<StrongsModalProps> = ({ strongsId, onClose }
 
     const handleInsertIntoNote = () => {
         if (!entry) return;
-        if (!activeEditor || !activeEditor.isEditable) {
+        if (!activeEditor || activeEditor.isDestroyed || !activeEditor.isEditable) {
             handleCopy();
             showToast(
                 activeEditor

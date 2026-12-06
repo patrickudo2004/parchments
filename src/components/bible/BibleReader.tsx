@@ -379,7 +379,7 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
         const refWithVer = formatVerseSelectionRef(book, chapter, actualNums, getVersionAbbrev(resolvedVersionId));
         const quoteHtml = `<blockquote><p>${joinSelectedVersesHtml(decryptedVerses)}</p><p>— <em>${refWithVer}</em></p></blockquote>`;
 
-        if (activeEditor) {
+        if (activeEditor && !activeEditor.isDestroyed) {
             activeEditor.commands.insertContent(quoteHtml);
             showToast('Inserted scripture into note!', 'success');
         } else {

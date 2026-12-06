@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { useEditor, EditorContent, ReactNodeViewRenderer } from '@tiptap/react';
+import { useEditor, EditorContent, ReactNodeViewRenderer, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import TextAlign from '@tiptap/extension-text-align';
@@ -50,6 +50,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
     const titleRef = React.useRef<HTMLTextAreaElement>(null);
     const editorScrollRef = React.useRef<HTMLDivElement>(null);
     const latestScrollTopRef = React.useRef<number>(0);
+    const editorInstanceRef = React.useRef<Editor | null>(null);
     const {
         writingLayout,
         editorFontFamily,
@@ -505,7 +506,11 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
         // Only set content when in local-only mode
         ...(shouldSync ? {} : { content: currentNote?.content || '' }),
         enableInputRules: markdownSupport ? true : ['scripture', 'scriptureQuote'],
+        onCreate: ({ editor: createdEditor }) => {
+            editorInstanceRef.current = createdEditor;
+        },
         onUpdate: ({ editor }) => {
+            if (editor.isDestroyed) return;
             const html = editor.getHTML();
             debouncedSave(titleValueRef.current, html);
             if (shouldSync && ydoc) {
@@ -516,6 +521,14 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                         text.insert(0, html);
                     }, 'rich-text-editor-sync');
                 }
+            }
+        },
+        onDestroy: () => {
+            const destroyed = editorInstanceRef.current;
+            editorInstanceRef.current = null;
+            const ui = useUIStore.getState();
+            if (destroyed && ui.activeEditor === destroyed) {
+                ui.setEditor(null);
             }
         },
     }, [currentNote?.id, ydoc, provider, shouldSync, activeRoom, identity, markdownSupport]);
@@ -565,7 +578,11 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
     useEffect(() => {
         if (editor && !editor.isDestroyed) {
             setEditor(editor);
-            return () => setEditor(null);
+            return () => {
+                if (useUIStore.getState().activeEditor === editor) {
+                    setEditor(null);
+                }
+            };
         }
     }, [editor, setEditor]);
 

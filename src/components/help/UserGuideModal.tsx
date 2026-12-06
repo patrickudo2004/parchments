@@ -1,26 +1,31 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
     X,
     Search,
     BookOpen,
     Zap,
+    Compass,
     Mic,
     ShieldCheck,
     Share2,
     Calendar,
     ChevronRight,
     ExternalLink,
-    HelpCircle
+    HelpCircle,
+    Maximize2
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { APP_VERSION } from '@/lib/version';
 
 // Import raw markdown guides
 // @ts-ignore
 import gettingStartedMd from '@/docs/guides/getting-started.md?raw';
 // @ts-ignore
 import scriptureIntelligenceMd from '@/docs/guides/scripture-intelligence.md?raw';
+// @ts-ignore
+import scriptureAtlasMd from '@/docs/guides/scripture-atlas.md?raw';
 // @ts-ignore
 import pulpitModeMd from '@/docs/guides/pulpit-mode.md?raw';
 // @ts-ignore
@@ -42,42 +47,49 @@ const CHAPTERS: GuideChapter[] = [
     {
         id: 'getting-started',
         title: 'Getting Started & Workspace',
-        description: 'Folders, Studyspace, outlines, voice dictation, and shortcuts.',
+        description: 'Local .md vaults, Document Tabs, GFM tables, 6 themes, dictation & shortcuts.',
         icon: BookOpen,
         content: gettingStartedMd,
     },
     {
         id: 'scripture-intelligence',
-        title: 'Scripture Intelligence & Exegesis',
-        description: "Citation tags, Strong's Concordance, TSK cross-refs, and pins.",
+        title: 'Scripture, Parallel & Exegesis',
+        description: 'Hover tooltips, [[auto-quotes]], 4-col parallel Bibles, STEPBible interlinear & TSK.',
         icon: Zap,
         content: scriptureIntelligenceMd,
     },
     {
+        id: 'scripture-atlas',
+        title: 'Scripture Atlas (8 Studios)',
+        description: '310k Halo & Arc, 2D Bible Map, 14 scale cutaways, patriarch scrubber & calendar.',
+        icon: Compass,
+        content: scriptureAtlasMd,
+    },
+    {
         id: 'pulpit-mode',
         title: 'Pulpit Mode & Sermon Delivery',
-        description: 'Stage teleprompter, in-pulpit scriptures, note switching, and themes.',
+        description: 'Stage teleprompter, Alt+1..4 deck, Mini Bible, timer & OLED lighting.',
         icon: Mic,
         content: pulpitModeMd,
     },
     {
         id: 'lectio-divina',
         title: 'Lectio Divina & Study Plans',
-        description: '5-stage spiritual workflow, 6 study paradigms, and .ics calendar export.',
+        description: '5-stage workflow, pane swap, floating note, WhatsApp & .ics calendar reminders.',
         icon: Calendar,
         content: lectioDivinaMd,
     },
     {
         id: 'sync-privacy',
-        title: 'Zero-Server Sync & Privacy',
-        description: 'Local P2P mesh, AES-GCM encryption, QR pairing, and CRDTs.',
+        title: 'Air-Gap QR, Sharing & Privacy',
+        description: 'Offline Air-Gap QR, encrypted .parchment bundles & hardened local Wi-Fi co-edit.',
         icon: ShieldCheck,
         content: syncPrivacyMd,
     },
     {
         id: 'export-collaboration',
-        title: 'Exporting & Collaboration',
-        description: 'Word (.docx), PDF, Markdown, and real-time team Study Spaces.',
+        title: 'Exporting & Team Workflows',
+        description: 'Word (.docx), PDF, Markdown with inline verses & live local Study Spaces.',
         icon: Share2,
         content: exportCollaborationMd,
     },
@@ -97,6 +109,25 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({
     const [selectedChapterId, setSelectedChapterId] = useState<string>(initialChapterId);
     const [searchQuery, setSearchQuery] = useState('');
     const [isSidebarOpenMobile, setIsSidebarOpenMobile] = useState(false);
+    const [zoomImage, setZoomImage] = useState<{ src: string; alt: string } | null>(null);
+
+    useEffect(() => {
+        if (initialChapterId) {
+            setSelectedChapterId(initialChapterId);
+        }
+    }, [initialChapterId]);
+
+    useEffect(() => {
+        if (!isOpen) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                if (zoomImage) setZoomImage(null);
+                else onClose();
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [isOpen, zoomImage, onClose]);
 
     const activeChapter = useMemo(() => {
         return CHAPTERS.find(c => c.id === selectedChapterId) || CHAPTERS[0];
@@ -136,7 +167,7 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({
                                         Parchments User Guide
                                     </h2>
                                     <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-primary/15 text-primary border border-primary/20">
-                                        Docs & Reference
+                                        v{APP_VERSION} Docs
                                     </span>
                                 </div>
                                 <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary truncate hidden sm:block">
@@ -293,7 +324,46 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({
                                     prose-code:text-primary prose-code:bg-primary/10 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded-md prose-code:text-xs
                                     prose-blockquote:border-l-4 prose-blockquote:border-primary prose-blockquote:bg-primary/5 prose-blockquote:py-2 prose-blockquote:px-4 prose-blockquote:rounded-r-xl"
                                 >
-                                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                                    <ReactMarkdown
+                                        remarkPlugins={[remarkGfm]}
+                                        components={{
+                                            img: ({ src, alt }) => {
+                                                if (!src) return null;
+                                                const isPortrait = src.includes('feat_mobile_workspace');
+                                                return (
+                                                    <span className="block my-5 not-prose">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setZoomImage({ src, alt: alt || 'Parchments guide screenshot' })}
+                                                            className={`group relative block w-full text-left bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border hover:border-primary/60 rounded-lg overflow-hidden transition-colors cursor-zoom-in ${
+                                                                isPortrait ? 'max-w-[300px]' : ''
+                                                            }`}
+                                                            aria-label={`Zoom screenshot: ${alt || 'Guide screenshot'}`}
+                                                        >
+                                                            <img
+                                                                src={src}
+                                                                alt={alt || ''}
+                                                                width={isPortrait ? 780 : 1600}
+                                                                height={isPortrait ? 1688 : 1000}
+                                                                loading="lazy"
+                                                                decoding="async"
+                                                                className={`w-full h-auto block ${isPortrait ? 'aspect-[390/844]' : 'aspect-[16/10]'} object-cover`}
+                                                            />
+                                                            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-1 bg-black/80 text-white text-[10px] font-mono rounded opacity-85 group-hover:opacity-100">
+                                                                <Maximize2 size={11} aria-hidden="true" />
+                                                                <span>Zoom</span>
+                                                            </span>
+                                                        </button>
+                                                        {alt && (
+                                                            <span className="block mt-2 text-[11px] text-light-text-secondary dark:text-dark-text-secondary">
+                                                                {alt}
+                                                            </span>
+                                                        )}
+                                                    </span>
+                                                );
+                                            },
+                                        }}
+                                    >
                                         {activeChapter.content}
                                     </ReactMarkdown>
                                 </article>
@@ -301,6 +371,41 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({
                         </main>
                     </div>
                 </motion.div>
+
+                {zoomImage && (
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label={zoomImage.alt}
+                        onClick={() => setZoomImage(null)}
+                        className="fixed inset-0 z-[140] bg-black/95 flex flex-col justify-between p-4 sm:p-6"
+                    >
+                        <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex items-center justify-between gap-4 max-w-6xl w-full mx-auto pb-3 border-b border-white/10"
+                        >
+                            <div className="text-sm font-bold text-white truncate">{zoomImage.alt}</div>
+                            <button
+                                type="button"
+                                onClick={() => setZoomImage(null)}
+                                className="p-2 bg-white/10 hover:bg-primary hover:text-black text-white rounded cursor-pointer transition-colors"
+                                aria-label="Close zoomed screenshot"
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+                        <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex-1 flex items-center justify-center overflow-hidden py-4"
+                        >
+                            <img
+                                src={zoomImage.src}
+                                alt={zoomImage.alt}
+                                className="max-w-full max-h-[82vh] w-auto h-auto object-contain border border-white/15 rounded"
+                            />
+                        </div>
+                    </div>
+                )}
             </div>
         </AnimatePresence>
     );

@@ -68,4 +68,16 @@ if (fs.existsSync(readmePath)) {
     console.log(`  ✓ Updated README.md -> v${version}`);
 }
 
+// 7. USER_GUIDE.md
+const guidePath = path.join(rootDir, 'USER_GUIDE.md');
+if (fs.existsSync(guidePath)) {
+    let content = fs.readFileSync(guidePath, 'utf8');
+    content = content.replace(
+        /# Parchments: The Complete User & Architectural Guide \(v[^)]+\)/,
+        `# Parchments: The Complete User & Architectural Guide (v${version})`
+    );
+    fs.writeFileSync(guidePath, content, 'utf8');
+    console.log(`  ✓ Updated USER_GUIDE.md -> v${version}`);
+}
+
 console.log(`[sync-version] All version references synchronized successfully.`);

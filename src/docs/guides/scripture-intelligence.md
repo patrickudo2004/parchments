@@ -1,93 +1,57 @@
-# Scripture Intelligence & Exegetical Research
+# Scripture Intelligence, Parallel Bibles & Exegesis
 
-Parchments bridges the gap between devotional reflection and deep academic exegesis by turning every scripture reference into an interactive research portal.
-
----
-
-## ⚡ Smart Scripture Recognition
-
-While drafting sermon manuscripts or study notes, you do not need to pause your writing flow to copy and paste Bible verses.
-
-### In-Text Citation Detection
-* Simply type any standard biblical reference:
-  - `John 3:16`
-  - `Romans 8:28-30`
-  - `Psalm 23:1, 4-6`
-  - `1 Cor 13:4-8`
-* Parchments detects the citation dynamically and wraps it in a **Smart Scripture Tag**.
-* **Hover Preview**: Moving your cursor over the citation on desktop displays a tooltip with the decrypted passage text.
-* **Click to Inspect**: Clicking or tapping the tag opens the passage directly in the Bible Study Panel or in-context sheet without losing your cursor placement.
+Parchments turns every Scripture reference in your notes into an instant interactive study portal while uniting multi-translation comparison, original Hebrew/Greek interlinear, 500k+ cross-references, and canonical search offline.
 
 ---
 
-## 🏛️ Original Language Lexicon & Strong's Concordance
+## ⚡ Smart Citations, Live Hover Tooltips & `[[Auto-Quotes]]`
 
-Uncover original Hebrew (Old Testament) and Greek (New Testament) root meanings without flipping through voluminous printed lexicons:
+![Live Decrypted Scripture Hover Tooltip](/screenshots/features-v030/feat_scripture_hover_tooltip.webp)
 
-1. **Strong's Tagging**: In the Bible Reader, enable Interlinear or Strong's view to see Strong's numbers (e.g. `H430` for *Elohim*, `G26` for *Agape*) aligned with each word.
-2. **Lemma & Transliteration**: Click any Strong's number to view:
-   - Root lemma in original script (Biblical Hebrew / Koine Greek).
-   - Accurate transliteration and pronunciation guide.
-   - Derivation and etymological roots.
-   - Exhaustive definitions, translation counts, and occurrences across the biblical canon.
-3. **Quick Lookup**: Press `Ctrl + K` and type `strongs:G26` or open **Tools > Strong's Lookup** at any time.
+* **Auto-Detection**: Type any biblical citation (`John 3:16`, `Psalm 23:1–3`, `1 Cor 14:4, 14–15`, `Gen 6:13; 7:4`) or click **Auto-Scan ✨** in the toolbar to link every verse in your draft.
+* **Hover / Tap Preview**: Hover on desktop (or tap on touch devices) to inspect the full decrypted verse with its active translation badge and omitted-verse dividers.
+* **Inline `[[Double-Bracket]]` Auto-Quotes**: Type `[[Romans 8:28]]` or `[[Psalm 23:1-3]]` right in your manuscript. Closing the second bracket instantaneously fetches the decrypted passage and inserts a formatted, attributed blockquote.
+
+![Double-Bracket Inline Scripture Auto-Quote Expansion](/screenshots/features-v030/feat_double_bracket_expanded.webp)
 
 ---
 
-## 🔗 Treasury of Scripture Knowledge (TSK) Cross-References
+## 📖 Two-Tier Bible Library & 4-Column Synchronized Parallel Reader
 
-With over **31,102 verses indexed**, the built-in TSK cross-reference engine helps scripture interpret scripture:
+![Three-Column Synchronized Parallel Bible: KJV, BSB, and Greek Textus Receptus](/screenshots/features-v030/feat_parallel_bibles.webp)
 
-* Open the **TSK References** sidebar tab (Cross icon ✝️).
-* The panel automatically aligns with the active verse in your reader or note cursor.
-* Browse thematic cross-references categorized by keyword or doctrinal concept.
-* Click any connected reference to instantly inspect the parallel passage.
-
-> [!NOTE]
-> All reference datasets are indexed and ingested into IndexedDB in non-blocking batches. Your UI remains buttery-smooth even while querying tens of thousands of biblical connections.
+Open **Settings > Bible Versions** to build your personal translation bench:
+1. **Publisher-Licensed Online Bibles (YouVersion Platform)**: Stream modern translations (**NIV, NASB 2020, AMP & 1,400+ global languages**) in RAM-only compliant mode with official publisher copyright footers.
+2. **1,500+ Free Offline Translations**: Install bundled & HelloAO translations (KJV, BSB, ASV, WEB, YLT, Darby, Greek Textus Receptus `TR`, Septuagint `LXX`, Westminster Leningrad Codex Hebrew `WLC`) into WebCrypto AES-GCM encrypted local storage.
+3. **Custom Church File Importers**: Import **Zefania XML**, **OSIS XML**, **Beblia XML**, **OpenSong XML**, **USFM `.zip`**, or **JSON** Bibles directly into your encrypted library.
+4. **Synchronized Parallel Columns**: Click **`+`** in the Bible Reader header to align up to **4 columns side-by-side** (including hybrid Online + Offline columns) with automatic KJV fallback when a translation lacks a testament, plus **Continuous Paragraph Flow** with Masoretic markers (`[MT v.2]`).
 
 ---
 
-## 📖 Commentaries & Historical Dictionaries
+## 📌 Multi-Verse Cherry-Pick Bar & Academic Citations
 
-1. **Verse Commentaries**: Access classic expositions (e.g., Matthew Henry, Jamieson-Fausset-Brown) synchronized with your current chapter.
-2. **Theological Dictionaries**: Look up cultural concepts, geographic places, weights and measures, and historical context via Easton's Bible Dictionary.
-3. **Direct Search**: Search for terms directly within the Dictionary panel to study concepts independently of reader navigation.
+![Multi-Verse Cherry-Pick Selection Bar on Psalms 23](/screenshots/features-v030/feat_multiverse_selection.webp)
 
----
-
-## 📌 The Research Bench (Persistent Pins)
-
-When synthesizing a multi-passage sermon or research paper:
-1. Tap the **Pin (📌)** icon beside any verse in the Bible Reader.
-2. The verse is collected into your **Research Bench** (accessible in the right sidebar).
-3. Pins persist as you navigate across Genesis, Psalms, or the Epistles.
-4. When ready to write, click **"Insert All"** or drag individual verses directly into your sermon manuscript as beautifully styled blockquotes.
+* Select contiguous ranges with **`Shift + Click`** or cherry-pick non-contiguous verses (`Psalms 23:1, 3–4`) with **`Ctrl/Cmd + Click`** (or **`+1v`** on touch devices) across Bible Reader, Mini Bible, and Lectio Mode.
+* From the floating bar, 1-click **Pin** to Research, **Quote** into your manuscript, **Copy** in **Standard**, **SBL**, or **Chicago / Turabian** format, or jump to **TSK Cross-References**.
 
 ---
 
-## 🎓 Academic Citations & Quoting (SBL, Chicago, Turabian)
+## 🏛️ STEPBible Interlinear (446k Tokens) & Zero-Bloat Strong's Audio
 
-For seminary research papers, academic essays, and publication-ready articles:
-* Select any verse or range of verses in the Bible Reader.
-* A floating citation bar appears with multi-format copying:
-  - **Standard**: `"For God so loved..." — John 3:16 (KJV)`
-  - **SBL Handbook of Style**: `"For God so loved..." (John 3:16 KJV).`
-  - **Chicago / Turabian Footnote**: `John 3:16 (King James Version).`
-* Click **Quote in Note** to insert an elegantly formatted biblical blockquote directly into your active manuscript at cursor position.
+![STEPBible Greek Interlinear and Strongs G3056 Audio Card](/screenshots/features-v030/feat_interlinear_strongs.webp)
+
+1. Open the Bible Reader tools tray (`Sliders`) and toggle **Interlinear** to display **446,917 Unicode-NFC tokens** across all 66 books (`TAHOT` Hebrew & `TAGNT` Greek, CC BY 4.0) with inflected script, transliteration, contextual gloss, decoded morphology badges, and an optional Hebrew Right-to-Left toggle.
+2. Tap any word or Strong's tag (`G3056`, `H7462`) across **14,289 Strong's entries**. Tap **Listen** for calibrated spoken Hebrew/Greek pronunciation (**0 MB extra audio bloat**), follow clickable root cross-references with **Back/Forward history (`Alt+Left` / `Alt+Right`)**, and copy, pin, or insert directly into notes.
 
 ---
 
-## 📜 Continuous Paragraph Flow & Typography Controls
+## 🔗 500k+ TSK Cross-References, Commentaries & Canonical Search
 
-* **Verse Grid vs. Continuous Flow**: Toggle the **Flow mode** button (`AlignLeft`) in the Bible Reader to switch between isolated verse study rows and continuous, flowing literary paragraphs with superscript verse numbers.
-* **Typographic Measure**: Single-translation views are constrained to an optimal 65–75 characters per line (`max-w-4xl`), reducing eye strain during deep exegetical study.
-* **Masoretic Versification Notes**: In parallel views with Hebrew (WLC), traditional Psalm superscription offsets (e.g. `MT v.2`) and chapter boundary divergences (e.g. Malachi 3/4) are flagged with helpful tooltips.
+![Treasury of Scripture Knowledge Cross-References Sidebar](/screenshots/features-v030/feat_tsk_crossrefs.webp)
 
----
+* **TSK Cross-References (31,102 verses / 500,000+ links)**, **Matthew Henry Commentary**, and **Easton's Dictionary** stay synced automatically to your current passage with direct verse lookup inputs so you never hit a blank screen.
+* **Canonical “By Book” Concordance**: Open Bible Search and switch to **By Book** to survey Old vs. New Testament occurrence totals and visual per-book density bars with zero truncation and 1-click Expand All.
+* **Global `Ctrl+K` Command Palette**: Search personal notes, Bible verses, Strong's codes, and pre-bundled offline neural semantic search (`all-MiniLM-L6-v2`) in milliseconds.
 
-## 📥 Managing Bible Translations & Offline Catalog
-
-* Navigate to **Settings > Translations**.
-* Download official public-domain and open-license translations directly for offline storage (KJV, ASV, BBE, WEB, YLT, and original language texts).
-* **Graceful Translation Fallbacks**: If an active translation lacks a particular testament (such as Greek TR for Old Testament passages), Parchments gracefully displays the verified KJV text with a distinct version indicator badge to prevent broken previews.
+![Canonical Group by Book Concordance Density View](/screenshots/features-v030/feat_canonical_group_by_book.webp)

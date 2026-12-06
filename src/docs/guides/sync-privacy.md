@@ -1,54 +1,39 @@
-# Zero-Server P2P Sync & Cryptographic Privacy
+# 100% In-App Zero-Server Sharing & Privacy
 
-Parchments was architected with a strict privacy covenant: **You are the sole custodian of your research, sermons, and spiritual notes.**
+Parchments was architected on a strict privacy covenant: **Your sermons, private prayers, and study libraries never touch third-party cloud servers or external relays.**
+
+![Zero-Server Share Note Hub](/screenshots/features-v030/feat_share_airgap.webp)
 
 ---
 
 ## 🔒 The Privacy Covenant
 
-Most modern note-taking apps rely on centralized cloud databases where your unpublished sermons and private journals are stored unencrypted on remote corporate servers. 
-
-Parchments rejects this model:
-* **No Mandatory Account**: You do not need to register, provide an email, or sign in to write.
-* **No Central Telemetry or Scraping**: Your notes are never ingested into external training corpora or scanned by remote models.
-* **Zero Cloud Lock-In**: Everything is stored locally on your device in standard open formats.
+* **No Account Required**: Start studying and writing immediately with zero registration or tracking.
+* **Encrypted Offline Scripture DB**: Bundled offline Bible libraries are protected locally with WebCrypto AES-GCM encryption and decrypted strictly on-device at render time.
+* **100% On-Device Voice & Semantic AI**: Both Whisper voice dictation and MiniLM semantic search run inside local WebAssembly workers—zero audio or text is sent to external AI servers.
 
 ---
 
-## 🌐 Local Peer-to-Peer (P2P) Synchronization
+## 📡 Three Private Ways to Share Inside Parchments
 
-Synchronize your notes between your Laptop, Tablet, and Smartphone seamlessly without transmitting your data across third-party cloud servers.
+Click **SHARE** in the TopBar (or **Share Note** in any editor header) to open the unified sharing hub:
 
-### How It Works:
-1. **Direct Local Network Mesh**: Devices communicate over your local Wi-Fi or local area network (LAN) using WebRTC data channels and local WebSocket signaling.
-2. **Conflict-Free Replicated Data Types (CRDTs)**:
-   - Built on top of **Yjs**.
-   - Concurrent edits merge mathematically without data loss or conflicting file overwrites.
-   - If you edit a sermon outline on your laptop while adding a scripture reference on your phone, both updates merge cleanly.
+### 1. Instant Offline Air-Gap QR (Zero Wi-Fi Needed)
+* Works completely offline—even in Airplane Mode!
+* Short notes render as a crisp single QR code; longer sermons automatically stream as a smooth **animated multi-frame QR sequence** scanned directly by another phone, tablet, or laptop camera inside Parchments.
 
----
+### 2. AES-256-GCM Passphrase-Locked `.parchment` Bundles
+* Export any formatted note (including embedded images and tables) as a tamper-evident **`.parchment`** archive encrypted with **AES-256-GCM** (PBKDF2-SHA256 passphrase derivation).
+* Send the locked `.parchment` file over WhatsApp, email, or USB drive—only someone with your passphrase can decrypt and import it inside Parchments.
 
-## 📱 QR Code Device Pairing
-
-Pairing new devices is fast and effortless:
-1. On your primary device, open **Settings > Sync & Devices** or tap **"Pair Device"**.
-2. A secure one-time QR code containing ephemeral cryptographic connection parameters is displayed on the screen.
-3. On your secondary device (e.g. tablet or phone), tap **"Scan QR Code"** and point your camera at the screen.
-4. The two devices establish an authenticated peer connection within seconds and initiate local synchronization.
+### 3. Hardened Live Local Wi-Fi Co-Edit & iPad/Browser Follow (Desktop Host)
+* On Desktop, Parchments starts an embedded dual **HTTP + WebSocket** Rust server right on your local Wi-Fi or mobile hotspot using **Yjs CRDTs** for conflict-free simultaneous editing.
+* **Knock-to-Join Approval & Per-Peer Kick**: Every joining device knocks for host approval before entering, and the host can remove any peer instantly.
+* **Automatic Pre-Session Backup**: Before a live co-edit begins, Parchments saves an automatic snapshot with 1-click **Restore Backup** safety.
+* **iPad / Phone Browser Follow**: Open the host link on any tablet or phone browser on the same Wi-Fi to follow live preaching updates with zero install.
 
 ---
 
-## 🔐 AES-GCM 256-Bit Scripture & Data Encryption
+## 💾 Physical `.md` Folder Sovereignty & 30-Day Trash
 
-To protect copyrighted scripture modules and sensitive user journals in browser storage:
-* All verse text in local storage is protected using AES-GCM encryption with prefix `ENC::v1::`.
-* Decryption keys are managed client-side in secure browser memory.
-* When exporting or viewing notes, text is decrypted dynamically on-the-fly, preserving both performance and security invariants.
-
----
-
-## 💾 Physical File System Independence
-
-When operating in Local Folder Mode:
-* Every note is a real `.md` Markdown file located in your chosen directory.
-* If you decide to stop using Parchments at any time, 100% of your notes remain accessible as plain human-readable text on your computer.
+In Local Folder Mode (Windows, macOS, Linux & Android `Documents/Parchments`), every manuscript is a real plain-text `.md` file on your hardware—interoperable forever with Obsidian, VS Code, and Git, and safeguarded by 30-day Trash recovery.

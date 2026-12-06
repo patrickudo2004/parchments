@@ -1,116 +1,191 @@
-# Parchments: The Complete User & Architectural Guide (v0.2.20)
+# Parchments: The Complete User & Architectural Guide (v0.3.0)
 
-Welcome to **Parchments**, the offline-first Bible study, exegesis, and sermon composition workspace crafted for pastors, theologians, teachers, and serious students of Scripture across Desktop, Android, and Web.
+Welcome to **Parchments**, the offline-first Bible study, exegesis, visual Scripture Atlas, and sermon composition workspace crafted for pastors, theologians, teachers, and serious students of Scripture across Windows, macOS, Linux, Android, and Zero-Install Web.
 
 ---
 
 ## 🏛️ Foundational Architecture & Privacy Covenant
 
 Parchments is engineered on three uncompromising principles:
-1. **Total Data Sovereignty**: Your research, sermons, voice recordings, and private reflections stay on your physical hardware or encrypted local IndexedDB storage—never locked into corporate cloud silos.
-2. **100% Offline-First Resilience**: Full exegetical study, Bible search, Strong's concordance lookup, TSK cross-references, and Whisper AI voice dictation run directly on your device without requiring an internet connection.
-3. **Ergonomic Precision**: A calm, distraction-free writing surface paired with rapid-access study sidebars on desktop and ergonomic bottom navigation sheets on mobile.
+1. **Total Data Sovereignty**: Your research, sermons, voice recordings, and private reflections stay on your physical hardware or encrypted local IndexedDB storage—never locked into corporate cloud silos or paid subscriptions.
+2. **100% Offline-First Resilience**: Full exegetical study, Bible search, STEPBible Hebrew/Greek interlinear, Strong's audio pronunciation, 500k+ TSK cross-references, the 8-studio Scripture Atlas, and Whisper AI voice dictation run directly on your device without requiring an internet connection.
+3. **Ergonomic Calm**: A distraction-free writing surface surrounded by modular study panels on desktop and full-height touch sheets on tablets and phones.
 
 ---
 
-## 🚀 Getting Started
+## 🚀 Getting Started & Workspace Storage
 
 ### 1. Storage Foundations: Local Folder vs. Browser Database
-Upon first launch, choose how Parchments stores your notes and media assets:
+Upon first launch, choose how Parchments stores your notes and study media:
 
 * **Local Computer Folder (Windows, macOS, Linux & Desktop Web)**:
-  * Notes and sermon manuscripts are stored directly on your hard drive as portable, open-standard **`.md` (Markdown)** files with YAML frontmatter (Speaker, Series, Date, Scripture, Tags).
-  * Embedded images and diagrams are saved cleanly beside your notes in `.assets/images/`, and audio recordings sit alongside your voice notes.
-  * Fully interoperable with **Obsidian**, **VS Code**, **Git**, and standard Markdown editors.
-  * **Reload Recovery**: Under web browser security rules, after refreshing a browser tab, use **"Reconnect Folder"** in the sidebar or empty canvas to resume direct filesystem read/write access in one click.
+  * Notes and sermons are saved directly on your hard drive as portable, open-standard **`.md` (Markdown)** files with YAML frontmatter (Title, Speaker, Series, Date, Scripture, Tags).
+  * Embedded images and diagrams save cleanly beside your notes in `.assets/images/`, and audio memos sit alongside your voice notes.
+  * Fully interoperable with **Obsidian**, **VS Code**, **Git**, and any plain-text Markdown editor.
+  * **Reload Recovery (Web)**: After refreshing a browser tab, click **"Reconnect Folder"** in the sidebar to restore direct filesystem read/write access in one click.
 
 * **Phone Local Folder (Android APK — `Documents/Parchments`)**:
-  * In the native Android app, choose **"Use Phone Parchments Folder"** to read and write real `.md` files and folders on your device storage (`Documents/Parchments`, with automatic fallback to app-scoped `External` storage if Android 11–16 Scoped Storage restricts shared Documents access).
-  * Your phone folder selection persists cleanly across app restarts.
+  * In the native Android app, choose **"Use Phone Parchments Folder"** to read and write real `.md` files and folders inside persistent `Documents/Parchments` storage (with automatic Scoped Storage `External` fallback on Android 11–16).
 
 * **Browser Database (Instant PWA & iOS/Web Mobile)**:
-  * Notes, folders, and binary images/audio are stored offline inside your browser's client database (**IndexedDB**) with AES-GCM encryption (`ENC::v1::`) for bundled scripture datasets.
-  * Works out of the box with zero filesystem prompts on mobile browsers and quick web sessions.
+  * Notes, folders, images, and audio persist offline in browser IndexedDB with WebCrypto AES-GCM encryption for bundled Scripture libraries—ready instantaneously with zero sign-up.
 
-#### 🔄 1-Click Non-Destructive Migration Assistant
-Start in Browser Database mode anytime and move to a physical folder later:
-1. Open the left sidebar workspace switcher (`Study Journal`) and choose **"Open Local Folder..."**.
-2. Select a folder on your drive.
-3. When prompted **"Copy Browser Notes to Local Folder?"**, choose **"Copy Notes"** to export all notes and folder trees into portable `.md` files while keeping your original IndexedDB backup intact.
+### 2. 1-Click Migration & 30-Day Trash Protection
+* **Non-Destructive Migration**: Start in Browser Database mode anytime, then open the workspace switcher (`Study Journal`) → **"Open Local Folder..."** → **"Copy Notes"** to export your entire tree into physical `.md` files while keeping your original backup safe.
+* **Blast-Radius Delete Protection & 30-Day Trash**: Deleting a note or folder moves it safely into **Trash** (at the bottom of the left Explorer) where you can restore individual files or folders for 30 days before permanent purge.
 
-### 2. Navigation Across Desktop & Mobile
-* **Desktop Tri-Pane Workspace**: **Explorer & Outline** on the left, **Rich Text / Markdown Editor** in the center, and the **Bible Reader & Study Bench** (Strong's Lexicon, TSK Cross-References, Commentary, Easton's Dictionary, Pinned Verses) on the right.
-* **Android & Mobile Bottom Bar**: Switch cleanly between **Files**, **Bible**, **`+` Actions Sheet**, **Search**, and **Settings**. Tap **`+`** to launch **Voice Studio**, **New Text Note**, **Lectio Mode**, **Collaborate / Sync**, **TSK References**, **Strong's Lexicon**, **Commentary**, **Dictionary**, **Pinned Research**, **Dark/Light Mode**, or **Export (MD/PDF/DOCX)** with one tap.
+### 3. Navigation Across Desktop & Mobile
+* **Desktop Tri-Pane Workspace**: **Explorer, Outline & Voice Studio** on the left; **IDE Document Tabs & Rich Text/Markdown Editor** in the center; **Bible Reader, Parallel Bench, Interlinear, Strong's, TSK Cross-References, Commentaries, Dictionary & Research Pins** on the right.
+* **Android & Mobile Bottom Bar**: Switch cleanly between **Files**, **Bible** (tap to expand half/full sheet), **`+` Quick Action**, **Share**, and **Settings** with ergonomic >=44px touch targets and safe-area notch clearance.
 
----
-
-## ⚡ Scripture Intelligence, Citations & Visual Notes
-
-### 1. Smart Citation Recognition, Hover Popovers & `[[Auto-Quote]]`
-* Type any scripture reference (e.g., `John 3:16`, `Romans 8:28-30`, `1 Cor 14:4, 14-15`, `Gen 6:13; 7:4`, `Jude 4-8`) and Parchments converts it automatically into an interactive scripture link.
-* **Hover / Tap Preview**: Hover on desktop or tap on touch devices to inspect the decrypted passage with its active translation badge.
-* **Inline `[[Auto-Quote]]`**: Type **`[[John 3:16]]`** in your editor to expand and insert the full formatted verse blockquote automatically without switching windows.
-
-### 2. Offline Bible Versions & Parallel Reader
-* Built-in support for **12+ downloadable offline translations** (including KJV, BSB, ASV, WEB, YLT, Darby, Greek Textus Receptus, Septuagint LXX, and Westminster Leningrad Codex Hebrew) managed via **Settings > Bible Versions**.
-* Compare up to **4 translations side-by-side** with synchronized verse scrolling and automatic KJV fallback when an original-language testament lacks a requested passage.
-* Switch between **Verse Study Grid** and **Continuous Paragraph Flow** (with Masoretic versification markers such as `[MT v.2]`).
-
-### 3. Greek & Hebrew Lexicon + 500k+ TSK Links
-* Toggle **Strong's / Interlinear** view in the Bible Reader to inspect aligned Greek/Hebrew words, lemmas, transliterations, morphology, and exhaustive concordance occurrence counts.
-* Open **TSK References** (31,102 verses / 500,000+ cross-reference links) to let Scripture interpret Scripture alongside Matthew Henry Commentary and Easton's Bible Dictionary.
-* **Persistent Verse Pins (📌)**: Pin passages across books and testaments, then drag or insert formatted blockquotes (**Standard**, **SBL**, **Chicago**, or **Turabian** style) into your manuscript.
-
-### 4. Study Diagrams & Image Persistence
-* Paste screenshots (`Ctrl+V`), drag-and-drop image files, or click **Insert Image** in the formatting toolbar (and **`...`** expanded toolbar on mobile).
-* In Local Folder mode, images save cleanly to `.assets/images/<uuid>.<ext>` and hydrate automatically when reopening notes; in Browser Database mode, images embed safely in IndexedDB.
-
-### 5. Dark & Light Sanctuary Themes
-* Switch seamlessly between **Warm Parchment Light** (paper daylight clarity) and **Deep Sanctuary Dark** (low-glare evening study) via **Appearance Settings** or the Mobile `+` Action Sheet.
+![Parchments Responsive Mobile Workspace](/screenshots/features-v030/feat_mobile_workspace.webp)
 
 ---
 
-## 🎙️ Offline Theological Voice AI & Voice Notes Studio
+## ⚡ Living Scripture Editor: Tooltips, [[Auto-Quotes]], Tables & Themes
 
-* **Voice Notes Studio (`+` Sheet or Explorer Microphone Button)**: Record full-length spoken sermon ideas, prayer reflections, or verbal outlines even offline. Review waveforms, scrub timelines, adjust playback speed, and run 1-click **On-Device Whisper Transcription** (`Tiny` or higher-accuracy `Base` models) directly inside the **VoiceNotePlayer**.
-* **Live Inline Dictation (`Dictate` Toolbar Mic)**: Dictate hands-free at the cursor powered by local Whisper WebAssembly and the **Theological Speech Normalizer**, automatically resolving biblical terms (*Melchizedek*, *propitiation*, *Habakkuk*, *Thessalonians*, *sanctification*) and converting spoken scripture cues (`"John chapter 3 verse 16"`) into crisp interactive scripture links (`John 3:16`).
-* **100% Private Audio**: Audio never leaves your device unless you choose optional cloud fallback while online.
+### 1. Smart Scripture Auto-Detection & Live Hover Tooltips
+* Type any biblical reference naturally—including continuous ranges (`Psalm 23:1–3`), discontinuous verses (`1 Cor 14:4, 14–15`), and chained chapters (`Gen 6:13; 7:4`)—and Parchments automatically converts it into an interactive Scripture link (or click the **Auto-Scan ✨** button in the toolbar to scan pasted drafts).
+* **Hover / Tap Preview**: Hover on desktop or tap on touch devices to inspect the full decrypted passage in a floating preview card with its active translation badge.
+* **1-Click Jump**: Click any underlined citation to jump the docked Bible Reader straight to full chapter context.
+
+![Live Decrypted Scripture Hover Tooltip](/screenshots/features-v030/feat_scripture_hover_tooltip.webp)
+
+### 2. `[[Double-Bracket]]` Inline Scripture Auto-Quote
+* Never alt-tab just to quote a verse. Type double square brackets around any reference—such as `[[John 3:16]]`, `[[Psalm 23:1-3]]`, or `[[Romans 8:28]]`—right inside your editor.
+* The instant you type the closing `]]`, Parchments fetches and decrypts the verse from your active translation and expands it inline into a formatted, attributed blockquote.
+
+![Double-Bracket Inline Scripture Auto-Quote Expansion](/screenshots/features-v030/feat_double_bracket_expanded.webp)
+
+### 3. IDE Document Tabs, Resizable GFM Tables & Visual Diagrams
+* **IDE Document Tabs**: Open multiple sermons or study papers simultaneously across the top editor bar. Drag tabs to reorder, pin essential outlines, enjoy per-tab scroll memory, and sync your open tabs directly into Pulpit Mode's `Alt+1..4` Sunday Deck.
+* **TipTap Resizable GFM Tables**: Click the **Table** button in the toolbar to build parallel passage comparisons, lexical charts, or study schedules. Tables resize cleanly and round-trip losslessly to standard GitHub Flavored Markdown (`.md`) files on disk.
+* **Study Diagrams & Images**: Paste screenshots (`Ctrl+V`), drag-and-drop images, or click **Insert Image** to save diagrams cleanly in `.assets/images/`.
+
+![Editorial Studio with IDE Document Tabs and Resizable GFM Table](/screenshots/features-v030/feat_editor_tables_tabs.webp)
+
+### 4. 6 App-Wide Sanctuary Themes
+Switch instantaneously from the TopBar theme button or **Settings > Appearance** across six carefully calibrated themes—every panel, sidebar, Lectio workspace, Pulpit view, and Scripture Atlas studio adapts automatically:
+* **Daylight Archival Palettes**: **Linen Parchment**, **Crisp Paper**, and **Warm Sepia**.
+* **Nocturnal Palettes**: **Cosmic Navy**, **Midnight Charcoal**, and **True Black (OLED)**.
+
+![Warm Sepia Sanctuary Theme Workspace](/screenshots/features-v030/theme_sepia.webp)
 
 ---
 
-## 🎤 Pulpit Mode & Stage Teleprompter
+## 📖 Two-Tier Bible Library, Parallel Juggling & Multi-Verse Selection
 
-Transform your laptop, tablet, or Android phone into a calm stage teleprompter:
-1. Click **Pulpit** in the editor toolbar (or open via **Command Palette** / **Mobile `+` Sheet**).
-2. **Target Timer & Countdown Alerts**: Set your preaching duration; elapsed/remaining clock warns gently with **Amber (5 minutes left)** and **Pulsing Red (overtime)** cues.
-3. **Sunday Pulpit Deck (`Alt+1` .. `Alt+4`)**: Switch rapidly between sermon outlines, scripture readings, announcements, and communion notes without exiting stage view.
-4. **Stage Scripture Modal & Mini Bible (`Alt+B`)**: Tap any verse reference inside Pulpit Mode to open a high-contrast scripture sheet (with discontinuous omission dividers like `vv. 2–13 omitted`) without losing prompter scroll position. Presentation clicker `b` black-screen keys are safely ignored.
-5. **Teleprompter Controls & Stage Lighting**: Smooth **Scroll** vs. **Paginate** modes, pace controls, `A- / A+` sizing, wireless pedal/remote support, and **Standard Dark**, **High-Contrast OLED Amber**, or **Clean Light** themes.
+### 1. YouVersion Online + 1,500+ Offline Bibles + Custom Importers
+Open **Settings > Bible Versions** to configure your personal library across two seamless tiers:
+* **Publisher-Licensed Online Bibles (YouVersion Platform)**: Stream modern translations (**NIV, NASB 2020, AMP & 1,400+ global languages**) in RAM-only compliant mode with official publisher copyright footers whenever online.
+* **1,500+ Free Offline Translations (Bundled & HelloAO)**: Install KJV, BSB, ASV, WEB, YLT, Darby, Greek Textus Receptus (`TR`), Septuagint (`LXX`), Westminster Leningrad Codex Hebrew (`WLC`), and over 1,500 global open-license Bibles into WebCrypto AES-GCM encrypted local storage.
+* **Church & Custom File Importers**: Import your own **Zefania XML**, **OSIS XML**, **Beblia XML**, **OpenSong XML**, **USFM `.zip`**, or **JSON** Bible files directly into your encrypted offline library.
+
+### 2. 4-Column Synchronized Parallel Bible
+* Click the **`+`** parallel button in the Bible Reader header to align up to **4 Bible translations side-by-side** (including hybrid Online + Offline columns such as `KJV + BSB + Greek TR`) with synchronized verse scrolling and automatic KJV fallback when an original-language testament lacks an OT or NT book.
+* Toggle between **Verse Study Grid** and **Continuous Paragraph Flow** (with Masoretic versification indicators such as `[MT v.2]`).
+
+![Three-Column Synchronized Parallel Bible: KJV, BSB, and Greek Textus Receptus](/screenshots/features-v030/feat_parallel_bibles.webp)
+
+### 3. Multi-Verse Range & Cherry-Pick Selection Bar
+* Select contiguous verse ranges with **`Shift + Click`**, or cherry-pick scattered non-contiguous verses (e.g., `Psalms 23:1, 3–4`) with **`Ctrl/Cmd + Click`** (or the touch-friendly **`+1v`** button on phones/tablets).
+* Use the floating bottom selection bar to **Pin** to Research, **Quote** directly into your active note, **Copy** in **Standard**, **SBL**, or **Chicago / Turabian** academic format, or jump straight into **TSK Cross-References**—available in Bible Reader, Mini Bible, and Lectio Mode.
+
+![Multi-Verse Cherry-Pick Selection Bar on Psalms 23](/screenshots/features-v030/feat_multiverse_selection.webp)
 
 ---
 
-## 🤝 Desktop ↔ Android Wi-Fi & QR Collaboration
+## 🏛️ Original Languages, 500k TSK & Canonical Concordance
 
-Collaborate across your own devices or with a teaching team on local Wi-Fi or mobile hotspots:
-* **Zero Central Server Needed (LAN WebSocket + Yjs CRDTs)**: Click **Share Note** on Desktop to start a local sync host generating a **QR code**, copyable **`ws://` LAN URL**, and pairing code.
-* **Scan or Paste to Join on Android**: Open **Collaborate / Sync → Join a Shared Note** on Android to scan the host QR code (or switch to **Enter Code** and paste the host **`ws://IP:PORT?token=...`** URL — a 6-digit PIN alone cannot locate a Wi-Fi host without its LAN IP).
-* **Isolated Safe Joining**: Joined sessions open inside a clean **Shared Note** workspace with a persistent **Save to Folder** banner so incoming edits never overwrite your existing private notes.
-* **Two Participant Roles**: **Co-Editor** (real-time CRDT co-authoring) or **Presentation Follower** (read-only stage/projector sync).
+### 1. STEPBible Hebrew & Greek Interlinear + Zero-Bloat Strong's Audio
+* Open the Bible Reader tools tray (`Sliders` icon) and toggle **Interlinear** to inspect **446,917 Unicode-NFC normalized tokens** across all 66 books (`TAHOT` Hebrew & `TAGNT` Greek, CC BY 4.0) showing original inflected script, transliteration, contextual English gloss, and decoded morphology badges (plus a Hebrew Right-to-Left reading toggle).
+* Click any word or Strong's code (e.g., `G3056`, `H7462`) to open the Lexicon card across **14,289 Strong's entries**. Tap **Listen** for calibrated spoken Hebrew/Greek pronunciation with **0 MB of extra audio downloads**, explore clickable root cross-references with **Back/Forward history (`Alt+Left` / `Alt+Right`)**, or insert lexical notes in one click.
+
+![STEPBible Greek Interlinear and Strongs G3056 Audio Card](/screenshots/features-v030/feat_interlinear_strongs.webp)
+
+### 2. 500,000+ TSK Cross-References, Commentaries & Dictionary
+* Open the **TSK References**, **Commentary** (Matthew Henry), or **Dictionary** (Easton's Bible Dictionary) tabs in the right study dock.
+* Every reference sidebar syncs automatically to your current reading passage (never leaving a blank dead end) and includes a direct verse search input to explore cross-references independently.
+
+![Treasury of Scripture Knowledge Cross-References Sidebar](/screenshots/features-v030/feat_tsk_crossrefs.webp)
+
+### 3. Canonical “Group by Book” Search & `Ctrl+K` Command Palette
+* **In-Bible Concordance (`Search` icon in Bible Reader)**: Search any word or phrase across the entire canon with **zero result truncation**. Switch to **By Book** to inspect Old Testament vs. New Testament totals, visual density bars per book, Exact Word filtering, and 1-click **Expand All / Collapse All**.
+* **Global Command Palette (`Ctrl+K` / `Cmd+K`)**: Jump instantaneously across personal notes, Bible verses, Strong's IDs (`H3548` / `G3056`), and pre-bundled offline neural semantic search (`all-MiniLM-L6-v2`).
+
+![Canonical Group by Book Concordance Density View](/screenshots/features-v030/feat_canonical_group_by_book.webp)
 
 ---
 
-## 📖 Lectio Divina & Reading Plans
+## 🧭 Scripture Atlas — 8 Interactive Visual Bible Studios
+
+Click the **Atlas** button in the TopBar to open Parchments' offline visual Bible explorer. Every studio supports **Unified Quick Search**, a **Floating MiniNote Studio** for taking notes while exploring, and **1-Click Insert into Note** (tables, timelines, or map snapshots):
+
+1. **Radial Halo & Linear Arc (310,231 Weighted Links)**: Hover around the 66-book Radial Halo ring or sweep across the zoomable Linear Arc baseline at 60 FPS to illuminate live cross-reference webs with decrypted verse previews. Filter by **OT ↔ NT Echoes**, switch **Christian (66) / Tanakh / Chronological** canon orders, adjust link density, and click any chapter to open the side-by-side **Threads Reader**.
+2. **Canonical Library Wall**: Survey all 66 books grouped by literary genre with historical dating, core themes, total cross-reference counts, and chapter-level density sparklines.
+3. **2D Topographic Bible Map + Zero-Key Live Vector Underlay**: Pan and zoom a Natural Earth 50m offline Biblical World map (or toggle the optional **OpenFreeMap / MapLibre GL** live topographic underlay requiring zero API keys) featuring **31 whole-Bible journeys**, **6 ancient empires**, **12 Tribes & Cities of Refuge**, **26 biblical battles**, a distance ruler, and 1-click **Snapshot** into notes.
+4. **Orthographic Biblical Scale Studio & Treasury Converter**: Compare **14 original illustrated architectural & prophetic cutaways** (*Noah's Ark, Wilderness Tabernacle, Ark of the Covenant, Solomon's Temple, Herod's Temple, Ezekiel's Vision Temple & Healing River, New Jerusalem, Daniel's Statue, Aaron's Garments, Armor of God, Goliath & Og, Nebuchadnezzar's Image & Haman's Gallows, Zechariah's Flying Scroll*) with numbered callouts, **Standard (18") vs. Royal (20.4") cubits**, Feet/Metric toggles, and a live **Weights, Measures & Currency** converter.
+5. **Patriarch Lifespans, Complete Genealogies & Synchronized Monarchies**: Inspect overlapping patriarchal bars from **Adam to Joseph** with **fatherhood age markers** (e.g., `Adam @130`, `Methuselah @187`), the **Flood (AM 1656)** line, and an **interactive mouse timeline scrubber** showing every living patriarch's age simultaneously (try clicking **Abraham Born (1948)** to see Noah at `892y` and Shem at `390y`!). Also explore **10 clickable Family Trees** (High Priesthood, Judges, Herods, Lineage of Jesus) and **39 synchronized Judah/Israel Kings & Prophets**.
+6. **Live Biblical, Hebrew & Ancient Greek Calendar**: View today or any chosen date simultaneously across Gregorian, Jewish/Hebrew lunisolar, Israel agricultural seasons, and Attic/Koine Greek calendars—plus upcoming **7 Feasts & 5 Offerings** countdowns and the **Master BC → AD Timeline**.
+7. **Biblical Study Vault**: Explore **Names & Titles of God & Jesus** (with `Yahweh / Jehovah / Adonai` toggle and full-phrase spoken Hebrew/Greek audio), **Messianic Prophecies**, **Gospel Harmony**, **Biblical Covenants**, **Temple Musical Instruments**, **Parables & Miracles**, and curated museum archaeology.
+
+![Scripture Atlas Linear Arc Live Cross-Reference Web](/screenshots/features-v030/atlas_arc_hover.webp)
+
+![Scripture Atlas 2D Bible Map Tracing Moses and the Exodus](/screenshots/features-v030/atlas_map.webp)
+
+![Scripture Atlas Scale Studio — Noahs Ark Illustrated Cutaway](/screenshots/features-v030/atlas_scale_ark.webp)
+
+![Scripture Atlas Patriarch Lifespan Scrubber Pinned to AM 1948](/screenshots/features-v030/atlas_patriarchs.webp)
+
+---
+
+## 🎙️ Offline Theological Dictation & Voice Notes Studio
+
+* **Live Inline Dictation (`DICTATE` Toolbar Button or `Ctrl+Shift+R`)**: Speak sermon outlines directly at your cursor, powered 100% on-device by pre-bundled **Whisper WebAssembly** (`Tiny.en` & `Base.en`) and Parchments' **Theological Speech Normalizer**. It accurately resolves biblical proper nouns (*Melchizedek*, *propitiation*, *Habakkuk*, *Thessalonians*, *sanctification*) and converts spoken references (`"Hebrews chapter 7 verse 1 to 3"`) into live interactive Scripture links (`Hebrews 7:1–3`).
+* **Voice Notes Studio (Left Sidebar Microphone Icon)**: Record standalone voice memos offline with acoustic waveforms, variable-speed playback, target folder selection, and 1-click local transcription.
+* **100% Private Audio**: Audio is processed locally on your device—zero recordings are uploaded to external cloud servers.
+
+![Live Inline Theological Dictation and On-Device Voice Studio](/screenshots/features-v030/feat_inline_dictation.webp)
+
+---
+
+## 📖 Lectio Divina & Guided Study Plans
 
 * **5-Stage Contemplative Flow**: `1. Lectio (Reading)` → `2. Meditatio (Meditation)` → `3. Oratio (Prayer)` → `4. Contemplatio (Contemplation)` → `5. Actio (Action)`.
-* **6 Reading Plan Paradigms**: Canonical One-Year, 24-Chapter Devotional, Single-Book Immersion, Curated Topical Journeys, Theological Word Studies, and Chronological Sequence.
-* **Grace Catch-Up & Calendar Export**: Redistribute missed readings evenly with **"Catch Up"** or export schedules to RFC 5545 `.ics` files for Google, Apple, or Outlook calendars.
+* **Ergonomic Split Study Controls**: Swap Scripture and Journal panes **Left/Right**, launch the **Floating Quick Note**, open inline **Mini Bible** and **Interlinear** chips without leaving stillness, and toggle **Zen Scroll** vs. **Page-by-Page** layouts.
+* **6 Study Paradigms, Grace Catch-Up & Reminders**: Choose Canonical One-Year, 24-Chapter Devotional, Single-Book Immersion, Curated Topical, Theological Word Studies, or Chronological plans—with shame-free **"Catch Up"** rescheduling, shareable **WhatsApp reading schedules**, and universal RFC 5545 **`.ics` morning calendar reminders**.
+
+![Lectio Divina Split-Screen Study Mode](/screenshots/features-v030/feat_lectio_mode.webp)
 
 ---
 
-## 📤 Multi-Format Exporting & Global Search
+## 🎤 Sunday Pulpit Mode & Stage Teleprompter
 
-* **Command Palette (`Ctrl + K` / `Cmd + K` or Mobile Bottom Search)**: Search canonical Bible verses with **Group by Book** density bars, jump to Strong's codes (`strongs:G26`), search private notes semantically, and replay your recent 30-item search history.
-* **Export Anywhere**: Generate crisp **Word (`.docx`)**, print-ready **PDF (`.pdf`)**, **Markdown (`.md`)**, **HTML**, and **Plain Text (`.txt`)** manuscripts.
+Transform your laptop, iPad, tablet, or Android phone into a calm, failure-proof stage lectern:
+1. Click **Pulpit Mode** in the editor toolbar (or **View > Pulpit Mode**).
+2. **Sunday Pulpit Deck (`Alt+1` .. `Alt+4`)**: Your open Document Tabs become instant stage tabs for multi-part sermons, announcements, and liturgy.
+3. **Target Countdown & Traffic-Light Pacing**: Set your sermon length; the clock turns **Amber (5 minutes remaining)** and pulses **Red (overtime)** gently without jarring popups.
+4. **Stage Mini Bible (`Alt+B`) & Tap-to-Read Modals**: Tap any Scripture link inside your preaching notes to open a high-contrast stage verse sheet without losing your scroll position, or press `Alt+B` for unscripted verses. Wireless clicker black-screen `b` presses are safely ignored.
+5. **Auto-Scroll, Paginate & OLED Lighting**: Adjust speed (`-`/`+`), font size (up to `48px`), `Spacebar` pause/resume, wireless foot pedals, and **Standard Dark**, **High-Contrast OLED Amber**, or **Clean Light** themes.
+
+![Sunday Pulpit Presentation Mode Teleprompter](/screenshots/features-v030/feat_pulpit_mode.webp)
+
+---
+
+## 🤝 100% In-App, Zero-Third-Party Note Sharing & Publishing Export
+
+Click **SHARE** in the TopBar (or **Share Note** in any editor header) to share sermons privately with zero cloud servers or third-party relays:
+
+1. **Instant Offline Air-Gap QR & Animated QR Streams**: Beam notes directly device-to-device with zero Wi-Fi or internet by scanning a single QR code or an automatic multi-frame animated QR loop.
+2. **Passphrase-Locked `.parchment` Bundles**: Save a formatted note (with embedded assets) as an **AES-256-GCM encrypted `.parchment` file** (PBKDF2-SHA256) safe to send over email, WhatsApp, or USB drive.
+3. **Hardened Live Local Wi-Fi Co-Edit & iPad/Browser Follow (Desktop Host)**: Launch Parchments' embedded dual HTTP + WebSocket local server on your Wi-Fi or mobile hotspot so phones, tablets, or study partners can join via QR code or browser link—protected by **Knock-to-Join host approval**, **per-peer Kick controls**, and automatic pre-session backups with 1-click **Restore Backup**.
+
+![Zero-Server Share Note Hub](/screenshots/features-v030/feat_share_airgap.webp)
+
+### Multi-Format Publishing Export
+Click the **Export** button (or **File > Export**) to generate publication-ready **Word (`.docx`)**, print-ready **PDF (`.pdf`)**, **Markdown (`.md`)**, **HTML (`.html`)**, or **Plain Text (`.txt`)** files—with an optional **"Include Scripture Text"** toggle that expands cited verses inline in your chosen Bible version.
+
+![Multi-Format Export Options Modal](/screenshots/features-v030/feat_export_modal.webp)
 
 ---
 
@@ -118,16 +193,14 @@ Collaborate across your own devices or with a teaching team on local Wi-Fi or mo
 
 | Shortcut | Action |
 | :--- | :--- |
-| `Ctrl + K` / `Cmd + K` | Global Search & Command Palette |
-| `F1` | Open In-App User Guide |
-| `Ctrl + N` / `Cmd + N` | New Note |
-| `Ctrl + S` / `Cmd + S` | Force Save Note |
-| `Ctrl + B` / `Cmd + B` | Bold |
-| `Ctrl + I` / `Cmd + I` | Italic |
-| `Ctrl + ]` | Toggle Bible Study Panel |
-| `Spacebar` (Pulpit Mode) | Pause / Resume Teleprompter Scroll |
-| `Alt + B` (Desktop Pulpit) | Toggle Stage Mini Bible & Strong's Lookup |
-| `Alt + 1` .. `Alt + 4` | Switch Sunday Pulpit Deck Notes |
-| `Arrow Right / Left` | Next / Previous Page or Adjust Pacing |
-| `Esc` | Close Modals / Exit Pulpit Mode |
-| `Ctrl + +` / `Ctrl + -` | Zoom Editor Font In / Out |
+| `Ctrl + K` / `Cmd + K` | Global Command Palette (Notes, Bible, Strong's & Semantic AI) |
+| `Ctrl + Shift + R` / `Cmd + Shift + R` | Toggle Live Inline Theological Voice Dictation |
+| `Ctrl + N` / `Cmd + N` | New Study / Sermon Template Picker |
+| `Ctrl + S` / `Cmd + S` | Save Active Manuscript Immediately |
+| `Ctrl + ]` | Toggle Right Study Sidebar (Bible / TSK / Lexicon) |
+| `Alt + Left` / `Alt + Right` | Strong's Lexicon Cross-Reference Back / Forward History |
+| `Alt + 1` .. `Alt + 4` | Switch Active Notes in Sunday Pulpit Deck |
+| `Alt + B` / `Cmd + B` | Open / Close Stage Mini Bible inside Pulpit Mode |
+| `Spacebar` *(Pulpit Mode)* | Pause / Resume Teleprompter Auto-Scroll |
+| `F1` | Open In-App User Guide Modal |
+| `Esc` | Dismiss Modals, Lightbox, or Safely Exit Pulpit / Atlas Mode |

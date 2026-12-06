@@ -1,6 +1,6 @@
 {
-  "latest": "0.2.24",
+  "latest": "0.3.0",
   "min_required": "0.1.0-beta.7",
   "download_url": "https://github.com/patrickudo2004/parchments/releases/latest",
-  "message": "Parchments v0.2.24: True STEPBible Hebrew/Greek Interlinear & Zero-Bloat Strong's Audio Pronunciation with Clickable Root History, plus 100% In-App Zero-Third-Party Note Sharing (Offline Air-Gap QR, AES-256-GCM .parchment Bundles, Live Wi-Fi Co-Edit & Browser Follow, Pre-Sync Backups, and 1-Tap Mobile/Tablet/Desktop Share & Receive)."
+  "message": "Parchments v0.3.0: Introducing Scripture Atlas (Visual Cross-Reference Halo, Arc & Canon Wall, 2D Natural Earth + OpenFreeMap Bible Map with 30 Journeys/6 Empires/26 Battles, 14 Illustrated Architectural Scale Cutaways & Currency Converter, Interactive Patriarch Lifespans with Fatherhood Markers & Timeline Scrubber, Master BC-AD Calendar & Study Vault), plus 6 Sanctuary Themes, TipTap Markdown Tables, and Lectio Floating/Swappable Notes."
 }

@@ -16,9 +16,33 @@ interface ReleaseItem {
 
 const RELEASES: ReleaseItem[] = [
     {
+        version: "v0.3.0",
+        date: "December 6, 2026",
+        isLatest: true,
+        description: "Introducing Scripture Atlas — an 8-studio offline-first Visual Bible Explorer (Cross-Reference Halo, Arc & Canon Wall, 2D Natural Earth + OpenFreeMap Bible Map with 30 Journeys/6 Empires/26 Battles, 14/14 Illustrated Architectural Scale Cutaways & Currency Converter, Interactive Patriarch Lifespans with Fatherhood Markers & Timeline Scrubber, Master BC–AD Calendar & Study Vault), plus 6 App-Wide Sanctuary Themes, TipTap Markdown Tables, and Lectio Left/Right Swap & Floating Notes.",
+        features: [
+            "Scripture Atlas Cross-Reference Studios (Halo Ring, Linear Arc, Canonical Wall & Threads Reader): Explore 310,231 weighted biblical cross-reference links at 60 FPS across Protestant, Tanakh, and Septuagint (LXX) canon orderings with OT↔NT filtering and a side-by-side Threads Reader.",
+            "2D Topographic Bible Map + Zero-Key Live Vector Underlay: Pan and zoom an offline Natural Earth 50m Biblical World map with an optional zero-API-key OpenFreeMap (MapLibre GL) live topographic underlay, 30 whole-Bible journeys, 6 ancient empires, 12 Tribes & Cities of Refuge, and 26 biblical battles.",
+            "Orthographic Biblical Scale Studio (14/14 Illustrated Cutaways) & Treasury Converter: Compare all 14 architectural and prophetic structures (Noah's Ark, Wilderness Tabernacle, Ark of the Covenant, Solomon's/Herod's/Ezekiel's Temples, Ezekiel's Healing River, New Jerusalem, Daniel's Statue, Aaron's Garments, Armor of God, Goliath & Og, Nebuchadnezzar's Image & Haman's Gallows, and Zechariah's Flying Scroll) with numbered callouts, plus a live biblical Weights, Measures & Currency converter.",
+            "Interactive Patriarch Lifespans, Complete Genealogies & Synchronized Kings/Prophets: Overlapping bars from Adam to Joseph display fatherhood age markers alongside an interactive timeline scrubber that shows every living patriarch's age simultaneously across the Flood and centuries—plus clickable lineages, High Priesthood, Judges, Herods, and synchronized Judah/Israel Kings & Prophets.",
+            "Master BC–AD Timeline, Live Hebrew/Greek Calendar & Study Vault: Explore a 30-day Hebrew & Greek calendar grid, 7 Feasts & 5 Offerings, deep Covenants, Temple Instruments, Metals & Gems, full-phrase Hebrew/Greek pronunciation audio, curated Met Museum / Wikimedia artifact photography, Unified Quick Search, and a draggable/resizable Floating MiniNote Studio.",
+            "6 App-Wide Sanctuary Themes & TipTap Resizable Tables: Switch across Linen Parchment, Crisp Paper, Warm Sepia, Cosmic Navy, Midnight Charcoal, and True Black (OLED) from the TopBar or Settings, and build structured sermon tables with lossless GFM Markdown (.md) round-trip persistence."
+        ],
+        improvements: [
+            "Added Left/Right pane swapping (Note Left / Note Right) and a Floating Quick Note overlay inside Lectio Mode so you can jot or browse any note without disturbing your docked devotional journal.",
+            "Added Escape-key dismissal to Mini Bible and Strong's modals, wired MenuBar Tools → Word Count and File → New Folder storage guards, and updated the TopBar logo to return smoothly to Home without reloading.",
+            "Upgraded Strong's audio service with generation tracking, object-URL cleanup, watchdog cleanup, and full-phrase pronunciation support."
+        ],
+        fixes: [
+            "Fixed a critical TipTap 3.35 destroyed-editor lifecycle crash in ShareNoteModal when launching Lectio Mode while any note was open, and hardened all activeEditor consumers across sync, sidebars, menus, and toolbars.",
+            "Hoisted EditorToolbar button components to module scope to prevent React DOM remounting and click-detachment races during rapid typing.",
+            "Replaced third-party CARTO basemap tiles requiring an API key with zero-key OpenFreeMap vector styles and added numbered callout legends across all 14 Scale cutaways."
+        ]
+    },
+    {
         version: "v0.2.24",
         date: "December 2, 2026",
-        isLatest: true,
+        isLatest: false,
         description: "True STEPBible Hebrew & Greek Interlinear with Zero-Bloat Strong's Audio Pronunciation and Clickable Root Cross-References, plus 100% In-App, Zero-Third-Party Note Sharing across Mobile, Tablet, and Desktop (Instant Offline Air-Gap QR, AES-256-GCM .parchment Bundles, Hardened Live Wi-Fi Co-Edit & Browser Follow, Pre-Sync Backups, and 1-Tap Universal Share & Receive).",
         features: [
             "True STEPBible Hebrew & Greek Interlinear (TAHOT & TAGNT, CC BY 4.0): All 66 books (446,917 Unicode-NFC normalized tokens) render authentic inflected Hebrew and polytonic Greek surface forms with transliterations, contextual English glosses, decoded morphology badges, and an optional Hebrew Right-to-Left reading toggle with clear reading-direction hints.",

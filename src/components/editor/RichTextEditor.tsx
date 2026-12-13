@@ -24,7 +24,9 @@ import { ScriptureQuoteExtension } from './extensions/ScriptureQuoteExtension';
 import { TimestampExtension } from './extensions/TimestampExtension';
 import { ScriptureTooltipProvider } from './ScriptureTooltip';
 import { VoiceNotePlayer } from '@/components/voice/VoiceNotePlayer';
-import { RotateCcw, LogOut, Share2, Folder, PlayCircle } from 'lucide-react';
+import { RotateCcw, LogOut, Share2, Folder, PlayCircle, Headphones } from 'lucide-react';
+import { audioBibleController } from '@/lib/audio/audioBibleController';
+import { useAudioBibleStore } from '@/stores/audioBibleStore';
 import { EditorToolbar } from './EditorToolbar';
 import { FocusExtension } from './extensions/FocusExtension';
 import { EnterKeyExtension } from './extensions/EnterKeyExtension';
@@ -78,6 +80,9 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
     const [isSaveToFolderDialogOpen, setIsSaveToFolderDialogOpen] = useState(false);
     const { folders } = useNoteStore();
     const { showToast, openShareModal, isMiniMode, isSermonMediaDockOpen, toggleSermonMediaDock } = useUIStore();
+    const audioMode = useAudioBibleStore((s) => s.mode);
+    const audioStatus = useAudioBibleStore((s) => s.status);
+    const isProofListeningThisNote = audioMode === 'sermon-note' && audioStatus !== 'idle';
 
 
     // 1. Initialize Yjs Doc for this note
@@ -801,6 +806,32 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                                 >
                                     <PlayCircle size={12} />
                                     <span>{currentNote.metadata?.sermonMedia ? 'Sermon Media' : 'Watch & Study'}</span>
+                                </button>
+                            )}
+                            {/* Sermon Proof-Listening ("Listen to My Notes") */}
+                            {!isMiniMode && (
+                                <button
+                                    data-testid="editor-listen-note-btn"
+                                    onClick={() => {
+                                        if (isProofListeningThisNote) {
+                                            audioBibleController.togglePlayPause();
+                                        } else {
+                                            void audioBibleController.playSermonNote(
+                                                currentNote.id,
+                                                title,
+                                                editor?.getHTML() || currentNote.content
+                                            );
+                                        }
+                                    }}
+                                    className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg transition-all text-[10px] font-black uppercase tracking-wider cursor-pointer ${
+                                        isProofListeningThisNote
+                                            ? 'bg-primary text-[#121212] shadow-sm'
+                                            : 'bg-primary/10 text-primary hover:bg-primary hover:text-white'
+                                    }`}
+                                    title="Listen to My Notes — Offline proof-listening with distinct Scripture quote voice & preach-time estimate"
+                                >
+                                    <Headphones size={12} />
+                                    <span>{isProofListeningThisNote ? 'Listening...' : 'Listen'}</span>
                                 </button>
                             )}
                             {/* Share Note Button */}

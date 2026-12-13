@@ -23,7 +23,9 @@ import {
     ArrowUpRight,
     Sparkles,
     CornerDownLeft,
+    Volume2,
 } from 'lucide-react';
+import { audioBibleController } from '@/lib/audio/audioBibleController';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/lib/db';
 import { useUIStore, type MiniPosture } from '@/stores/uiStore';
@@ -907,6 +909,23 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                             >
                                 <Quote size={10} />
                                 <span>Insert</span>
+                            </button>
+                            <button
+                                type="button"
+                                data-testid="mini-peek-listen-btn"
+                                onClick={() => {
+                                    if (!bibleFocus) return;
+                                    void audioBibleController.playBibleChapter(
+                                        bibleFocus.book,
+                                        bibleFocus.chapter,
+                                        mainVersion || 'kjv',
+                                        bibleFocus.verse || 1
+                                    );
+                                }}
+                                className="p-1 rounded-md border border-light-border dark:border-dark-border text-light-text-secondary hover:text-primary cursor-pointer"
+                                title={`Listen to ${peekRefLabel}`}
+                            >
+                                <Volume2 size={11} />
                             </button>
                             <button
                                 type="button"

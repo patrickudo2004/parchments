@@ -1,7 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useUIStore } from '@/stores/uiStore';
 import { useBibleStore } from '@/stores/bibleStore';
-import { ChevronRight, ChevronLeft, Plus, X as CloseIcon, ExternalLink, Maximize2, Minimize2, AlignLeft, Search, SlidersHorizontal, CheckSquare, Sparkles, Cloud, WifiOff, RefreshCw, Loader2 } from 'lucide-react';
+import { ChevronRight, ChevronLeft, Plus, X as CloseIcon, ExternalLink, Maximize2, Minimize2, AlignLeft, Search, SlidersHorizontal, CheckSquare, Sparkles, Cloud, WifiOff, RefreshCw, Loader2, Volume2 } from 'lucide-react';
+import { AudioBiblePlayerBar } from '@/components/audio/AudioBiblePlayerBar';
+import { useAudioBibleStore } from '@/stores/audioBibleStore';
+import { audioBibleController } from '@/lib/audio/audioBibleController';
 import { db } from '@/lib/db';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { BibleVerse, BibleVersion } from '@/types/database';
@@ -56,6 +59,12 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
     const { pinItem } = useResearchStore();
 
     const { showToast, isMobile, isRightSidebarFloating, toggleRightSidebarFloating, closeRightSidebar, openCrossRefs, selectedVerseId, setSelectedVerseId, bibleFontSize, setBibleFontSize } = useUIStore();
+    const audioStatus = useAudioBibleStore((s) => s.status);
+    const audioMode = useAudioBibleStore((s) => s.mode);
+    const audioBook = useAudioBibleStore((s) => s.activeBook);
+    const audioChapter = useAudioBibleStore((s) => s.activeChapter);
+    const audioVerse = useAudioBibleStore((s) => s.activeVerse);
+    const [audioScrollYielded, setAudioScrollYielded] = useState(false);
     const [readingFlowMode, setReadingFlowMode] = useState<'study' | 'paragraph'>('study');
     const [isToolsOpen, setIsToolsOpen] = useState(false);
     const [interlinearRtl, setInterlinearRtl] = useState(false);
@@ -389,6 +398,37 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
         clearVerseSelection();
     };
 
+    const isAudioActiveHere =
+        audioMode === 'bible' &&
+        (audioStatus === 'playing' || audioStatus === 'loading') &&
+        audioBook?.toLowerCase() === book.toLowerCase() &&
+        audioChapter === chapter;
+
+    // Auto-follow currently narrated verse unless user scrolled away manually
+    useEffect(() => {
+        if (!isAudioActiveHere || !audioVerse || audioScrollYielded) return;
+        const el =
+            contentRef.current?.querySelector(`#verse-${audioVerse}`) ||
+            contentRef.current?.querySelector(`[data-testid="bible-paragraph-verse-${audioVerse}"]`);
+        if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    }, [isAudioActiveHere, audioVerse, audioScrollYielded]);
+
+    useEffect(() => {
+        if (!isAudioActiveHere) setAudioScrollYielded(false);
+    }, [isAudioActiveHere]);
+
+    const handleToggleChapterAudio = () => {
+        if (isAudioActiveHere) {
+            audioBibleController.pause();
+            return;
+        }
+        const startVerse = selectedVerses[0] || (audioBook === book && audioChapter === chapter ? audioVerse || 1 : 1);
+        setAudioScrollYielded(false);
+        void audioBibleController.playBibleChapter(book, chapter, mainVersion, startVerse);
+    };
+
     if (installedVersions.length === 0) {
         return (
             <div className="flex flex-col items-center justify-center h-full bg-light-surface dark:bg-dark-surface p-8 text-center relative overflow-hidden">
@@ -546,6 +586,19 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
 
                     {/* Right: Essential Chapter Nav + Collapsible Tools Toggle */}
                     <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                            type="button"
+                            data-testid="bible-audio-listen-btn"
+                            onClick={handleToggleChapterAudio}
+                            title={isAudioActiveHere ? 'Pause Audio Bible narration' : `Listen to ${book} ${chapter}`}
+                            className={`min-w-[32px] min-h-[32px] flex items-center justify-center rounded-full transition-colors cursor-pointer ${
+                                isAudioActiveHere
+                                    ? 'bg-primary text-[#121212] shadow-sm'
+                                    : 'hover:bg-light-background dark:hover:bg-dark-background text-light-text-secondary dark:text-dark-text-secondary hover:text-primary'
+                            }`}
+                        >
+                            <Volume2 size={15} />
+                        </button>
                         <button
                             type="button"
                             onClick={() => handleNavigation('prev')}
@@ -955,11 +1008,13 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                                 const v = groupedVerses[vNum]?.[mainVersion];
                                 if (!v) return null;
                                 const isSelected = selectedVerses.includes(vNum);
+                                const isSpeaking = isAudioActiveHere && audioVerse === vNum;
                                 return (
                                     <span
                                         key={vNum}
                                         data-testid={`bible-paragraph-verse-${vNum}`}
                                         data-selected={isSelected ? 'true' : 'false'}
+                                        data-audio-speaking={isSpeaking ? 'true' : 'false'}
                                         onClick={(e) => {
                                             toggleVerseSelection(vNum, {
                                                 shiftKey: e.shiftKey,
@@ -968,7 +1023,13 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                                             const vId = `${v.book.toLowerCase()}-${v.chapter}-${v.verse}`;
                                             setSelectedVerseId(vId);
                                         }}
-                                        className={`inline cursor-pointer transition-colors hover:text-primary rounded px-0.5 ${isSelected ? 'bg-primary/20 text-primary font-medium' : ''}`}
+                                        className={`inline cursor-pointer transition-colors hover:text-primary rounded px-0.5 ${
+                                            isSpeaking
+                                                ? 'bg-primary/20 ring-1 ring-primary/40 font-medium'
+                                                : isSelected
+                                                    ? 'bg-primary/20 text-primary font-medium'
+                                                    : ''
+                                        }`}
                                     >
                                         <sup className="font-bold text-xs text-primary/90 dark:text-primary mr-1 select-none">{vNum}</sup>
                                         <span className="mr-1.5">{v.text}</span>
@@ -977,19 +1038,35 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                             })}
                         </div>
                     ) : (
-                        <div className="flex flex-col">
+                        <div
+                            className="flex flex-col"
+                            onWheel={() => {
+                                if (isAudioActiveHere) setAudioScrollYielded(true);
+                            }}
+                            onTouchMove={() => {
+                                if (isAudioActiveHere) setAudioScrollYielded(true);
+                            }}
+                        >
                             {sortedVerseNums.length > 0 ? (
-                                sortedVerseNums.map((vNum) => (
-                                    <ParallelVerseRow
-                                        key={vNum}
-                                        verseNum={vNum}
-                                        versions={activeVersions}
-                                        versesByVersion={groupedVerses[vNum]}
-                                        interlinearTokens={interlinearEnabled ? chapterInterlinearMap.get(vNum) : undefined}
-                                        interlinearRtl={interlinearRtl && isOtBook}
-                                        onPinSelection={handlePinSelection}
-                                    />
-                                ))
+                                sortedVerseNums.map((vNum) => {
+                                    const isSpeaking = isAudioActiveHere && audioVerse === vNum;
+                                    return (
+                                        <div
+                                            key={vNum}
+                                            data-audio-speaking={isSpeaking ? 'true' : 'false'}
+                                            className={isSpeaking ? 'bg-primary/12 ring-1 ring-primary/35 rounded-xl transition-colors' : ''}
+                                        >
+                                            <ParallelVerseRow
+                                                verseNum={vNum}
+                                                versions={activeVersions}
+                                                versesByVersion={groupedVerses[vNum]}
+                                                interlinearTokens={interlinearEnabled ? chapterInterlinearMap.get(vNum) : undefined}
+                                                interlinearRtl={interlinearRtl && isOtBook}
+                                                onPinSelection={handlePinSelection}
+                                            />
+                                        </div>
+                                    );
+                                })
                             ) : (
                                 <div className="py-20 text-center space-y-4">
                                     <p className="text-light-text-disabled italic text-xl font-serif">Scripture text loading or not available.</p>
@@ -1166,6 +1243,32 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                     </motion.div>
                 )}
             </AnimatePresence>
+
+            {/* Graceful Scroll-Yield Floating Pill ("Follow Again") */}
+            {isAudioActiveHere && audioScrollYielded && audioVerse && (
+                <button
+                    type="button"
+                    data-testid="audio-follow-again-pill"
+                    onClick={() => {
+                        setAudioScrollYielded(false);
+                        const el = contentRef.current?.querySelector(`#verse-${audioVerse}`);
+                        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }}
+                    className="absolute bottom-24 right-4 z-30 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-dark-surface text-white border border-primary/50 shadow-xl text-[11px] font-bold hover:border-primary cursor-pointer"
+                >
+                    <Volume2 size={12} className="text-primary animate-pulse" />
+                    <span>Playing v.{audioVerse} · Follow Again</span>
+                </button>
+            )}
+
+            {/* Audio Bible Player Bar */}
+            <AudioBiblePlayerBar
+                currentBook={book}
+                currentChapter={chapter}
+                currentVersionId={mainVersion}
+                selectedVerses={selectedVerses}
+                totalVersesInChapter={sortedVerseNums.length}
+            />
 
             {/* Footer Navigation */}
             <div className="h-10 border-t border-light-border dark:border-dark-border bg-light-background/20 dark:bg-dark-background/10 flex items-center justify-between px-6 shrink-0 text-[9px] font-black uppercase tracking-widest text-light-text-disabled select-none">

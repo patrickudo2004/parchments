@@ -28,8 +28,10 @@ import {
     FileArchive,
     Type,
     Cloud,
-    ShieldCheck
+    ShieldCheck,
+    Volume2
 } from 'lucide-react';
+import { AudioSettingsTab } from '@/components/audio/AudioSettingsTab';
 import CircularProgress from '@mui/material/CircularProgress';
 import { db, dbHelpers } from '@/lib/db';
 import { saveAs } from 'file-saver';
@@ -68,6 +70,7 @@ interface SettingsModalProps {
 const TABS = [
     { id: 'appearance', label: 'Appearance', icon: Palette },
     { id: 'bible', label: 'Bible Versions', icon: BookOpen },
+    { id: 'audio', label: 'Audio & Voices', icon: Volume2 },
     { id: 'editor', label: 'Editor', icon: Edit3 },
     { id: 'storage', label: 'Data & Storage', icon: Database },
     { id: 'support', label: 'Support & About', icon: Info },
@@ -1850,6 +1853,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                                             </section>
                                         </>
                                     )}
+
+                                    {activeTab === 'audio' && <AudioSettingsTab />}
 
                                     {activeTab === 'editor' && (
                                         <>

@@ -393,7 +393,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
     useEffect(() => {
         const onOtherMedia = (e: Event) => {
             const detail = (e as CustomEvent)?.detail;
-            if (detail?.source === 'audio-bible') {
+            if (detail?.source === 'audio-bible' || detail?.source === 'dictation') {
                 pausePlayer();
             }
         };

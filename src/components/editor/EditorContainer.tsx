@@ -9,6 +9,7 @@ import { EmptyState } from './EmptyState';
 import { LiveSessionBar } from '@/components/sync/LiveSessionBar';
 import { SermonMediaDock } from '@/components/sermon/SermonMediaDock';
 import { AutoCollectedPassagesBar } from '@/components/sermon/AutoCollectedPassagesBar';
+import { SermonProofListenBar } from '@/components/audio/SermonProofListenBar';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { AlertCircle } from 'lucide-react';
 
@@ -85,6 +86,7 @@ export const EditorContainer: React.FC = () => {
                     )}
                 </ErrorBoundary>
             </div>
+            <SermonProofListenBar />
             {showFullModePassagesBar && <AutoCollectedPassagesBar />}
         </div>
     );

@@ -58,6 +58,11 @@ class InlineDictationService {
             return false;
         }
 
+        // Pause any playing Audio Bible or Watch & Study sermon media before capturing mic audio
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('parchments:media-playback-started', { detail: { source: 'dictation' } }));
+        }
+
         // Optimistically activate listening state for instant UI responsiveness
         this.notify(true);
 

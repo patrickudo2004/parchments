@@ -44,6 +44,7 @@ import { applySanctuaryTheme } from '@/lib/theme/sanctuaryThemes';
 import { HostApprovalToast } from '@/components/sync/HostApprovalToast';
 import { ShareNoteModal } from '@/components/editor/ShareNoteModal';
 import { MigrationModal } from '@/components/notes/MigrationModal';
+import { MiniCompanionLayout } from '@/components/mini/MiniCompanionLayout';
 
 
 interface MainLayoutProps {
@@ -99,7 +100,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         setRightSidebarPosition,
         mobileBibleState,
         pulpitMode,
-        isScriptureAtlasOpen
+        isScriptureAtlasOpen,
+        isMiniMode,
+        toggleMiniMode
     } = useUIStore(
         useShallow(state => ({
             theme: state.theme,
@@ -150,6 +153,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
             mobileBibleState: state.mobileBibleState,
             pulpitMode: state.pulpitMode,
             isScriptureAtlasOpen: state.isScriptureAtlasOpen,
+            isMiniMode: state.isMiniMode,
+            toggleMiniMode: state.toggleMiniMode,
         }))
     );
     const { isLectioModeActive } = useReadingPlanStore();
@@ -282,6 +287,11 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                 toggleFocusMode();
             }
 
+            if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'm') {
+                e.preventDefault();
+                toggleMiniMode();
+            }
+
             if (e.key === 'F1') {
                 e.preventDefault();
                 toggleUserGuide();
@@ -290,11 +300,15 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [toggleSearchModal, hasStudyspace, createNote, openLooseFile, toggleUserGuide, toggleFocusMode, isScriptureAtlasOpen, isLectioModeActive, isFocusMode]);
+    }, [toggleSearchModal, hasStudyspace, createNote, openLooseFile, toggleUserGuide, toggleFocusMode, toggleMiniMode, isScriptureAtlasOpen, isLectioModeActive, isFocusMode]);
 
     return (
         <ErrorBoundary>
-            <div className={`h-[100dvh] w-full flex flex-col bg-light-background dark:bg-dark-background text-light-text-primary dark:text-dark-text-primary overflow-x-hidden ${density === 'compact' ? 'density-compact' : ''} ${isMobile && !pulpitMode && !isLectioModeActive ? 'pb-[calc(4rem+env(safe-area-inset-bottom,0px))]' : ''}`}>
+            <div className={`h-[100dvh] w-full flex flex-col bg-light-background dark:bg-dark-background text-light-text-primary dark:text-dark-text-primary overflow-x-hidden ${density === 'compact' ? 'density-compact' : ''} ${!isMiniMode && isMobile && !pulpitMode && !isLectioModeActive ? 'pb-[calc(4rem+env(safe-area-inset-bottom,0px))]' : ''}`}>
+                {isMiniMode ? (
+                    <MiniCompanionLayout />
+                ) : (
+                <>
                 <UpdateBanner />
                 <VersionLockModal />
                 {!isMobile && !isLectioModeActive && !pulpitMode && <TopBar />}
@@ -494,6 +508,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
 
                 {/* Status Bar */}
                 {!isFocusMode && !pulpitMode && !isMobile && <StatusBar />}
+                </>
+                )}
 
                 {/* Floating Modals Container (z-[175] renders cleanly above LectioMode z-[150]) */}
                 <div className="fixed inset-0 pointer-events-none z-[175]">

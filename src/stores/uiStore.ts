@@ -7,6 +7,21 @@ import {
     isDarkSanctuaryTheme,
     type SanctuaryThemeId,
 } from '@/lib/theme/sanctuaryThemes';
+import {
+    enterMiniModeWindow,
+    exitMiniModeWindow,
+    setMiniAlwaysOnTopWindow,
+    setMiniShadedWindow,
+} from '@/lib/window/miniWindowService';
+
+export type MiniPosture = 'peek' | 'stacked' | 'split';
+
+export interface AtlasInitialPassage {
+    book: string;
+    chapter: number;
+    verse?: number | null;
+    nonce: number;
+}
 
 interface UIStore {
     theme: 'light' | 'dark' | 'system';
@@ -46,7 +61,7 @@ interface UIStore {
     selectedVerseId: string | null;
     selectedDictionaryTerm: string | null;
     isSettingsModalOpen: boolean;
-    settingsTab: 'appearance' | 'bible' | 'editor' | 'intelligence' | 'sync' | 'storage' | 'support' | 'resources';
+    settingsTab: 'appearance' | 'bible' | 'audio' | 'editor' | 'intelligence' | 'sync' | 'storage' | 'support' | 'resources';
     isTemplateModalOpen: boolean;
     isSearchModalOpen: boolean;
     searchQuery: string;
@@ -72,6 +87,17 @@ interface UIStore {
     shareModalNoteId: string | null;
     shareModalInitialSheet: 'menu' | 'host' | 'join' | 'airgap';
     isScriptureAtlasOpen: boolean;
+    atlasInitialPassage: AtlasInitialPassage | null;
+
+    // Mini Mode & Watch-and-Study Sermon Companion
+    isMiniMode: boolean;
+    miniPosture: MiniPosture;
+    miniAlwaysOnTop: boolean;
+    miniOpacity: number;
+    miniShaded: boolean;
+    isMiniBiblePeekOpen: boolean;
+    isSermonMediaDockOpen: boolean;
+    pendingMediaSeekSeconds: number | null;
 
     // Versioning
     versionStatus: 'up-to-date' | 'outdated' | 'obsolete';
@@ -90,7 +116,7 @@ interface UIStore {
     updateSettings: (settings: Partial<UIStore>) => void;
     toggleBibleModal: () => void;
     toggleStrongsModal: (id?: string | null) => void;
-    toggleSettingsModal: (tab?: 'appearance' | 'bible' | 'editor' | 'intelligence' | 'sync' | 'storage' | 'support') => void;
+    toggleSettingsModal: (tab?: 'appearance' | 'bible' | 'audio' | 'editor' | 'intelligence' | 'sync' | 'storage' | 'support') => void;
     toggleTemplateModal: () => void;
     toggleSearchModal: (query?: string) => void;
     toggleShortcutModal: () => void;
@@ -106,9 +132,21 @@ interface UIStore {
     togglePairingModal: (mode?: 'host' | 'client' | null) => void;
     openShareModal: (noteId?: string | null, sheet?: 'menu' | 'host' | 'join' | 'airgap') => void;
     closeShareModal: () => void;
-    openScriptureAtlas: () => void;
+    openScriptureAtlas: (passage?: { book: string; chapter: number; verse?: number | null }) => void;
     closeScriptureAtlas: () => void;
     toggleScriptureAtlas: () => void;
+    clearAtlasInitialPassage: () => void;
+    enterMiniMode: (opts?: { openMediaDock?: boolean }) => void;
+    exitMiniMode: () => void;
+    toggleMiniMode: () => void;
+    setMiniPosture: (posture: MiniPosture) => void;
+    setMiniAlwaysOnTop: (enabled: boolean) => void;
+    setMiniOpacity: (opacity: number) => void;
+    setMiniShaded: (shaded: boolean) => void;
+    setMiniBiblePeekOpen: (open: boolean) => void;
+    setSermonMediaDockOpen: (open: boolean) => void;
+    toggleSermonMediaDock: () => void;
+    requestMediaSeek: (seconds: number | null) => void;
     toggleLeftSidebar: (content?: 'files' | 'outline' | 'voice') => void;
     openLeftSidebar: (content?: 'files' | 'outline' | 'voice') => void;
     closeLeftSidebar: () => void;
@@ -210,6 +248,16 @@ export const useUIStore = create<UIStore>()(
             shareModalNoteId: null,
             shareModalInitialSheet: 'menu',
             isScriptureAtlasOpen: false,
+            atlasInitialPassage: null,
+
+            isMiniMode: false,
+            miniPosture: 'peek',
+            miniAlwaysOnTop: true,
+            miniOpacity: 1,
+            miniShaded: false,
+            isMiniBiblePeekOpen: false,
+            isSermonMediaDockOpen: false,
+            pendingMediaSeekSeconds: null,
 
             wordCount: 0,
             characterCount: 0,
@@ -297,9 +345,70 @@ export const useUIStore = create<UIStore>()(
                 shareModalNoteId: null,
                 shareModalInitialSheet: 'menu',
             }),
-            openScriptureAtlas: () => set({ isScriptureAtlasOpen: true }),
+            openScriptureAtlas: (passage) => set((state) => ({
+                isScriptureAtlasOpen: true,
+                atlasInitialPassage: passage
+                    ? {
+                        book: passage.book,
+                        chapter: passage.chapter,
+                        verse: passage.verse ?? 1,
+                        nonce: Date.now(),
+                    }
+                    : state.atlasInitialPassage,
+            })),
             closeScriptureAtlas: () => set({ isScriptureAtlasOpen: false }),
             toggleScriptureAtlas: () => set((state) => ({ isScriptureAtlasOpen: !state.isScriptureAtlasOpen })),
+            clearAtlasInitialPassage: () => set({ atlasInitialPassage: null }),
+
+            enterMiniMode: (opts) => set((state) => {
+                void enterMiniModeWindow({ alwaysOnTop: state.miniAlwaysOnTop });
+                return {
+                    isMiniMode: true,
+                    miniShaded: false,
+                    isFocusMode: false,
+                    pulpitMode: false,
+                    isScriptureAtlasOpen: false,
+                    isSermonMediaDockOpen: opts?.openMediaDock ?? state.isSermonMediaDockOpen,
+                };
+            }),
+            exitMiniMode: () => set(() => {
+                void exitMiniModeWindow();
+                return {
+                    isMiniMode: false,
+                    miniShaded: false,
+                };
+            }),
+            toggleMiniMode: () => set((state) => {
+                if (state.isMiniMode) {
+                    void exitMiniModeWindow();
+                    return { isMiniMode: false, miniShaded: false };
+                }
+                void enterMiniModeWindow({ alwaysOnTop: state.miniAlwaysOnTop });
+                return {
+                    isMiniMode: true,
+                    miniShaded: false,
+                    isFocusMode: false,
+                    pulpitMode: false,
+                    isScriptureAtlasOpen: false,
+                };
+            }),
+            setMiniPosture: (posture) => set({ miniPosture: posture }),
+            setMiniAlwaysOnTop: (enabled) => {
+                void setMiniAlwaysOnTopWindow(enabled);
+                set({ miniAlwaysOnTop: enabled });
+            },
+            setMiniOpacity: (opacity) => set({ miniOpacity: Math.max(0.45, Math.min(1, opacity)) }),
+            setMiniShaded: (shaded) => {
+                void setMiniShadedWindow(shaded);
+                set({ miniShaded: shaded });
+            },
+            setMiniBiblePeekOpen: (open) => set({ isMiniBiblePeekOpen: open }),
+            setSermonMediaDockOpen: (open) => set({ isSermonMediaDockOpen: open }),
+            toggleSermonMediaDock: () => set((state) => ({ isSermonMediaDockOpen: !state.isSermonMediaDockOpen })),
+            requestMediaSeek: (seconds) => set({
+                pendingMediaSeekSeconds: seconds,
+                ...(seconds !== null ? { isSermonMediaDockOpen: true } : {}),
+            }),
             toggleFocusMode: () => set((state) => ({ isFocusMode: !state.isFocusMode })),
             togglePulpitMode: () => set((state) => ({ pulpitMode: !state.pulpitMode })),
             setFocusedHeadingPos: (pos) => set({ focusedHeadingPos: pos }),
@@ -572,6 +681,9 @@ export const useUIStore = create<UIStore>()(
                 pulpitFontSize: state.pulpitFontSize,
                 pulpitScrollSpeed: state.pulpitScrollSpeed,
                 pulpitModeType: state.pulpitModeType,
+                miniPosture: state.miniPosture,
+                miniAlwaysOnTop: state.miniAlwaysOnTop,
+                miniOpacity: state.miniOpacity,
             }),
             onRehydrateStorage: () => (state) => {
                 if (state) {

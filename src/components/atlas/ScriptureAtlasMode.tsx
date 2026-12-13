@@ -41,7 +41,7 @@ import { useUIStore } from '@/stores/uiStore';
 import { useBibleStore } from '@/stores/bibleStore';
 import { SANCTUARY_THEMES, type SanctuaryThemeId } from '@/lib/theme/sanctuaryThemes';
 import { type AtlasNoteSnippet } from '@/lib/atlas/atlasNoteBridge';
-import { type CanonOrder } from '@/lib/atlas/atlasCanonData';
+import { type CanonOrder, ATLAS_BOOKS } from '@/lib/atlas/atlasCanonData';
 import {
     loadAtlasChapterGraph,
     buildOrderedCanonLayout,
@@ -72,7 +72,15 @@ interface ReadingTrailItem {
 }
 
 export const ScriptureAtlasMode: React.FC = () => {
-    const { isScriptureAtlasOpen, closeScriptureAtlas, theme, themeVariant, setThemeVariant } = useUIStore();
+    const {
+        isScriptureAtlasOpen,
+        closeScriptureAtlas,
+        atlasInitialPassage,
+        clearAtlasInitialPassage,
+        theme,
+        themeVariant,
+        setThemeVariant,
+    } = useUIStore();
     const { mainVersion } = useBibleStore();
 
     const isDark = theme === 'dark';
@@ -225,6 +233,26 @@ export const ScriptureAtlasMode: React.FC = () => {
             document.removeEventListener('mousedown', onPointerDown);
         };
     }, [isScriptureAtlasOpen, isQuickSearchOpen, showCreditsModal, isContextOpen, showThemeMenu, showStrengthTooltip]);
+
+    // Auto-jump to an incoming passage when launched via "Open in Atlas" from Mini Mode / Sermon Notes
+    useEffect(() => {
+        if (!isScriptureAtlasOpen || !graph || !atlasInitialPassage) return;
+        const targetBookLower = atlasInitialPassage.book.toLowerCase();
+        const foundBook = ATLAS_BOOKS.find(
+            (b) => b.name.toLowerCase() === targetBookLower || b.shortName.toLowerCase() === targetBookLower
+        );
+        if (foundBook) {
+            const nextItem: ReadingTrailItem = {
+                bookIdx: foundBook.idx,
+                chapter: atlasInitialPassage.chapter,
+                verse: atlasInitialPassage.verse ?? 1,
+            };
+            setTrail([nextItem]);
+            setTrailIndex(0);
+            setIsReadingMode(true);
+        }
+        clearAtlasInitialPassage();
+    }, [isScriptureAtlasOpen, graph, atlasInitialPassage, clearAtlasInitialPassage]);
 
     const layout = useMemo(
         () => buildOrderedCanonLayout(canonOrder, includeNtInTanakh),

@@ -4,7 +4,7 @@ import { useUIStore } from '@/stores/uiStore';
 import { exportService, type ExportOptions } from '@/lib/export/ExportService';
 import { ExportOptionsModal } from '@/components/export/ExportOptionsModal';
 import { useState } from 'react';
-import { PenTool, Search, Moon, Sun, Settings, Download, Share2, BookOpen, HelpCircle, Compass, Check } from 'lucide-react';
+import { PenTool, Search, Moon, Sun, Settings, Download, Share2, BookOpen, HelpCircle, Compass, Check, PictureInPicture2 } from 'lucide-react';
 import { SANCTUARY_THEMES } from '@/lib/theme/sanctuaryThemes';
 import { AlertModal } from '@/components/ui/AlertModal';
 import { useSyncStore } from '@/stores/syncStore';
@@ -16,7 +16,7 @@ export const TopBar: React.FC = () => {
     const {
         theme, themeVariant, setThemeVariant, toggleSettingsModal, toggleSearchModal,
         isExportModalOpen, exportFormat, closeExportModal, openExportModal,
-        toggleTemplateModal, toggleNoFolderModal, toggleUserGuide, openShareModal, openScriptureAtlas
+        toggleTemplateModal, toggleNoFolderModal, toggleUserGuide, openShareModal, openScriptureAtlas, enterMiniMode
     } = useUIStore();
     const { identity, isLocalSyncActive, localSyncPeers } = useSyncStore();
     const [showExportMenu, setShowExportMenu] = useState(false);
@@ -108,6 +108,16 @@ export const TopBar: React.FC = () => {
                 >
                     <Compass size={13} />
                     <span className="hidden md:inline">Atlas</span>
+                </button>
+
+                <button
+                    data-testid="topbar-mini-btn"
+                    onClick={() => enterMiniMode()}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 bg-light-background dark:bg-dark-background text-light-text-secondary dark:text-dark-text-secondary hover:text-primary border border-light-border dark:border-dark-border hover:border-primary/40 text-xs font-black uppercase tracking-widest rounded-full transition-all active:scale-95 shrink-0 cursor-pointer"
+                    title="Mini Companion Mode — Compact Notes + Bible beside sermons (Ctrl+Shift+M)"
+                >
+                    <PictureInPicture2 size={13} />
+                    <span className="hidden lg:inline">Mini</span>
                 </button>
             </div>
 

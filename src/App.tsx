@@ -7,6 +7,9 @@ import { popoutService } from '@/lib/utils/popoutService';
 import { BibleReader } from '@/components/bible/BibleReader';
 import { LexiconSidebar } from '@/components/bible/LexiconSidebar';
 import { ResearchSidebar } from '@/components/bible/ResearchSidebar';
+import { MiniCompanionLayout } from '@/components/mini/MiniCompanionLayout';
+import { applySanctuaryTheme } from '@/lib/theme/sanctuaryThemes';
+import { useUIStore } from '@/stores/uiStore';
 
 import { JoinHandler } from '@/components/sync/JoinHandler';
 import { useSpaceSync } from '@/hooks/useSpaceSync';
@@ -46,6 +49,11 @@ const App: React.FC = () => {
     const popoutType = popoutService.getPopoutType();
 
     if (isPopout) {
+        if (popoutType === 'mini') {
+            const uiState = useUIStore.getState();
+            applySanctuaryTheme(uiState.themeVariant || (uiState.theme === 'dark' ? 'midnight' : 'linen'));
+            return <MiniCompanionLayout isPopoutWindow={true} />;
+        }
         return (
             <div className="h-screen bg-light-background dark:bg-dark-background text-light-text-primary dark:text-dark-text-primary">
                 {popoutType === 'bible' && <BibleReader isIndependent={true} />}

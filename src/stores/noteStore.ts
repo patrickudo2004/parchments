@@ -223,6 +223,23 @@ export const STUDY_TEMPLATES = {
             <h2>5. Closing Doxology & Benediction</h2>
             <p></p>
         `
+    },
+    sermon_watch: {
+        id: 'sermon_watch',
+        name: 'Sermon Notes',
+        description: 'Built for watching live or recorded sermons — Speaker, Date, Source URL, timestamps & key takeaways.',
+        content: `
+            <h1>Sermon Notes</h1>
+            <p><strong>Speaker:</strong>  · <strong>Date:</strong> ${new Date().toLocaleDateString()} · <strong>Primary Text:</strong> </p>
+            <p></p>
+            <h2>Key Points & Timestamps</h2>
+            <p>Press <strong>Alt+T</strong> while Watch &amp; Study media is playing to drop clickable timestamps, or type <code>[[Rom 8:28]]</code> to auto-quote scripture.</p>
+            <p></p>
+            <h2>Standout Quotes & Observations</h2>
+            <p></p>
+            <h2>Personal Application & Prayer</h2>
+            <p></p>
+        `
     }
 };
 

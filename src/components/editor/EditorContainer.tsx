@@ -2,10 +2,13 @@ import React from 'react';
 import { useNoteStore } from '@/stores/noteStore';
 import { useSyncStore } from '@/stores/syncStore';
 import { useReadingPlanStore } from '@/stores/readingPlanStore';
+import { useUIStore } from '@/stores/uiStore';
 import { RichTextEditor } from './RichTextEditor';
 import { DocumentTabBar } from './DocumentTabBar';
 import { EmptyState } from './EmptyState';
 import { LiveSessionBar } from '@/components/sync/LiveSessionBar';
+import { SermonMediaDock } from '@/components/sermon/SermonMediaDock';
+import { AutoCollectedPassagesBar } from '@/components/sermon/AutoCollectedPassagesBar';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { AlertCircle } from 'lucide-react';
 
@@ -13,9 +16,19 @@ export const EditorContainer: React.FC = () => {
     const { currentNote, isLocalMode, setCurrentNote } = useNoteStore();
     const { identity, activeRoom, isLocalSyncActive, localSyncNoteId } = useSyncStore();
     const { isLectioModeActive, activePlanId } = useReadingPlanStore();
+    const isMiniMode = useUIStore((s) => s.isMiniMode);
     const isLectioEditorOwningNote = isLectioModeActive && Boolean(activePlanId);
 
     const isNoteInLocalSync = isLocalSyncActive && (!localSyncNoteId || localSyncNoteId === currentNote?.id);
+
+    // Show AutoCollectedPassagesBar in Full Mode cleanly when the note has sermon media, parked verses, or sermon metadata
+    const showFullModePassagesBar =
+        !isMiniMode &&
+        Boolean(
+            currentNote?.metadata?.sermonMedia ||
+            (Array.isArray(currentNote?.metadata?.parkedVerses) && currentNote.metadata.parkedVerses.length > 0) ||
+            currentNote?.metadata?.sermonDate
+        );
 
     // Force key change on room/mode switch to guarantee clean Tiptap mount
     const editorKey = currentNote
@@ -30,8 +43,9 @@ export const EditorContainer: React.FC = () => {
 
     return (
         <div className="h-full flex flex-col bg-light-background dark:bg-dark-background relative overflow-hidden">
-            <DocumentTabBar />
+            {!isMiniMode && <DocumentTabBar />}
             <LiveSessionBar />
+            {!isMiniMode && <SermonMediaDock />}
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
                 <ErrorBoundary
                     key={editorKey}
@@ -71,6 +85,7 @@ export const EditorContainer: React.FC = () => {
                     )}
                 </ErrorBoundary>
             </div>
+            {showFullModePassagesBar && <AutoCollectedPassagesBar />}
         </div>
     );
 };

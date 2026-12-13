@@ -296,10 +296,9 @@ export const ScriptureExtension = Mark.create({
         const openScripture = (attrs: any, event: MouseEvent) => {
             const { book, chapter, verse, verseEnd, segments } = attrs;
             event.preventDefault();
-            const { openRightSidebar } = useUIStore.getState();
+            const { openRightSidebar, isMiniMode, setMiniBiblePeekOpen } = useUIStore.getState();
             const { setBibleFocus } = useBibleStore.getState();
 
-            openRightSidebar('bible');
             setBibleFocus({
                 book,
                 chapter,
@@ -307,6 +306,11 @@ export const ScriptureExtension = Mark.create({
                 verseEnd,
                 segments: segments ? parseVerseSegments(segments) : undefined,
             });
+            if (isMiniMode) {
+                setMiniBiblePeekOpen(true);
+            } else {
+                openRightSidebar('bible');
+            }
         };
 
         return [

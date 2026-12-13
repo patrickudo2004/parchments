@@ -1,0 +1,834 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+    Play,
+    Pause,
+    RotateCcw,
+    RotateCw,
+    Clock,
+    Youtube,
+    FolderOpen,
+    X,
+    ChevronDown,
+    ChevronUp,
+    ExternalLink,
+    Minimize2,
+    Volume2,
+    WifiOff,
+    Trash2,
+} from 'lucide-react';
+import { convertFileSrc } from '@tauri-apps/api/core';
+import { useNoteStore } from '@/stores/noteStore';
+import { useUIStore } from '@/stores/uiStore';
+import {
+    formatSermonTimestamp,
+    parseYouTubeUrl,
+    sermonMediaBus,
+    type SermonMediaSource,
+} from '@/lib/sermon/sermonMediaUtils';
+import { isTauriDesktop } from '@/lib/window/miniWindowService';
+
+declare global {
+    interface Window {
+        YT?: any;
+        onYouTubeIframeAPIReady?: () => void;
+    }
+}
+
+let ytApiLoadPromise: Promise<any> | null = null;
+
+function loadYouTubeIframeApi(): Promise<any> {
+    if (typeof window === 'undefined') return Promise.reject(new Error('No window'));
+    if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
+    if (ytApiLoadPromise) return ytApiLoadPromise;
+
+    ytApiLoadPromise = new Promise((resolve, reject) => {
+        if (!navigator.onLine) {
+            ytApiLoadPromise = null;
+            reject(new Error('OFFLINE'));
+            return;
+        }
+        const existingCallback = window.onYouTubeIframeAPIReady;
+        const timeout = window.setTimeout(() => {
+            ytApiLoadPromise = null;
+            reject(new Error('YouTube Player API timed out'));
+        }, 12000);
+
+        window.onYouTubeIframeAPIReady = () => {
+            window.clearTimeout(timeout);
+            existingCallback?.();
+            resolve(window.YT);
+        };
+
+        const script = document.createElement('script');
+        script.src = 'https://www.youtube.com/iframe_api';
+        script.async = true;
+        script.onerror = () => {
+            window.clearTimeout(timeout);
+            ytApiLoadPromise = null;
+            reject(new Error('Failed to load YouTube Player API'));
+        };
+        document.head.appendChild(script);
+    });
+
+    return ytApiLoadPromise;
+}
+
+interface SermonMediaDockProps {
+    compact?: boolean;
+}
+
+const PLAYBACK_RATES = [1, 1.25, 1.5, 1.75, 2];
+
+export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = false }) => {
+    const { currentNote, updateCurrentNoteMetadata } = useNoteStore();
+    const {
+        isSermonMediaDockOpen,
+        setSermonMediaDockOpen,
+        pendingMediaSeekSeconds,
+        requestMediaSeek,
+        activeEditor,
+        showToast,
+        isMiniMode,
+        enterMiniMode,
+    } = useUIStore();
+
+    const sermonMedia: SermonMediaSource | null = currentNote?.metadata?.sermonMedia || null;
+
+    const [urlInput, setUrlInput] = useState('');
+    const [urlError, setUrlError] = useState<string | null>(null);
+    const [isCollapsed, setIsCollapsed] = useState(false);
+    const [isPlaying, setIsPlaying] = useState(false);
+    const [currentTime, setCurrentTime] = useState<number>(sermonMedia?.lastPositionSeconds || 0);
+    const [duration, setDuration] = useState<number>(0);
+    const [playbackRate, setPlaybackRate] = useState<number>(sermonMedia?.playbackRate || 1);
+    const [embedError, setEmbedError] = useState<string | null>(null);
+    const [localObjectUrl, setLocalObjectUrl] = useState<string | null>(null);
+    const [localIsAudioOnly, setLocalIsAudioOnly] = useState(false);
+    const [videoHeight, setVideoHeight] = useState<number>(compact ? 190 : 250);
+
+    const ytMountRef = useRef<HTMLDivElement | null>(null);
+    const ytPlayerRef = useRef<any>(null);
+    const htmlMediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
+    const fileInputRef = useRef<HTMLInputElement | null>(null);
+    const lastSavedPosRef = useRef<number>(0);
+    const currentTimeRef = useRef<number>(0);
+    const isPlayingRef = useRef<boolean>(false);
+
+    currentTimeRef.current = currentTime;
+    isPlayingRef.current = isPlaying;
+
+    const persistPosition = useCallback(
+        (seconds: number) => {
+            if (!sermonMedia) return;
+            const rounded = Math.max(0, Math.floor(seconds));
+            if (Math.abs(rounded - lastSavedPosRef.current) < 3) return;
+            lastSavedPosRef.current = rounded;
+            updateCurrentNoteMetadata({
+                sermonMedia: {
+                    ...sermonMedia,
+                    lastPositionSeconds: rounded,
+                },
+            });
+        },
+        [sermonMedia, updateCurrentNoteMetadata]
+    );
+
+    // Resolve Tauri desktop local file path to asset:// URL automatically when reopening a note
+    useEffect(() => {
+        if (sermonMedia?.type === 'local-file' && sermonMedia.localPath && isTauriDesktop()) {
+            try {
+                const assetUrl = convertFileSrc(sermonMedia.localPath);
+                setLocalObjectUrl(assetUrl);
+                setLocalIsAudioOnly(/\.(mp3|m4a|wav|ogg|aac|flac)$/i.test(sermonMedia.fileName || sermonMedia.localPath));
+            } catch (err) {
+                console.warn('[SermonMedia] Failed to resolve Tauri asset path:', err);
+            }
+        }
+    }, [sermonMedia?.type, sermonMedia?.localPath, sermonMedia?.fileName]);
+
+    // Reset transient player state when switching notes
+    useEffect(() => {
+        setEmbedError(null);
+        setCurrentTime(sermonMedia?.lastPositionSeconds || 0);
+        setPlaybackRate(sermonMedia?.playbackRate || 1);
+        setIsPlaying(false);
+        lastSavedPosRef.current = sermonMedia?.lastPositionSeconds || 0;
+    }, [currentNote?.id, sermonMedia?.videoId, sermonMedia?.localPath]);
+
+    // Mount / destroy YouTube IFrame Player
+    useEffect(() => {
+        if (!isSermonMediaDockOpen || sermonMedia?.type !== 'youtube' || !sermonMedia.videoId) {
+            if (ytPlayerRef.current) {
+                try {
+                    ytPlayerRef.current.destroy();
+                } catch {}
+                ytPlayerRef.current = null;
+            }
+            return;
+        }
+
+        let cancelled = false;
+        setEmbedError(null);
+
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            setEmbedError('You appear to be offline. Timestamps remain saved and ready when you reconnect.');
+            return;
+        }
+
+        loadYouTubeIframeApi()
+            .then((YT) => {
+                if (cancelled || !ytMountRef.current) return;
+                if (ytPlayerRef.current) {
+                    try {
+                        ytPlayerRef.current.destroy();
+                    } catch {}
+                    ytPlayerRef.current = null;
+                }
+
+                const startSec = Math.max(0, Math.floor(pendingMediaSeekSeconds ?? sermonMedia.lastPositionSeconds ?? 0));
+
+                ytPlayerRef.current = new YT.Player(ytMountRef.current, {
+                    host: 'https://www.youtube-nocookie.com',
+                    videoId: sermonMedia.videoId,
+                    width: '100%',
+                    height: '100%',
+                    playerVars: {
+                        rel: 0,
+                        modestbranding: 1,
+                        enablejsapi: 1,
+                        start: startSec,
+                        origin: window.location.origin.startsWith('http') ? window.location.origin : undefined,
+                    },
+                    events: {
+                        onReady: (ev: any) => {
+                            if (cancelled) return;
+                            try {
+                                const dur = ev.target.getDuration?.() || 0;
+                                if (dur > 0) setDuration(dur);
+                                if (sermonMedia.playbackRate && sermonMedia.playbackRate !== 1) {
+                                    ev.target.setPlaybackRate?.(sermonMedia.playbackRate);
+                                }
+                                if (pendingMediaSeekSeconds !== null) {
+                                    ev.target.seekTo?.(pendingMediaSeekSeconds, true);
+                                    ev.target.playVideo?.();
+                                    requestMediaSeek(null);
+                                }
+                            } catch {}
+                        },
+                        onStateChange: (ev: any) => {
+                            if (cancelled) return;
+                            const state = ev.data;
+                            if (state === 1) {
+                                setIsPlaying(true);
+                                sermonMediaBus.notifyPlaybackStarted('sermon-media');
+                            } else if (state === 2 || state === 0) {
+                                setIsPlaying(false);
+                                const t = ev.target.getCurrentTime?.() || 0;
+                                setCurrentTime(t);
+                                persistPosition(t);
+                            }
+                        },
+                        onError: (ev: any) => {
+                            if (cancelled) return;
+                            const code = ev.data;
+                            if (code === 101 || code === 150 || code === 153) {
+                                setEmbedError('This channel disabled embedded playback. Open it in your browser and float Mini Mode beside it!');
+                            } else {
+                                setEmbedError(`YouTube player error (${code}). You can still open externally with Floating Mini Mode.`);
+                            }
+                        },
+                    },
+                });
+            })
+            .catch((err) => {
+                if (cancelled) return;
+                setEmbedError(
+                    err?.message === 'OFFLINE'
+                        ? 'Offline mode — YouTube playback needs internet, while local MP4/MP3 files play offline.'
+                        : 'Could not load YouTube embed here. Open in browser and float Parchments Mini Mode beside it.'
+                );
+            });
+
+        return () => {
+            cancelled = true;
+            if (ytPlayerRef.current) {
+                try {
+                    const t = ytPlayerRef.current.getCurrentTime?.();
+                    if (typeof t === 'number' && t > 0) persistPosition(t);
+                    ytPlayerRef.current.destroy();
+                } catch {}
+                ytPlayerRef.current = null;
+            }
+        };
+    }, [isSermonMediaDockOpen, sermonMedia?.type, sermonMedia?.videoId]);
+
+    // Poll YouTube current time smoothly while playing
+    useEffect(() => {
+        if (sermonMedia?.type !== 'youtube' || !isPlaying) return;
+        const timer = window.setInterval(() => {
+            const p = ytPlayerRef.current;
+            if (!p || typeof p.getCurrentTime !== 'function') return;
+            const t = p.getCurrentTime();
+            const d = p.getDuration?.() || 0;
+            if (Number.isFinite(t)) {
+                setCurrentTime(t);
+                persistPosition(t);
+            }
+            if (Number.isFinite(d) && d > 0) setDuration(d);
+        }, 500);
+        return () => window.clearInterval(timer);
+    }, [sermonMedia?.type, isPlaying, persistPosition]);
+
+    const getLiveTime = useCallback((): number => {
+        if (sermonMedia?.type === 'youtube' && ytPlayerRef.current?.getCurrentTime) {
+            const t = ytPlayerRef.current.getCurrentTime();
+            if (Number.isFinite(t)) return t;
+        }
+        if (sermonMedia?.type === 'local-file' && htmlMediaRef.current) {
+            return htmlMediaRef.current.currentTime || 0;
+        }
+        return currentTimeRef.current;
+    }, [sermonMedia?.type]);
+
+    const seekTo = useCallback(
+        (seconds: number) => {
+            const target = Math.max(0, seconds);
+            setCurrentTime(target);
+            if (sermonMedia?.type === 'youtube' && ytPlayerRef.current?.seekTo) {
+                ytPlayerRef.current.seekTo(target, true);
+                ytPlayerRef.current.playVideo?.();
+                setIsPlaying(true);
+                sermonMediaBus.notifyPlaybackStarted('sermon-media');
+            } else if (sermonMedia?.type === 'local-file' && htmlMediaRef.current) {
+                htmlMediaRef.current.currentTime = target;
+                htmlMediaRef.current.play().catch(() => {});
+                setIsPlaying(true);
+                sermonMediaBus.notifyPlaybackStarted('sermon-media');
+            }
+        },
+        [sermonMedia?.type]
+    );
+
+    const togglePlay = useCallback(() => {
+        if (sermonMedia?.type === 'youtube' && ytPlayerRef.current) {
+            if (isPlayingRef.current) {
+                ytPlayerRef.current.pauseVideo?.();
+                setIsPlaying(false);
+            } else {
+                ytPlayerRef.current.playVideo?.();
+                setIsPlaying(true);
+                sermonMediaBus.notifyPlaybackStarted('sermon-media');
+            }
+            return;
+        }
+        if (sermonMedia?.type === 'local-file' && htmlMediaRef.current) {
+            if (htmlMediaRef.current.paused) {
+                htmlMediaRef.current.play().catch(() => {});
+                setIsPlaying(true);
+                sermonMediaBus.notifyPlaybackStarted('sermon-media');
+            } else {
+                htmlMediaRef.current.pause();
+                setIsPlaying(false);
+            }
+        }
+    }, [sermonMedia?.type]);
+
+    const pausePlayer = useCallback(() => {
+        if (sermonMedia?.type === 'youtube' && ytPlayerRef.current) {
+            ytPlayerRef.current.pauseVideo?.();
+        }
+        if (sermonMedia?.type === 'local-file' && htmlMediaRef.current) {
+            htmlMediaRef.current.pause();
+        }
+        setIsPlaying(false);
+    }, [sermonMedia?.type]);
+
+    const seekRelative = useCallback(
+        (delta: number) => {
+            const now = getLiveTime();
+            seekTo(Math.max(0, now + delta));
+        },
+        [getLiveTime, seekTo]
+    );
+
+    const handleInsertTimestamp = useCallback(() => {
+        const sec = Math.floor(getLiveTime());
+        if (activeEditor && !activeEditor.isDestroyed) {
+            activeEditor.chain().focus().insertSermonTimestamp(sec).run();
+            showToast(`Inserted timestamp ${formatSermonTimestamp(sec)}`, 'info');
+        } else {
+            showToast('Open a note to insert a timestamp', 'info');
+        }
+    }, [activeEditor, getLiveTime, showToast]);
+
+    // Register with global sermonMediaBus + handle pending seek from clicked timestamp chips
+    useEffect(() => {
+        if (!sermonMedia) {
+            sermonMediaBus.register(null);
+            return;
+        }
+        sermonMediaBus.register({
+            getCurrentTime: getLiveTime,
+            seekTo,
+            seekRelative,
+            togglePlay,
+            pause: pausePlayer,
+            isPlaying: () => isPlayingRef.current,
+        });
+        return () => sermonMediaBus.register(null);
+    }, [sermonMedia, getLiveTime, seekTo, seekRelative, togglePlay, pausePlayer]);
+
+    useEffect(() => {
+        if (pendingMediaSeekSeconds === null || !sermonMedia) return;
+        if (sermonMedia.type === 'local-file' && htmlMediaRef.current) {
+            seekTo(pendingMediaSeekSeconds);
+            requestMediaSeek(null);
+        } else if (sermonMedia.type === 'youtube' && ytPlayerRef.current?.seekTo) {
+            seekTo(pendingMediaSeekSeconds);
+            requestMediaSeek(null);
+        }
+    }, [pendingMediaSeekSeconds, sermonMedia, seekTo, requestMediaSeek]);
+
+    // Auto-pause if Audio Bible starts narrating
+    useEffect(() => {
+        const onOtherMedia = (e: Event) => {
+            const detail = (e as CustomEvent)?.detail;
+            if (detail?.source === 'audio-bible') {
+                pausePlayer();
+            }
+        };
+        window.addEventListener('parchments:media-playback-started', onOtherMedia);
+        return () => window.removeEventListener('parchments:media-playback-started', onOtherMedia);
+    }, [pausePlayer]);
+
+    // Hands-on-keyboard sermon shortcuts: Alt+T / Ctrl+Shift+T (Timestamp), Alt+Space (Play/Pause), Alt+Left/Right (±5s)
+    useEffect(() => {
+        if (!isSermonMediaDockOpen || !sermonMedia) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'Space') {
+                e.preventDefault();
+                togglePlay();
+            } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === 'ArrowLeft') {
+                e.preventDefault();
+                seekRelative(-5);
+            } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === 'ArrowRight') {
+                e.preventDefault();
+                seekRelative(5);
+            } else if (
+                (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 't') ||
+                ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 't')
+            ) {
+                e.preventDefault();
+                handleInsertTimestamp();
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [isSermonMediaDockOpen, sermonMedia, togglePlay, seekRelative, handleInsertTimestamp]);
+
+    const handleAttachYouTube = (e: React.FormEvent) => {
+        e.preventDefault();
+        setUrlError(null);
+        const parsed = parseYouTubeUrl(urlInput);
+        if (!parsed) {
+            setUrlError('Paste a valid YouTube link (youtube.com/watch, youtu.be, or youtube.com/live).');
+            return;
+        }
+        const nextMedia: SermonMediaSource = {
+            type: 'youtube',
+            url: parsed.canonicalUrl,
+            videoId: parsed.videoId,
+            lastPositionSeconds: parsed.startSeconds,
+            playbackRate: 1,
+            addedAt: Date.now(),
+        };
+        updateCurrentNoteMetadata({
+            sermonMedia: nextMedia,
+            sourceUrl: parsed.canonicalUrl,
+        });
+        setUrlInput('');
+        setIsCollapsed(false);
+        showToast('YouTube sermon attached — press Alt+T anytime for clickable timestamps', 'success');
+    };
+
+    const handlePickLocalMedia = async () => {
+        if (isTauriDesktop()) {
+            try {
+                const { open } = await import('@tauri-apps/plugin-dialog');
+                const selected = await open({
+                    multiple: false,
+                    filters: [{ name: 'Sermon Audio / Video', extensions: ['mp4', 'mp3', 'm4a', 'webm', 'wav', 'ogg'] }],
+                });
+                if (typeof selected === 'string' && selected) {
+                    const fileName = selected.split(/[/\\]/).pop() || 'Local Sermon';
+                    const isAudio = /\.(mp3|m4a|wav|ogg)$/i.test(fileName);
+                    setLocalObjectUrl(convertFileSrc(selected));
+                    setLocalIsAudioOnly(isAudio);
+                    updateCurrentNoteMetadata({
+                        sermonMedia: {
+                            type: 'local-file',
+                            localPath: selected,
+                            fileName,
+                            lastPositionSeconds: 0,
+                            playbackRate: 1,
+                            addedAt: Date.now(),
+                        } satisfies SermonMediaSource,
+                    });
+                    setIsCollapsed(false);
+                    showToast(`Attached local sermon: ${fileName}`, 'success');
+                }
+                return;
+            } catch (err) {
+                console.warn('[SermonMedia] Tauri dialog fallback to file input:', err);
+            }
+        }
+        fileInputRef.current?.click();
+    };
+
+    const handleWebFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const blobUrl = URL.createObjectURL(file);
+        const isAudio = file.type.startsWith('audio/') || /\.(mp3|m4a|wav|ogg)$/i.test(file.name);
+        setLocalObjectUrl(blobUrl);
+        setLocalIsAudioOnly(isAudio);
+        updateCurrentNoteMetadata({
+            sermonMedia: {
+                type: 'local-file',
+                fileName: file.name,
+                lastPositionSeconds: 0,
+                playbackRate: 1,
+                addedAt: Date.now(),
+            } satisfies SermonMediaSource,
+        });
+        setIsCollapsed(false);
+        showToast(`Loaded local sermon: ${file.name}`, 'success');
+        e.target.value = '';
+    };
+
+    const handleCycleRate = () => {
+        const idx = PLAYBACK_RATES.indexOf(playbackRate);
+        const nextRate = PLAYBACK_RATES[(idx + 1) % PLAYBACK_RATES.length];
+        setPlaybackRate(nextRate);
+        if (sermonMedia?.type === 'youtube' && ytPlayerRef.current?.setPlaybackRate) {
+            ytPlayerRef.current.setPlaybackRate(nextRate);
+        }
+        if (sermonMedia?.type === 'local-file' && htmlMediaRef.current) {
+            htmlMediaRef.current.playbackRate = nextRate;
+        }
+        if (sermonMedia) {
+            updateCurrentNoteMetadata({
+                sermonMedia: { ...sermonMedia, playbackRate: nextRate },
+            });
+        }
+    };
+
+    const handleDetachMedia = () => {
+        pausePlayer();
+        setLocalObjectUrl(null);
+        updateCurrentNoteMetadata({ sermonMedia: null });
+        showToast('Detached sermon media from note', 'info');
+    };
+
+    const handleOpenExternallyAndFloat = () => {
+        if (sermonMedia?.url) {
+            window.open(sermonMedia.url, '_blank', 'noopener,noreferrer');
+        }
+        setSermonMediaDockOpen(false);
+        if (!isMiniMode) {
+            enterMiniMode({ openMediaDock: false });
+        }
+    };
+
+    if (!isSermonMediaDockOpen || !currentNote) return null;
+
+    return (
+        <div
+            data-testid="sermon-media-dock"
+            className="border-b border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface shrink-0"
+        >
+            <input
+                ref={fileInputRef}
+                type="file"
+                accept="video/*,audio/*"
+                className="hidden"
+                onChange={handleWebFileSelected}
+            />
+
+            {/* Header strip */}
+            <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-light-border/60 dark:border-dark-border/60 bg-light-background/60 dark:bg-dark-background/60">
+                <div className="flex items-center gap-2 min-w-0">
+                    {sermonMedia?.type === 'youtube' ? (
+                        <Youtube size={14} className="text-red-500 shrink-0" />
+                    ) : (
+                        <Volume2 size={14} className="text-primary shrink-0" />
+                    )}
+                    <span className="text-[11px] font-black uppercase tracking-wider text-light-text-primary dark:text-dark-text-primary truncate">
+                        {sermonMedia
+                            ? sermonMedia.fileName || sermonMedia.title || 'Watch & Study Sermon'
+                            : 'Watch & Study — Attach Sermon'}
+                    </span>
+                    {sermonMedia && (
+                        <span
+                            data-testid="sermon-media-clock"
+                            className="font-mono text-[11px] font-bold text-primary bg-primary/10 px-1.5 py-0.5 rounded shrink-0"
+                        >
+                            {formatSermonTimestamp(currentTime)}
+                            {duration > 0 ? ` / ${formatSermonTimestamp(duration)}` : ''}
+                        </span>
+                    )}
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                    {sermonMedia && (
+                        <>
+                            <button
+                                type="button"
+                                data-testid="sermon-insert-timestamp-btn"
+                                onClick={handleInsertTimestamp}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer"
+                                title="Insert clickable timestamp into note (Alt+T or Ctrl+Shift+T)"
+                            >
+                                <Clock size={11} />
+                                <span>Timestamp</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setIsCollapsed((v) => !v)}
+                                className="p-1 rounded hover:bg-light-border/40 dark:hover:bg-dark-border/40 text-light-text-secondary dark:text-dark-text-secondary cursor-pointer"
+                                title={isCollapsed ? 'Expand video player' : 'Collapse to slim controls'}
+                            >
+                                {isCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleDetachMedia}
+                                className="p-1 rounded hover:bg-red-500/15 text-light-text-secondary hover:text-red-500 cursor-pointer"
+                                title="Detach sermon media"
+                            >
+                                <Trash2 size={13} />
+                            </button>
+                        </>
+                    )}
+                    <button
+                        type="button"
+                        data-testid="sermon-media-close-btn"
+                        onClick={() => setSermonMediaDockOpen(false)}
+                        className="p-1 rounded hover:bg-light-border/40 dark:hover:bg-dark-border/40 text-light-text-secondary dark:text-dark-text-secondary cursor-pointer"
+                        title="Hide Watch & Study dock"
+                    >
+                        <X size={14} />
+                    </button>
+                </div>
+            </div>
+
+            {/* Attach Form when no media is attached yet */}
+            {!sermonMedia ? (
+                <div className="p-3 space-y-2.5">
+                    <form onSubmit={handleAttachYouTube} className="flex items-center gap-2">
+                        <input
+                            type="text"
+                            data-testid="sermon-youtube-url-input"
+                            value={urlInput}
+                            onChange={(e) => {
+                                setUrlInput(e.target.value);
+                                if (urlError) setUrlError(null);
+                            }}
+                            placeholder="Paste YouTube sermon link (e.g. https://youtu.be/...)"
+                            className="flex-1 min-w-0 px-3 py-1.5 text-xs rounded-lg bg-light-background dark:bg-dark-background border border-light-border dark:border-dark-border text-light-text-primary dark:text-dark-text-primary focus:outline-none focus:border-primary"
+                        />
+                        <button
+                            type="submit"
+                            data-testid="sermon-youtube-attach-btn"
+                            className="px-3 py-1.5 rounded-lg bg-primary text-[#121212] text-xs font-black uppercase tracking-wider hover:opacity-90 transition-opacity cursor-pointer shrink-0"
+                        >
+                            Attach
+                        </button>
+                    </form>
+                    {urlError && <p className="text-[11px] text-red-500 font-semibold">{urlError}</p>}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-light-text-secondary dark:text-dark-text-secondary">
+                        <button
+                            type="button"
+                            data-testid="sermon-local-file-btn"
+                            onClick={handlePickLocalMedia}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-light-border dark:border-dark-border hover:border-primary/50 hover:text-primary font-semibold transition-colors cursor-pointer"
+                        >
+                            <FolderOpen size={13} />
+                            <span>Open Local MP4 / MP3 Sermon</span>
+                        </button>
+                        <span className="opacity-70">Shortcuts: Alt+Space play · Alt+←/→ 5s · Alt+T timestamp</span>
+                    </div>
+                </div>
+            ) : (
+                <div>
+                    {/* Player Viewport */}
+                    {!isCollapsed && (
+                        <div className="relative bg-black">
+                            {sermonMedia.type === 'youtube' ? (
+                                embedError ? (
+                                    <div className="p-4 bg-light-background dark:bg-dark-background text-center space-y-2.5">
+                                        <div className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400 text-xs font-bold">
+                                            <WifiOff size={14} />
+                                            <span>{embedError}</span>
+                                        </div>
+                                        <div className="flex items-center justify-center gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={handleOpenExternallyAndFloat}
+                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-[#121212] text-xs font-black uppercase tracking-wider cursor-pointer"
+                                            >
+                                                <ExternalLink size={12} />
+                                                <span>Open Externally & Float Mini Mode</span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div style={{ height: `${videoHeight}px` }} className="w-full">
+                                        <div ref={ytMountRef} className="w-full h-full" />
+                                    </div>
+                                )
+                            ) : localObjectUrl ? (
+                                localIsAudioOnly ? (
+                                    <div className="p-3 bg-light-background dark:bg-dark-background">
+                                        <audio
+                                            ref={htmlMediaRef as React.RefObject<HTMLAudioElement>}
+                                            src={localObjectUrl}
+                                            controls
+                                            className="w-full h-9"
+                                            onPlay={() => {
+                                                setIsPlaying(true);
+                                                sermonMediaBus.notifyPlaybackStarted('sermon-media');
+                                            }}
+                                            onPause={() => {
+                                                setIsPlaying(false);
+                                                if (htmlMediaRef.current) persistPosition(htmlMediaRef.current.currentTime);
+                                            }}
+                                            onTimeUpdate={(e) => {
+                                                const t = e.currentTarget.currentTime;
+                                                setCurrentTime(t);
+                                                persistPosition(t);
+                                            }}
+                                            onLoadedMetadata={(e) => {
+                                                setDuration(e.currentTarget.duration || 0);
+                                                if (sermonMedia.lastPositionSeconds && e.currentTarget.currentTime === 0) {
+                                                    e.currentTarget.currentTime = sermonMedia.lastPositionSeconds;
+                                                }
+                                            }}
+                                        />
+                                    </div>
+                                ) : (
+                                    <video
+                                        ref={htmlMediaRef as React.RefObject<HTMLVideoElement>}
+                                        src={localObjectUrl}
+                                        controls
+                                        style={{ maxHeight: `${videoHeight}px` }}
+                                        className="w-full bg-black block mx-auto"
+                                        onPlay={() => {
+                                            setIsPlaying(true);
+                                            sermonMediaBus.notifyPlaybackStarted('sermon-media');
+                                        }}
+                                        onPause={() => {
+                                            setIsPlaying(false);
+                                            if (htmlMediaRef.current) persistPosition(htmlMediaRef.current.currentTime);
+                                        }}
+                                        onTimeUpdate={(e) => {
+                                            const t = e.currentTarget.currentTime;
+                                            setCurrentTime(t);
+                                            persistPosition(t);
+                                        }}
+                                        onLoadedMetadata={(e) => {
+                                            setDuration(e.currentTarget.duration || 0);
+                                            if (sermonMedia.lastPositionSeconds && e.currentTarget.currentTime === 0) {
+                                                e.currentTarget.currentTime = sermonMedia.lastPositionSeconds;
+                                            }
+                                        }}
+                                    />
+                                )
+                            ) : (
+                                <div className="p-4 bg-light-background dark:bg-dark-background text-center space-y-2">
+                                    <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary">
+                                        Browser file permissions reset on reload. Re-select <strong>{sermonMedia.fileName}</strong> to resume at{' '}
+                                        <span className="font-mono text-primary">{formatSermonTimestamp(sermonMedia.lastPositionSeconds || 0)}</span>.
+                                    </p>
+                                    <button
+                                        type="button"
+                                        onClick={handlePickLocalMedia}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-[#121212] text-xs font-black uppercase tracking-wider cursor-pointer"
+                                    >
+                                        <FolderOpen size={12} />
+                                        <span>Re-Link Local File</span>
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Slim Playback Control Strip */}
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs bg-light-surface dark:bg-dark-surface">
+                        <div className="flex items-center gap-1">
+                            <button
+                                type="button"
+                                onClick={() => seekRelative(-5)}
+                                className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded hover:bg-light-background dark:hover:bg-dark-background text-light-text-secondary dark:text-dark-text-secondary hover:text-primary cursor-pointer"
+                                title="Rewind 5 seconds (Alt+Left)"
+                            >
+                                <RotateCcw size={13} />
+                                <span className="text-[10px] font-bold">5s</span>
+                            </button>
+                            <button
+                                type="button"
+                                data-testid="sermon-play-pause-btn"
+                                onClick={togglePlay}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary/15 hover:bg-primary/25 text-primary font-bold cursor-pointer"
+                                title="Play / Pause (Alt+Space)"
+                            >
+                                {isPlaying ? <Pause size={13} /> : <Play size={13} />}
+                                <span className="text-[11px]">{isPlaying ? 'Pause' : 'Play'}</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => seekRelative(5)}
+                                className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded hover:bg-light-background dark:hover:bg-dark-background text-light-text-secondary dark:text-dark-text-secondary hover:text-primary cursor-pointer"
+                                title="Forward 5 seconds (Alt+Right)"
+                            >
+                                <span className="text-[10px] font-bold">5s</span>
+                                <RotateCw size={13} />
+                            </button>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                            <button
+                                type="button"
+                                onClick={handleCycleRate}
+                                className="px-1.5 py-0.5 rounded border border-light-border dark:border-dark-border text-[10px] font-mono font-bold text-light-text-secondary dark:text-dark-text-secondary hover:border-primary hover:text-primary cursor-pointer"
+                                title="Cycle playback speed"
+                            >
+                                {playbackRate}x
+                            </button>
+                            {!isCollapsed && !localIsAudioOnly && !embedError && (
+                                <button
+                                    type="button"
+                                    onClick={() => setVideoHeight((h) => (h >= 280 ? 170 : h + 55))}
+                                    className="px-1.5 py-0.5 rounded border border-light-border dark:border-dark-border text-[10px] font-bold text-light-text-secondary dark:text-dark-text-secondary hover:text-primary cursor-pointer"
+                                    title="Cycle video dock height"
+                                >
+                                    <Minimize2 size={11} />
+                                </button>
+                            )}
+                            {sermonMedia.url && (
+                                <button
+                                    type="button"
+                                    onClick={handleOpenExternallyAndFloat}
+                                    className="p-1 rounded hover:bg-light-background dark:hover:bg-dark-background text-light-text-secondary dark:text-dark-text-secondary hover:text-primary cursor-pointer"
+                                    title="Pop video to browser & float Mini Mode"
+                                >
+                                    <ExternalLink size={12} />
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+};

@@ -21,9 +21,10 @@ import TableCell from '@tiptap/extension-table-cell';
 import CharacterCount from '@tiptap/extension-character-count';
 import { ScriptureExtension } from './extensions/ScriptureExtension';
 import { ScriptureQuoteExtension } from './extensions/ScriptureQuoteExtension';
+import { TimestampExtension } from './extensions/TimestampExtension';
 import { ScriptureTooltipProvider } from './ScriptureTooltip';
 import { VoiceNotePlayer } from '@/components/voice/VoiceNotePlayer';
-import { RotateCcw, LogOut, Share2, Folder } from 'lucide-react';
+import { RotateCcw, LogOut, Share2, Folder, PlayCircle } from 'lucide-react';
 import { EditorToolbar } from './EditorToolbar';
 import { FocusExtension } from './extensions/FocusExtension';
 import { EnterKeyExtension } from './extensions/EnterKeyExtension';
@@ -76,7 +77,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
     const [isPersistenceSynced, setIsPersistenceSynced] = useState(false);
     const [isSaveToFolderDialogOpen, setIsSaveToFolderDialogOpen] = useState(false);
     const { folders } = useNoteStore();
-    const { showToast, openShareModal } = useUIStore();
+    const { showToast, openShareModal, isMiniMode, isSermonMediaDockOpen, toggleSermonMediaDock } = useUIStore();
 
 
     // 1. Initialize Yjs Doc for this note
@@ -371,6 +372,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
             CharacterCount,
             ScriptureExtension,
             ScriptureQuoteExtension,
+            TimestampExtension,
             FocusExtension,
             EnterKeyExtension,
             TextCaseExtension,
@@ -709,8 +711,11 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                 className="flex-1 overflow-y-auto custom-scrollbar"
             >
                 <div
-                    className={`mx-auto py-8 px-4 md:py-16 md:px-8 min-h-full transition-all duration-500 ${writingLayout === 'centered' ? 'max-w-4xl shadow-sm bg-light-surface dark:bg-dark-background/30' : 'max-w-none'
-                        }`}
+                    className={`mx-auto min-h-full transition-all duration-300 ${
+                        isMiniMode
+                            ? 'py-3 px-3.5 max-w-none'
+                            : `py-8 px-4 md:py-16 md:px-8 ${writingLayout === 'centered' ? 'max-w-4xl shadow-sm bg-light-surface dark:bg-dark-background/30' : 'max-w-none'}`
+                    }`}
                     style={{
                         fontFamily: editorFontFamily === 'serif' ? '"Source Serif 4", Georgia, serif' : 'Inter, sans-serif',
                     }}
@@ -747,11 +752,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                         }}
                         placeholder="Note Title"
                         rows={1}
-                        className={`w-full text-2xl sm:text-[30px] md:text-[32px] leading-tight font-extrabold tracking-tight mb-5 bg-transparent border-none outline-none focus:ring-0 placeholder:opacity-20 transition-all hover:placeholder:opacity-30 resize-none overflow-hidden block break-words ${focusedHeadingPos !== null ? 'opacity-20 blur-[1px]' : ''} ${pulpitMode ? 'cursor-default pointer-events-none select-none' : ''}`}
+                        className={`w-full ${isMiniMode ? 'text-lg leading-snug mb-2.5' : 'text-2xl sm:text-[30px] md:text-[32px] leading-tight mb-5'} font-extrabold tracking-tight bg-transparent border-none outline-none focus:ring-0 placeholder:opacity-20 transition-all hover:placeholder:opacity-30 resize-none overflow-hidden block break-words ${focusedHeadingPos !== null ? 'opacity-20 blur-[1px]' : ''} ${pulpitMode ? 'cursor-default pointer-events-none select-none' : ''}`}
                         style={{ height: 'auto' }}
                     />
 
                     {/* Meta Info */}
+                    {!isMiniMode && (
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6 border-b border-light-border dark:border-dark-border pb-4">
                         <div className="flex flex-wrap items-center gap-2 sm:gap-4 text-xs font-bold text-light-text-disabled uppercase tracking-widest">
                             <span>Created: {new Date(currentNote.createdAt).toLocaleDateString()}</span>
@@ -781,6 +787,22 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
+                            {/* Watch & Study Media Dock Toggle */}
+                            {!isMiniMode && (
+                                <button
+                                    data-testid="editor-watch-study-btn"
+                                    onClick={toggleSermonMediaDock}
+                                    className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg transition-all text-[10px] font-black uppercase tracking-wider cursor-pointer ${
+                                        isSermonMediaDockOpen || currentNote.metadata?.sermonMedia
+                                            ? 'bg-red-500/15 text-red-600 dark:text-red-400 hover:bg-red-500/25'
+                                            : 'bg-primary/10 text-primary hover:bg-primary hover:text-white'
+                                    }`}
+                                    title="Watch & Study — Attach YouTube or Local Sermon Audio/Video with Clickable Timestamps"
+                                >
+                                    <PlayCircle size={12} />
+                                    <span>{currentNote.metadata?.sermonMedia ? 'Sermon Media' : 'Watch & Study'}</span>
+                                </button>
+                            )}
                             {/* Share Note Button */}
                             <button
                                 data-testid="editor-share-note-btn"
@@ -821,8 +843,10 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                             </button>
                         </div>
                     </div>
+                    )}
 
                     {/* Document Properties / YAML Frontmatter */}
+                    {!isMiniMode && (
                     <FrontmatterPanel
                         pulpitMode={pulpitMode}
                         onMetadataChange={() => {
@@ -831,6 +855,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                             }
                         }}
                     />
+                    )}
 
                     {/* Voice Note Player (Inline) */}
                     {currentNote.type === 'voice' && (

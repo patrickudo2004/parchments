@@ -13,7 +13,10 @@ import {
     ChevronRight,
     ExternalLink,
     HelpCircle,
-    Maximize2
+    Maximize2,
+    PictureInPicture2,
+    FileStack,
+    Headphones
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -26,6 +29,12 @@ import gettingStartedMd from '@/docs/guides/getting-started.md?raw';
 import scriptureIntelligenceMd from '@/docs/guides/scripture-intelligence.md?raw';
 // @ts-ignore
 import scriptureAtlasMd from '@/docs/guides/scripture-atlas.md?raw';
+// @ts-ignore
+import miniModeWatchStudyMd from '@/docs/guides/mini-mode-watch-study.md?raw';
+// @ts-ignore
+import studyDocsReaderMd from '@/docs/guides/study-docs-reader.md?raw';
+// @ts-ignore
+import audioBibleMd from '@/docs/guides/audio-bible.md?raw';
 // @ts-ignore
 import pulpitModeMd from '@/docs/guides/pulpit-mode.md?raw';
 // @ts-ignore
@@ -64,6 +73,27 @@ const CHAPTERS: GuideChapter[] = [
         description: '310k Halo & Arc, 2D Bible Map, 14 scale cutaways, patriarch scrubber & calendar.',
         icon: Compass,
         content: scriptureAtlasMd,
+    },
+    {
+        id: 'mini-mode-watch-study',
+        title: 'Mini Mode & Watch & Study',
+        description: 'Floating companion window, OS transparency, YouTube/Vimeo/Podcast/Local timestamps.',
+        icon: PictureInPicture2,
+        content: miniModeWatchStudyMd,
+    },
+    {
+        id: 'study-docs-reader',
+        title: 'Study Docs, Books & Slides',
+        description: 'Side-by-side PDF, EPUB, PPTX/ODP slides, DOCX, XLSX/CSV & Images with citation chips.',
+        icon: FileStack,
+        content: studyDocsReaderMd,
+    },
+    {
+        id: 'audio-bible',
+        title: 'Audio Bible & Proof-Listening',
+        description: 'Offline Piper & Kokoro neural voices, biblical pronunciations, A-B loop & sermon playback.',
+        icon: Headphones,
+        content: audioBibleMd,
     },
     {
         id: 'pulpit-mode',

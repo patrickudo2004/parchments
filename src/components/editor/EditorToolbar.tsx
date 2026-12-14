@@ -87,20 +87,22 @@ const Button: React.FC<ToolbarButtonProps> = ({
             }}
             title={title}
             disabled={disabled}
-            className={`p-1.5 rounded transition-all flex items-center justify-center min-w-[34px] min-h-[34px] sm:min-w-[36px] sm:min-h-[36px] ${
+            className={`p-1 rounded transition-all flex items-center justify-center min-w-[30px] min-h-[30px] sm:min-w-[31px] sm:min-h-[31px] shrink-0 ${
                 isActive
-                    ? 'bg-primary text-white shadow-md'
-                    : 'text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background'
-            } ${disabled ? 'opacity-30 cursor-not-allowed' : ''}`}
+                    ? 'bg-primary text-white shadow-sm'
+                    : 'text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background hover:text-primary'
+            } ${disabled ? 'opacity-30 cursor-not-allowed' : 'cursor-pointer'}`}
         >
-            <Icon size={17} />
+            <Icon size={15} />
         </button>
     );
 };
 
 export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
-    const { showToast, pulpitMode, togglePulpitMode, isMobile } = useUIStore();
+    const { showToast, pulpitMode, togglePulpitMode, isMobile, isMiniMode } = useUIStore();
     const { saveLocalAsset, currentNote, saveCurrentNote } = useNoteStore();
+    const toolbarContainerRef = React.useRef<HTMLDivElement | null>(null);
+    const [toolbarWidth, setToolbarWidth] = useState<number>(typeof window !== 'undefined' ? window.innerWidth : 1280);
     const [isLinkPromptOpen, setIsLinkPromptOpen] = useState(false);
     const [previousUrl, setPreviousUrl] = useState('');
     const [isCaseMenuExpanded, setIsCaseMenuExpanded] = useState(false);
@@ -110,6 +112,16 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
     const [isSaving, setIsSaving] = useState(false);
     const [isDictating, setIsDictating] = useState(false);
     const [dictateLevel, setDictateLevel] = useState(0);
+
+    React.useEffect(() => {
+        const el = toolbarContainerRef.current;
+        if (!el || typeof ResizeObserver === 'undefined') return;
+        const update = () => setToolbarWidth(el.clientWidth || window.innerWidth);
+        update();
+        const ro = new ResizeObserver(update);
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, []);
 
     React.useEffect(() => {
         const unsub = inlineDictation.subscribe((dictating, err) => {
@@ -277,14 +289,20 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
     const renderHighlightAndColorControls = () => (
         <div className="relative flex items-center gap-0.5 shrink-0">
             <Button
-                onClick={() => setOpenColorMenu(prev => (prev === 'highlight' ? null : 'highlight'))}
+                onClick={() => {
+                    setOpenTableMenu(false);
+                    setOpenColorMenu(prev => (prev === 'highlight' ? null : 'highlight'));
+                }}
                 isActive={editor.isActive('highlight') || openColorMenu === 'highlight'}
                 icon={Highlighter}
                 title="Highlight Color"
                 testId="toolbar-highlight-btn"
             />
             <Button
-                onClick={() => setOpenColorMenu(prev => (prev === 'text' ? null : 'text'))}
+                onClick={() => {
+                    setOpenTableMenu(false);
+                    setOpenColorMenu(prev => (prev === 'text' ? null : 'text'));
+                }}
                 isActive={Boolean(editor.getAttributes('textStyle')?.color) || openColorMenu === 'text'}
                 icon={Palette}
                 title="Text Color"
@@ -293,13 +311,29 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
         </div>
     );
 
+    // Compact overflow mode triggers cleanly when in Mini Mode, Mobile, OR narrow Desktop editor pane (< 1180px)
+    // so Desktop NEVER wraps or clips icons at 1440px (with default left sidebar open = 1060px toolbar width),
+    // and Mini Mode (440px) moves secondary list buttons into the expandable More tray for 0px clipping!
+    const useCompactOverflow = isMiniMode || isMobile || toolbarWidth < 1180;
+    const collapseSecondaryLists = isMiniMode || isMobile || toolbarWidth < 540;
+    const showDictateLabel = !isMiniMode && !isMobile && toolbarWidth >= 1240;
+    const showPulpitInBar = !isMiniMode;
+
     return (
-        <div className={`border-b border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface flex flex-col shrink-0 sticky top-0 z-20 transition-all duration-300 w-full max-w-full ${isMobile ? (showAdvanced ? 'h-24' : 'h-12') : 'min-h-[48px] h-auto'}`}>
-            {/* Primary Row — Horizontal scroll strip with pinned Mobile Advanced Toggle */}
-            <div className="w-full flex items-center">
-                <div className={`flex-1 min-w-0 flex items-center px-2 sm:px-3 gap-1 ${isMobile ? 'h-12 overflow-x-auto no-scrollbar' : 'min-h-[48px] py-1 flex-wrap'}`}>
+        <div
+            ref={toolbarContainerRef}
+            data-testid="editor-toolbar"
+            className="border-b border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface flex flex-col shrink-0 sticky top-0 z-20 transition-all duration-200 w-full max-w-full h-auto"
+        >
+            {/* Primary Single-Row Bar (zero wrapping on desktop; smooth scroll + pinned More button when compact) */}
+            <div className="w-full flex items-center min-h-[42px]">
+                <div
+                    className={`flex-1 min-w-0 flex items-center px-2 py-1 gap-0.5 flex-nowrap ${
+                        useCompactOverflow ? 'overflow-x-auto custom-scrollbar' : 'overflow-visible'
+                    }`}
+                >
                     {/* Save button */}
-                    <div className="flex items-center gap-0.5 pr-2 border-r border-light-border dark:border-dark-border mr-1 shrink-0">
+                    <div className="flex items-center gap-0.5 pr-1.5 border-r border-light-border dark:border-dark-border mr-0.5 shrink-0">
                         <button
                             type="button"
                             onClick={handleSave}
@@ -307,32 +341,33 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                                 if (!isMobile) e.preventDefault();
                             }}
                             disabled={isSaving}
-                            className={`p-1.5 rounded transition-all flex items-center justify-center min-w-[36px] min-h-[36px] ${isSaving ? 'text-primary animate-spin' : 'text-primary hover:bg-primary/10'}`}
+                            className={`p-1 rounded transition-all flex items-center justify-center min-w-[30px] min-h-[30px] cursor-pointer ${isSaving ? 'text-primary animate-spin' : 'text-primary hover:bg-primary/10'}`}
                             title="Save note now (Ctrl+S)"
                         >
-                            <Save size={18} />
+                            <Save size={15} />
                         </button>
                     </div>
 
-                    {/* Pulpit Presentation Mode Button */}
-                    <div className="flex items-center gap-0.5 pr-2 border-r border-light-border dark:border-dark-border mr-1 shrink-0">
-                        <button
-                            type="button"
-                            onClick={togglePulpitMode}
-                            onMouseDown={(e) => {
-                                if (!isMobile) e.preventDefault();
-                            }}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-all text-xs font-black uppercase tracking-wider shrink-0 shadow-sm active:scale-95 ${pulpitMode ? 'bg-amber-600 hover:bg-amber-700' : ''}`}
-                            title="Pulpit Presentation Mode"
-                        >
-                            <Play size={12} fill="currentColor" />
-                            <span className="hidden sm:inline">Pulpit Mode</span>
-                            <span className="sm:hidden">Pulpit</span>
-                        </button>
-                    </div>
+                    {/* Pulpit Presentation Mode Button (hidden in Mini Mode to preserve compact writing tools) */}
+                    {showPulpitInBar && (
+                        <div className="flex items-center gap-0.5 pr-1.5 border-r border-light-border dark:border-dark-border mr-0.5 shrink-0">
+                            <button
+                                type="button"
+                                onClick={togglePulpitMode}
+                                onMouseDown={(e) => {
+                                    if (!isMobile) e.preventDefault();
+                                }}
+                                className={`flex items-center gap-1 px-2.5 py-1 min-h-[30px] rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-all text-[11px] font-black uppercase tracking-wider shrink-0 shadow-sm active:scale-95 cursor-pointer ${pulpitMode ? 'bg-amber-600 hover:bg-amber-700' : ''}`}
+                                title="Pulpit Presentation Mode"
+                            >
+                                <Play size={11} fill="currentColor" />
+                                <span className="hidden sm:inline">Pulpit</span>
+                            </button>
+                        </div>
+                    )}
 
                     {/* Inline Voice Dictation */}
-                    <div className="relative flex items-center gap-0.5 pr-2 border-r border-light-border dark:border-dark-border mr-1 shrink-0">
+                    <div className="relative flex items-center gap-0.5 pr-1.5 border-r border-light-border dark:border-dark-border mr-0.5 shrink-0">
                         {isDictating && (
                             <div
                                 className="absolute inset-0 rounded-lg bg-red-500/20 pointer-events-none transition-transform duration-75"
@@ -356,20 +391,20 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                                 if (!isMobile) e.preventDefault();
                             }}
                             style={isDictating ? { transform: `scale(${1 + dictateLevel * 0.12})` } : undefined}
-                            className={`relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-all duration-75 text-xs font-black uppercase tracking-wider shrink-0 min-h-[36px] shadow-sm active:scale-95 ${
+                            className={`relative flex items-center gap-1 px-2 py-1 rounded-lg transition-all duration-75 text-[11px] font-black uppercase tracking-wider shrink-0 min-h-[30px] active:scale-95 cursor-pointer ${
                                 isDictating
                                     ? 'bg-red-500 hover:bg-red-600 text-white shadow-md shadow-red-500/30'
                                     : 'text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background hover:text-primary'
                             }`}
                             title={isDictating ? 'Stop Voice Dictation (Ctrl+Shift+R)' : 'Voice Dictate at Cursor (Ctrl+Shift+R)'}
                         >
-                            <Mic size={16} className={isDictating ? 'text-white' : ''} />
-                            <span className="hidden md:inline">{isDictating ? 'Listening...' : 'Dictate'}</span>
+                            <Mic size={15} className={isDictating ? 'text-white' : ''} />
+                            {showDictateLabel && <span>{isDictating ? 'Listening...' : 'Dictate'}</span>}
                         </button>
                     </div>
 
                     {/* Undo/Redo */}
-                    <div className="flex items-center gap-0.5 pr-2 border-r border-light-border dark:border-dark-border mr-1 shrink-0">
+                    <div className="flex items-center gap-0.5 pr-1.5 border-r border-light-border dark:border-dark-border mr-0.5 shrink-0">
                         <Button
                             onClick={() => editor.chain().focus().undo().run()}
                             disabled={!editor.can().undo()}
@@ -385,7 +420,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                     </div>
 
                     {/* Basic Formatting Group */}
-                    <div className="flex items-center gap-0.5 pr-2 border-r border-light-border dark:border-dark-border mr-1 shrink-0">
+                    <div className="flex items-center gap-0.5 pr-1.5 border-r border-light-border dark:border-dark-border mr-0.5 shrink-0">
                         <Button
                             onClick={() => editor.chain().focus().toggleBold().run()}
                             isActive={editor.isActive('bold')}
@@ -407,7 +442,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                         {renderHighlightAndColorControls()}
                     </div>
 
-                    {/* Lists & Outlining (Bullets, Numbering, Checklist, Indent/Outdent) */}
+                    {/* Lists & Outlining */}
                     <div className="flex items-center gap-0.5 shrink-0">
                         <Button
                             onClick={() => editor.chain().focus().toggleBulletList().run()}
@@ -421,34 +456,63 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                             icon={ListOrdered}
                             title="Numbered List"
                         />
-                        <Button
-                            onClick={() => editor.chain().focus().toggleTaskList().run()}
-                            isActive={editor.isActive('taskList')}
-                            icon={ListChecks}
-                            title="Checklist"
-                            testId="toolbar-tasklist-btn"
-                        />
-                        <Button
-                            onClick={handleOutdent}
-                            icon={IndentDecrease}
-                            title="Outdent (Shift+Tab)"
-                            testId="toolbar-outdent-btn"
-                        />
-                        <Button
-                            onClick={handleIndent}
-                            icon={IndentIncrease}
-                            title="Indent (Tab)"
-                            testId="toolbar-indent-btn"
-                        />
+                        {!collapseSecondaryLists && (
+                            <>
+                                <Button
+                                    onClick={() => editor.chain().focus().toggleTaskList().run()}
+                                    isActive={editor.isActive('taskList')}
+                                    icon={ListChecks}
+                                    title="Checklist"
+                                    testId="toolbar-tasklist-btn"
+                                />
+                                <Button
+                                    onClick={handleOutdent}
+                                    icon={IndentDecrease}
+                                    title="Outdent (Shift+Tab)"
+                                    testId="toolbar-outdent-btn"
+                                />
+                                <Button
+                                    onClick={handleIndent}
+                                    icon={IndentIncrease}
+                                    title="Indent (Tab)"
+                                    testId="toolbar-indent-btn"
+                                />
+                            </>
+                        )}
                     </div>
 
-                    {/* Desktop Extended Actions */}
-                    {!isMobile && (
+                    {/* Full-Width Single-Row Desktop Extended Actions */}
+                    {!useCompactOverflow && (
                         <>
-                            <div className="w-[1px] h-4 bg-light-border dark:bg-dark-border mx-1.5 shrink-0" />
+                            <div className="w-[1px] h-4 bg-light-border dark:bg-dark-border mx-1 shrink-0" />
 
-                            {/* Headings H1 / H2 / H3 */}
-                            <div className="flex items-center gap-0.5 pr-2 border-r border-light-border dark:border-dark-border mr-1 shrink-0">
+                            {/* Secondary List Controls when collapsed on narrow Mini Mode / Mobile */}
+                    {collapseSecondaryLists && (
+                        <div className="flex items-center gap-0.5 pr-2 border-r border-light-border dark:border-dark-border shrink-0">
+                            <Button
+                                onClick={() => editor.chain().focus().toggleTaskList().run()}
+                                isActive={editor.isActive('taskList')}
+                                icon={ListChecks}
+                                title="Checklist"
+                                testId="mobile-toolbar-tasklist-btn"
+                            />
+                            <Button
+                                onClick={handleOutdent}
+                                icon={IndentDecrease}
+                                title="Outdent (Shift+Tab)"
+                                testId="mobile-toolbar-outdent-btn"
+                            />
+                            <Button
+                                onClick={handleIndent}
+                                icon={IndentIncrease}
+                                title="Indent (Tab)"
+                                testId="mobile-toolbar-indent-btn"
+                            />
+                        </div>
+                    )}
+
+                    {/* Headings H1 / H2 / H3 */}
+                            <div className="flex items-center gap-0.5 pr-1.5 border-r border-light-border dark:border-dark-border mr-0.5 shrink-0">
                                 <Button
                                     onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
                                     isActive={editor.isActive('heading', { level: 1 })}
@@ -473,7 +537,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                             </div>
 
                             {/* Alignments */}
-                            <div className="flex items-center gap-0.5 pr-2 border-r border-light-border dark:border-dark-border mr-1 shrink-0">
+                            <div className="flex items-center gap-0.5 pr-1.5 border-r border-light-border dark:border-dark-border mr-0.5 shrink-0">
                                 <Button
                                     onClick={() => editor.chain().focus().setTextAlign('left').run()}
                                     isActive={editor.isActive({ textAlign: 'left' })}
@@ -494,8 +558,8 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                                 />
                             </div>
 
-                            {/* Quote, Divider, Strike, Clear Formats */}
-                            <div className="flex items-center gap-0.5 pr-2 border-r border-light-border dark:border-dark-border mr-1 shrink-0">
+                            {/* Quote, Divider, Table, Strike, Clear Formats */}
+                            <div className="flex items-center gap-0.5 pr-1.5 border-r border-light-border dark:border-dark-border mr-0.5 shrink-0">
                                 <Button
                                     onClick={() => editor.chain().focus().toggleBlockquote().run()}
                                     isActive={editor.isActive('blockquote')}
@@ -531,10 +595,10 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                                 />
                             </div>
 
-                            {/* Right side options */}
-                            <div className="flex items-center gap-1 shrink-0">
+                            {/* Right side options (now aligned cleanly on Row 1!) */}
+                            <div className="flex items-center gap-0.5 shrink-0">
                                 {isCaseMenuExpanded ? (
-                                    <div className="flex items-center gap-1 bg-light-background dark:bg-dark-background p-1 rounded-lg border border-primary/20 animate-in fade-in slide-in-from-right-2 duration-200">
+                                    <div className="flex items-center gap-1 bg-light-background dark:bg-dark-background p-0.5 rounded-lg border border-primary/20">
                                         <button
                                             type="button"
                                             onClick={() => {
@@ -542,7 +606,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                                                 setIsCaseMenuExpanded(false);
                                             }}
                                             onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
-                                            className="px-2 py-1 text-[10px] font-black uppercase tracking-tighter text-primary hover:bg-primary/10 rounded transition-colors"
+                                            className="px-1.5 py-0.5 text-[10px] font-black uppercase text-primary hover:bg-primary/10 rounded cursor-pointer"
                                         >
                                             UPPER
                                         </button>
@@ -553,7 +617,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                                                 setIsCaseMenuExpanded(false);
                                             }}
                                             onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
-                                            className="px-2 py-1 text-[10px] font-black lowercase tracking-tighter text-primary hover:bg-primary/10 rounded transition-colors"
+                                            className="px-1.5 py-0.5 text-[10px] font-black lowercase text-primary hover:bg-primary/10 rounded cursor-pointer"
                                         >
                                             lower
                                         </button>
@@ -564,19 +628,18 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                                                 setIsCaseMenuExpanded(false);
                                             }}
                                             onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
-                                            className="px-2 py-1 text-[10px] font-black capitalize tracking-tighter text-primary hover:bg-primary/10 rounded transition-colors"
+                                            className="px-1.5 py-0.5 text-[10px] font-black capitalize text-primary hover:bg-primary/10 rounded cursor-pointer"
                                         >
                                             Title
                                         </button>
-                                        <div className="w-[1px] h-3 bg-primary/20 mx-1" />
                                         <button
                                             type="button"
                                             onClick={() => setIsCaseMenuExpanded(false)}
                                             onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
-                                            className="p-1 text-light-text-disabled hover:text-primary transition-colors"
+                                            className="p-0.5 text-light-text-disabled hover:text-primary cursor-pointer"
                                             title="Close"
                                         >
-                                            <RotateCcw size={12} className="rotate-45" />
+                                            <RotateCcw size={11} className="rotate-45" />
                                         </button>
                                     </div>
                                 ) : (
@@ -608,19 +671,20 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                     )}
                 </div>
 
-                {isMobile && (
+                {useCompactOverflow && (
                     <button
                         type="button"
+                        data-testid="toolbar-more-btn"
                         onClick={() => setShowAdvanced(!showAdvanced)}
                         onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
-                        className={`p-1.5 mr-2 rounded-lg border border-light-border/70 dark:border-dark-border transition-all flex items-center justify-center shrink-0 min-w-[38px] min-h-[38px] ${
+                        className={`p-1.5 mx-1.5 rounded-lg border border-light-border/70 dark:border-dark-border transition-all flex items-center justify-center shrink-0 min-w-[32px] min-h-[32px] cursor-pointer ${
                             showAdvanced
-                                ? 'bg-primary text-white border-primary shadow-sm'
+                                ? 'bg-primary text-[#121212] border-primary shadow-sm'
                                 : 'bg-light-background dark:bg-dark-background text-light-text-secondary dark:text-dark-text-secondary hover:text-primary'
                         }`}
-                        title="Advanced formatting tools"
+                        title={showAdvanced ? 'Hide extra formatting tools' : 'More formatting tools (Headings, Align, Table, Link, Image, Scan)'}
                     >
-                        {showAdvanced ? <ChevronUp size={18} /> : <MoreHorizontal size={18} />}
+                        {showAdvanced ? <ChevronUp size={15} /> : <MoreHorizontal size={15} />}
                     </button>
                 )}
             </div>
@@ -787,9 +851,37 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                 </div>
             )}
 
-            {/* Mobile Secondary Expandable Row */}
-            {isMobile && showAdvanced && (
-                <div className="h-12 w-full flex items-center px-3 gap-1.5 border-t border-light-border dark:border-dark-border overflow-x-auto no-scrollbar animate-in slide-in-from-top-4 duration-300">
+            {/* Secondary Expandable Tray — flex-wrap h-auto so ALL icons (including Link, Image, Scan, Case) are 100% visible with zero clipping! */}
+            {useCompactOverflow && showAdvanced && (
+                <div
+                    data-testid="toolbar-advanced-tray"
+                    className="w-full flex flex-wrap items-center px-2 py-1.5 gap-1 border-t border-light-border dark:border-dark-border bg-light-background/50 dark:bg-dark-background/40"
+                >
+                    {/* Secondary List Controls when collapsed on narrow Mini Mode / Mobile */}
+                    {collapseSecondaryLists && (
+                        <div className="flex items-center gap-0.5 pr-2 border-r border-light-border dark:border-dark-border shrink-0">
+                            <Button
+                                onClick={() => editor.chain().focus().toggleTaskList().run()}
+                                isActive={editor.isActive('taskList')}
+                                icon={ListChecks}
+                                title="Checklist"
+                                testId="mobile-toolbar-tasklist-btn"
+                            />
+                            <Button
+                                onClick={handleOutdent}
+                                icon={IndentDecrease}
+                                title="Outdent (Shift+Tab)"
+                                testId="mobile-toolbar-outdent-btn"
+                            />
+                            <Button
+                                onClick={handleIndent}
+                                icon={IndentIncrease}
+                                title="Indent (Tab)"
+                                testId="mobile-toolbar-indent-btn"
+                            />
+                        </div>
+                    )}
+
                     {/* Headings H1 / H2 / H3 */}
                     <div className="flex items-center gap-0.5 pr-2 border-r border-light-border dark:border-dark-border shrink-0">
                         <Button

@@ -35,8 +35,8 @@ Upon first launch, choose how Parchments stores your notes and study media:
 * **Blast-Radius Delete Protection & 30-Day Trash**: Deleting a note or folder moves it safely into **Trash** (at the bottom of the left Explorer) where you can restore individual files or folders for 30 days before permanent purge.
 
 ### 3. Navigation Across Desktop & Mobile
-* **Desktop Tri-Pane Workspace**: **Explorer, Outline & Voice Studio** on the left; **IDE Document Tabs & Rich Text/Markdown Editor** in the center; **Bible Reader, Parallel Bench, Interlinear, Strong's, TSK Cross-References, Commentaries, Dictionary & Research Pins** on the right.
-* **Android & Mobile Bottom Bar**: Switch cleanly between **Files**, **Bible** (tap to expand half/full sheet), **`+` Quick Action**, **Share**, and **Settings** with ergonomic >=44px touch targets and safe-area notch clearance.
+* **Desktop Tri-Pane Workspace (Windows, macOS, Linux & Desktop Web)**: **Explorer, Outline & Voice Studio** on the left; **IDE Document Tabs & Rich Text/Markdown Editor** in the center; **Bible Reader, Parallel Bench, Interlinear, Strong's, TSK Cross-References, Commentaries, Dictionary, Study Docs & Research Pins** on the right. Press `Ctrl+Shift+M` anytime to collapse into **Mini Companion Mode** without losing your desktop sidebars.
+* **Android & Mobile Bottom Bar (Android APK & Mobile Web / iOS PWA)**: Switch cleanly between **Files**, **Bible** (tap to expand half/full sheet), **`+` Quick Action** (New Note, Search, Study Docs, Voice Studio, Scripture Atlas, Lectio Mode), **Share**, and **Settings** with ergonomic >=44px touch targets and safe-area notch clearance.
 
 ![Parchments Responsive Mobile Workspace](/screenshots/features-v030/feat_mobile_workspace.webp)
 
@@ -139,6 +139,52 @@ Click the **Atlas** button in the TopBar to open Parchments' offline visual Bibl
 
 ---
 
+## 🪟 Mini Companion Mode & Multi-Platform Watch & Study
+
+Study alongside any online sermon, livestream, podcast, or local recording without juggling windows:
+
+### 1. Mini Companion Mode (`Ctrl + Shift + M`)
+Click **Mini Mode** in the TopBar (or press `Ctrl+Shift+M` / `Cmd+Shift+M`) to enter a compact, distraction-free companion containing just your **Note Editor**, **Quick-Scripture Omnibar**, **Bible Reader**, **Watch & Study Dock**, and **Study Docs**:
+* **Three Adaptive Postures**: Switch between **Notes-First + Quick-Peek Card**, **Stacked Split (Bible Top / Notes Bottom)**, and **Side-by-Side Split** (`≥ 600px`).
+* **Quick-Scripture Omnibar (`Ctrl+J` or `Ctrl+L`)**: Type shorthand like `rom 8 28` or any biblical keyword—press `Enter` to Peek, `Shift+Enter` to insert a formatted blockquote, or `Alt+Enter` to **Park** the verse in your Study Queue.
+* **Desktop (Windows, macOS, Linux)**: Pin **Always on Top**, enable **True Native OS See-Through Opacity** (`45%–100%` when unfocused; snaps back to `100%` on mouse hover or focus), snap to **4 Corners / Left / Right Dock**, or collapse into a sleek **Shade Pill**. Narrowing Mini Mode on Desktop **never** triggers the mobile phone shell and cleanly restores your full workspace on exit.
+* **Web App (Chrome, Edge, Firefox, Safari)**: Click **Pop Out** to open an Always-on-Top **Document Picture-in-Picture** window (Chrome/Edge) or compact companion popup (Firefox/Safari).
+* **1-Click Sermon Starter & Auto-Collected Passages**: Start a structured sermon note (`Date, Speaker, Source URL, Primary Text`) in one click. Every passage you type or park collects automatically in the footer—click any passage chip to select it, then click **`Atlas · <Passage>`** to open Scripture Atlas straight on that selected passage.
+
+### 2. Watch & Study Multi-Platform Media Studio
+Toggle the **Play (`▶`)** button in Mini Mode or the editor header to dock media right above your notes:
+* **Streaming & Podcasts**: Paste links from **YouTube (VOD & Live)**, **Vimeo**, **HLS (`.m3u8`) church streams**, **SermonAudio**, **Open Podcast RSS feeds**, **Apple Podcasts** (auto-resolved to RSS episodes), or direct `.mp3`/`.mp4` URLs.
+* **Companion Stopwatch**: Paste **Spotify**, **Twitch**, **Facebook Live**, **Rumble**, or **Zoom** links to run a synchronized Companion Stopwatch with 1-click launch so you can still stamp clickable timestamps.
+* **Offline Local Video & Audio**: Play local `MP4, M4V, WebM, MOV, MKV, MP3, M4A, AAC, WAV, OGG, Opus, FLAC` files directly from your drive (collapsing the video keeps audio playing seamlessly, with a 1-click OS Player fallback for uncommon codecs).
+* **Clickable Timestamps**: Press `Alt+T` to drop a **`⏱ 14:32`** chip at your cursor, `Alt+P` (or `Ctrl+Shift+Space`) to play/pause, and `Alt+←/→` to seek ±10 seconds. Clicking any timestamp chip later jumps right back to that exact second.
+
+---
+
+## 📚 Study Docs, Books & Presentation Slide Reader
+
+Open the **Study Docs** tab (`FileStack` icon in the Right Activity Bar, inside Mini Mode's header, or inside Mobile's `+` sheet) to read books, slides, and research files side-by-side with your notes—100% locally on your device:
+* **PDFs (`.pdf`)**: HiDPI canvas viewer with page jump, zoom (`60%–240%`), **Night Reading Filter**, text extraction, **Quote Page**, and clickable **`📄 p. X`** citation chips.
+* **E-Books (`.epub`, `.fb2`)**: Chapter Table of Contents, in-book search, adjustable Sanctuary typography, embedded illustrations, **Quote Selection**, and clickable **`📖 Ch. X`** chips.
+* **Presentation Slides (`.pptx`, `.odp`)**: Crisp 16:9 slide cards with bullet hierarchy, embedded images, collapsible **Speaker Notes**, slide jumper strip, **`🎞 Slide X`** citation chips, and **1-Click Import Full Deck Outline**.
+* **Word, Text & Tables (`.docx`, `.odt`, `.rtf`, `.md`, `.txt`, `.html`, `.xlsx`, `.csv`, `.tsv`)**: Heading outline jump, multi-sheet Excel tabs, instant row filter search, **Quote Row** (`📊 Row X`), and **Import into Note**.
+* **Images & Diagrams (`.jpg`, `.jpeg`, `.png`, `.webp`, `.svg`, `.gif`, `.bmp`, `.avif`)**: Pan, zoom (`25%–400%`), 90° rotation, and 1-click **Insert Image into Note**.
+* **Desktop Auto-Resume**: Windows, macOS, and Linux remember your attached file path and last page/slide/chapter per note so clicking any citation chip resumes right where you left off.
+
+---
+
+## 🎧 Offline Neural Audio Bible & Sermon Proof-Listening
+
+Listen to **any** translation in your Bible library—or proof-listen to your own written sermon manuscript—completely free and offline across Desktop, Web, and Android:
+* **Three-Tier Voice Engine (`Settings → Audio Bible`)**:
+  1. **System / OS Voices (0 MB)**: Instant built-in device voices.
+  2. **Piper Fast Offline Neural (~60 MB/voice · 3–5× Real-Time)**: Ultra-fast, crystal-clear offline neural narration ideal for Desktop, Web, and Android (**Lessac US**, **Alan British**, **Ryan Deep US**).
+  3. **Kokoro-82M Studio Neural (88 MB `q8` / 156 MB `fp16` WASM)**: Multi-threaded offline studio pack with **6 calm narrators** and an automatic **PCM Clarity Guard** for artifact-free audio on every GPU/CPU.
+* **Verse Karaoke, A–B Loop & Sleep Timer**: Click the **Speaker (`🔊`)** icon in the Bible Reader or Mini Peek Card for verse-by-verse highlighting with smart **Scroll-Yield** (pauses auto-scroll whenever you scroll manually), variable speed (`0.75×–2.0×`), **A–B Verse Memorization Loop**, and **15/30/60-minute Sleep Timer**.
+* **Biblical Pronunciation Dictionary & *Selah* Handling**: Automatically guides tricky biblical names (*Melchizedek, Habakkuk, Nebuchadnezzar, Gethsemane, Caiaphas, Zerubbabel*) plus a user-editable **Custom Pronunciations** list and configurable **Selah** pause/speak/skip behavior.
+* **Sermon Manuscript Proof-Listening (`🎧` in Editor Header)**: Reads your sermon draft aloud paragraph-by-paragraph with a **distinct Scripture Quote Voice** for blockquoted verses, automatically skipping `⏱` timestamps and `📄`/`🎞` document chips.
+
+---
+
 ## 🎙️ Offline Theological Dictation & Voice Notes Studio
 
 * **Live Inline Dictation (`DICTATE` Toolbar Button or `Ctrl+Shift+R`)**: Speak sermon outlines directly at your cursor, powered 100% on-device by pre-bundled **Whisper WebAssembly** (`Tiny.en` & `Base.en`) and Parchments' **Theological Speech Normalizer**. It accurately resolves biblical proper nouns (*Melchizedek*, *propitiation*, *Habakkuk*, *Thessalonians*, *sanctification*) and converts spoken references (`"Hebrews chapter 7 verse 1 to 3"`) into live interactive Scripture links (`Hebrews 7:1–3`).
@@ -198,9 +244,13 @@ Click the **Export** button (or **File > Export**) to generate publication-ready
 | `Ctrl + N` / `Cmd + N` | New Study / Sermon Template Picker |
 | `Ctrl + S` / `Cmd + S` | Save Active Manuscript Immediately |
 | `Ctrl + ]` | Toggle Right Study Sidebar (Bible / TSK / Lexicon) |
-| `Alt + Left` / `Alt + Right` | Strong's Lexicon Cross-Reference Back / Forward History |
+| `Ctrl + Shift + M` / `Cmd + Shift + M` | Toggle Floating Mini Companion Mode |
+| `Ctrl + J` / `Ctrl + L` *(Mini Mode)* | Focus Quick-Scripture Omnibar (`Enter` Peek · `Shift+Enter` Quote · `Alt+Enter` Park) |
+| `Alt + T` *(Watch & Study)* | Insert Clickable Sermon Timestamp (`⏱ MM:SS`) |
+| `Alt + P` / `Ctrl + Shift + Space` | Play / Pause Docked Sermon Media |
+| `Alt + Left` / `Alt + Right` | Seek ±10s in Watch & Study (or Strong's Lexicon Back/Forward History) |
 | `Alt + 1` .. `Alt + 4` | Switch Active Notes in Sunday Pulpit Deck |
 | `Alt + B` / `Cmd + B` | Open / Close Stage Mini Bible inside Pulpit Mode |
 | `Spacebar` *(Pulpit Mode)* | Pause / Resume Teleprompter Auto-Scroll |
 | `F1` | Open In-App User Guide Modal |
-| `Esc` | Dismiss Modals, Lightbox, or Safely Exit Pulpit / Atlas Mode |
+| `Esc` | Dismiss Modals, Lightbox, Popovers, or Safely Exit Pulpit / Atlas / Focus Mode |

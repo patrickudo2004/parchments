@@ -1,8 +1,15 @@
 /**
  * kokoroTtsWorker.ts
- * Dedicated lazy-loaded Web Worker running Kokoro-82M-v1.0-ONNX (Apache 2.0, ~86MB q8)
- * completely offline after opt-in download. Uses Parchments' bundled /ort/ WASM runtime
- * with WebGPU acceleration when available and clean WASM q8 fallback.
+ * Dedicated lazy-loaded Web Worker running Kokoro-82M-v1.0-ONNX (Apache 2.0) completely offline
+ * after opt-in download.
+ *
+ * CRITICAL QUALITY GUARD:
+ * - Always runs on crisp `device: 'wasm'` (NEVER unguarded WebGPU, which silently corrupts
+ *   Kokoro's ConvTranspose ISTFTNet vocoder into muffled groaning on AMD RDNA-3 GPUs!).
+ * - Automatically enables Multi-Threaded WASM (up to 4 threads) whenever crossOriginIsolated
+ *   (COOP: same-origin + COEP: credentialless) for near-real-time / faster-than-real-time synthesis.
+ * - Supports both `q8` (~88 MB compact) and `fp16` (~156 MB studio, 0.71 dB LSD vs fp32).
+ * - Validates every generated PCM buffer for NaNs, clipping spikes, or silent corruption.
  */
 
 if (typeof self !== 'undefined') {
@@ -15,7 +22,8 @@ const CURATED_VOICE_IDS = ['bm_george', 'am_michael', 'am_fenrir', 'af_heart', '
 const VOICE_BASE_URL = `https://huggingface.co/${KOKORO_MODEL_ID}/resolve/main/voices/`;
 
 let ttsInstance: any = null;
-let activeDevice: 'webgpu' | 'wasm' = 'wasm';
+let loadedDtype: 'q8' | 'fp16' = 'q8';
+let activeThreads = 1;
 let initPromise: Promise<any> | null = null;
 
 async function configureTransformersEnv(allowRemote: boolean) {
@@ -36,26 +44,51 @@ async function configureTransformersEnv(allowRemote: boolean) {
         const wasmDir = origin ? `${origin}/ort/` : '/ort/';
         env.backends.onnx.wasm.wasmPaths = wasmDir;
         env.backends.onnx.wasm.proxy = false;
-        env.backends.onnx.wasm.numThreads = 1;
+        const canMultiThread =
+            typeof self !== 'undefined' &&
+            Boolean((self as any).crossOriginIsolated) &&
+            typeof SharedArrayBuffer !== 'undefined';
+        activeThreads = canMultiThread ? Math.min(4, Math.max(2, navigator.hardwareConcurrency || 4)) : 1;
+        env.backends.onnx.wasm.numThreads = activeThreads;
     }
 }
 
-async function detectWebGpuAvailable(): Promise<boolean> {
-    try {
-        const gpu = (navigator as any)?.gpu;
-        if (!gpu) return false;
-        const adapter = await gpu.requestAdapter();
-        return Boolean(adapter);
-    } catch {
-        return false;
+/**
+ * Mandatory acoustic sanity gate: catches silent WebGPU/ONNX NaN, boundary spikes, or dead waveforms.
+ */
+function validatePcmSanity(pcm: Float32Array): { ok: boolean; reason?: string } {
+    if (!pcm || pcm.length < 400) return { ok: false, reason: 'Empty waveform' };
+    let maxAbs = 0;
+    let headMax = 0;
+    let sumSq = 0;
+    for (let i = 0; i < pcm.length; i++) {
+        const v = pcm[i];
+        if (!Number.isFinite(v)) return { ok: false, reason: 'NaN/Inf samples detected' };
+        const a = Math.abs(v);
+        if (a > maxAbs) maxAbs = a;
+        if (i < 24 && a > headMax) headMax = a;
+        sumSq += v * v;
     }
+    if (maxAbs > 2.5) return { ok: false, reason: `Extreme peak corruption (${maxAbs.toFixed(2)})` };
+    if (headMax > 0.35 && headMax >= maxAbs * 0.9) {
+        return { ok: false, reason: `ConvTranspose boundary spike (${headMax.toFixed(2)})` };
+    }
+    const rms = Math.sqrt(sumSq / pcm.length);
+    if (rms < 0.0005) return { ok: false, reason: 'Silent output' };
+    return { ok: true };
 }
 
-async function inspectKokoroCache(): Promise<{ installed: boolean; cachedBytes: number; voiceCount: number }> {
+async function inspectKokoroCache(): Promise<{
+    installed: boolean;
+    cachedBytes: number;
+    voiceCount: number;
+    installedDtype: 'q8' | 'fp16' | null;
+}> {
     if (typeof caches === 'undefined') {
-        return { installed: false, cachedBytes: 0, voiceCount: 0 };
+        return { installed: false, cachedBytes: 0, voiceCount: 0, installedDtype: null };
     }
-    let hasOnnxModel = false;
+    let hasQ8 = false;
+    let hasFp16 = false;
     let cachedBytes = 0;
     let voiceCount = 0;
 
@@ -67,14 +100,11 @@ async function inspectKokoroCache(): Promise<{ installed: boolean; cachedBytes: 
                 const res = await modelCache.match(req);
                 const len = Number(res?.headers?.get('content-length') || 0);
                 cachedBytes += len;
-                if (req.url.includes('.onnx')) {
-                    hasOnnxModel = true;
-                }
+                if (req.url.includes('model_quantized.onnx')) hasQ8 = true;
+                if (req.url.includes('model_fp16.onnx')) hasFp16 = true;
             }
         }
-    } catch {
-        // Ignore cache read error
-    }
+    } catch {}
 
     try {
         const voiceCache = await caches.open('kokoro-voices');
@@ -86,14 +116,14 @@ async function inspectKokoroCache(): Promise<{ installed: boolean; cachedBytes: 
                 cachedBytes += Number(res?.headers?.get('content-length') || 512000);
             }
         }
-    } catch {
-        // Ignore voice cache read error
-    }
+    } catch {}
 
+    const installedDtype: 'q8' | 'fp16' | null = hasFp16 ? 'fp16' : hasQ8 ? 'q8' : null;
     return {
-        installed: hasOnnxModel,
+        installed: Boolean(installedDtype),
         cachedBytes,
         voiceCount,
+        installedDtype,
     };
 }
 
@@ -105,7 +135,7 @@ async function prefetchCuratedVoices(onProgress?: (pct: number, label: string) =
         const url = `${VOICE_BASE_URL}${vid}.bin`;
         const hit = await voiceCache.match(url);
         if (!hit) {
-            onProgress?.(88 + Math.round(((i + 1) / CURATED_VOICE_IDS.length) * 11), `Caching voice: ${vid}...`);
+            onProgress?.(88 + Math.round(((i + 1) / CURATED_VOICE_IDS.length) * 11), `Caching narrator: ${vid}...`);
             const res = await fetch(url);
             if (res.ok) {
                 await voiceCache.put(url, res.clone());
@@ -114,9 +144,16 @@ async function prefetchCuratedVoices(onProgress?: (pct: number, label: string) =
     }
 }
 
-async function ensureKokoroLoaded(allowRemote: boolean, progressCb?: (pct: number, label: string) => void) {
-    if (ttsInstance) return ttsInstance;
-    if (initPromise) return initPromise;
+async function ensureKokoroLoaded(
+    dtype: 'q8' | 'fp16',
+    allowRemote: boolean,
+    progressCb?: (pct: number, label: string) => void
+) {
+    if (ttsInstance && loadedDtype === dtype) return ttsInstance;
+    if (initPromise && loadedDtype === dtype) return initPromise;
+
+    ttsInstance = null;
+    loadedDtype = dtype;
 
     initPromise = (async () => {
         await configureTransformersEnv(allowRemote);
@@ -136,28 +173,14 @@ async function ensureKokoroLoaded(allowRemote: boolean, progressCb?: (pct: numbe
                 const pct = Math.min(88, Math.round((sumLoaded / Math.max(1, sumTotal)) * 88));
                 progressCb(pct, `Downloading ${info.file.split('/').pop()}...`);
             } else if (info.status === 'initiate' && info.file) {
-                progressCb(Math.max(2, 0), `Preparing ${info.file.split('/').pop()}...`);
+                progressCb(2, `Preparing ${info.file.split('/').pop()}...`);
             }
         };
 
-        const hasGpu = await detectWebGpuAvailable();
-        if (hasGpu) {
-            try {
-                activeDevice = 'webgpu';
-                ttsInstance = await KokoroTTS.from_pretrained(KOKORO_MODEL_ID, {
-                    dtype: 'q8',
-                    device: 'webgpu',
-                    progress_callback: onProgress,
-                });
-                return ttsInstance;
-            } catch (gpuErr) {
-                console.warn('[KokoroWorker] WebGPU init failed, falling back to WASM q8:', gpuErr);
-            }
-        }
-
-        activeDevice = 'wasm';
+        // Strictly use crisp, deterministic WASM (multi-threaded when COOP/COEP active) —
+        // avoids the silent WebGPU ConvTranspose vocoder corruption on AMD RDNA-3 & Intel GPUs.
         ttsInstance = await KokoroTTS.from_pretrained(KOKORO_MODEL_ID, {
-            dtype: 'q8',
+            dtype,
             device: 'wasm',
             progress_callback: onProgress,
         });
@@ -194,13 +217,19 @@ self.addEventListener('message', async (event: MessageEvent) => {
     try {
         if (type === 'check-cache') {
             const info = await inspectKokoroCache();
-            self.postMessage({ id, type: 'check-cache-result', ...info, device: activeDevice });
+            self.postMessage({
+                id,
+                type: 'check-cache-result',
+                ...info,
+                device: activeThreads > 1 ? `wasm-${activeThreads}t` : 'wasm',
+            });
             return;
         }
 
         if (type === 'download-pack') {
-            self.postMessage({ id, type: 'progress', progress: 1, label: 'Initializing Kokoro-82M engine...' });
-            await ensureKokoroLoaded(true, (progress, label) => {
+            const dtype: 'q8' | 'fp16' = msg.dtype === 'fp16' ? 'fp16' : 'q8';
+            self.postMessage({ id, type: 'progress', progress: 1, label: `Initializing Kokoro-82M (${dtype.toUpperCase()} WASM)...` });
+            await ensureKokoroLoaded(dtype, true, (progress, label) => {
                 self.postMessage({ id, type: 'progress', progress, label });
             });
             await prefetchCuratedVoices((progress, label) => {
@@ -210,8 +239,9 @@ self.addEventListener('message', async (event: MessageEvent) => {
             self.postMessage({
                 id,
                 type: 'download-complete',
-                device: activeDevice,
-                cachedBytes: info.cachedBytes || 88 * 1024 * 1024,
+                dtype,
+                device: activeThreads > 1 ? `wasm-${activeThreads}t` : 'wasm',
+                cachedBytes: info.cachedBytes || (dtype === 'fp16' ? 156 : 88) * 1024 * 1024,
             });
             return;
         }
@@ -224,9 +254,10 @@ self.addEventListener('message', async (event: MessageEvent) => {
 
         if (type === 'synthesize') {
             const { text, voice, speed } = msg;
-            // Allow loading directly from offline browser cache first; allowRemote if online
+            const cacheInfo = await inspectKokoroCache();
+            const targetDtype: 'q8' | 'fp16' = msg.dtype || cacheInfo.installedDtype || 'q8';
             const canGoOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
-            const tts = await ensureKokoroLoaded(canGoOnline);
+            const tts = await ensureKokoroLoaded(targetDtype, canGoOnline);
             const rawAudio = await tts.generate(String(text || ''), {
                 voice: voice || 'bm_george',
                 speed: typeof speed === 'number' ? speed : 0.95,
@@ -234,15 +265,20 @@ self.addEventListener('message', async (event: MessageEvent) => {
             const pcm: Float32Array = rawAudio.audio instanceof Float32Array
                 ? rawAudio.audio
                 : new Float32Array(rawAudio.audio);
-            const sampleRate: number = rawAudio.sampling_rate || 24000;
 
+            const sanity = validatePcmSanity(pcm);
+            if (!sanity.ok) {
+                throw new Error(`Kokoro PCM sanity check failed: ${sanity.reason}`);
+            }
+
+            const sampleRate: number = rawAudio.sampling_rate || 24000;
             (self as any).postMessage(
                 {
                     id,
                     type: 'synthesize-result',
                     pcm: pcm.buffer,
                     sampleRate,
-                    device: activeDevice,
+                    device: activeThreads > 1 ? `wasm-${activeThreads}t` : 'wasm',
                 },
                 [pcm.buffer]
             );

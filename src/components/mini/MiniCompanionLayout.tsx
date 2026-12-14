@@ -24,13 +24,15 @@ import {
     Sparkles,
     CornerDownLeft,
     Volume2,
+    Pause,
+    FileStack,
 } from 'lucide-react';
-import { audioBibleController } from '@/lib/audio/audioBibleController';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/lib/db';
 import { useUIStore, type MiniPosture } from '@/stores/uiStore';
 import { useNoteStore } from '@/stores/noteStore';
 import { useBibleStore } from '@/stores/bibleStore';
+import { useAudioBibleStore } from '@/stores/audioBibleStore';
 import { parseScriptureReference } from '@/lib/scriptureParser';
 import { fetchChapterVerses, fetchSelectedVerses } from '@/lib/bible/bibleProvider';
 import { searchBibleVerses } from '@/lib/search/bibleSearchEngine';
@@ -40,13 +42,20 @@ import { BibleReader } from '@/components/bible/BibleReader';
 import { EditorContainer } from '@/components/editor/EditorContainer';
 import { SermonMediaDock } from '@/components/sermon/SermonMediaDock';
 import { AutoCollectedPassagesBar } from '@/components/sermon/AutoCollectedPassagesBar';
+import { AudioBiblePlayerBar } from '@/components/audio/AudioBiblePlayerBar';
+const StudyDocumentSidebar = React.lazy(() =>
+    import('@/components/documents/StudyDocumentSidebar').then((m) => ({ default: m.StudyDocumentSidebar }))
+);
 import { formatCanonicalRef } from '@/lib/sermon/sermonMediaUtils';
+import { audioBibleController } from '@/lib/audio/audioBibleController';
 import {
     isDocumentPiPSupported,
     isTauriDesktop,
     openWebFloatingMiniPopout,
+    setNativeWindowOpacity,
     snapMiniWindow,
     startMiniWindowDrag,
+    subscribeNativeWindowFocus,
     type MiniSnapTarget,
 } from '@/lib/window/miniWindowService';
 
@@ -90,7 +99,9 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
         exitMiniMode,
         activeEditor,
         showToast,
+        toast,
         toggleNoFolderModal,
+        pendingDocumentNav,
     } = useUIStore();
 
     const {
@@ -111,6 +122,10 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
         enabledOnlineVersions,
     } = useBibleStore();
 
+    const audioStatus = useAudioBibleStore((s) => s.status);
+    const audioMode = useAudioBibleStore((s) => s.mode);
+    const isAudioBiblePlaying = audioMode === 'bible' && (audioStatus === 'playing' || audioStatus === 'loading');
+
     const installedVersions = useLiveQuery(async () => {
         const all = await db.bibleVersions.toArray();
         return all.filter((v) => v.isDownloaded);
@@ -118,8 +133,22 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
 
     const [windowWidth, setWindowWidth] = useState<number>(typeof window !== 'undefined' ? window.innerWidth : 440);
     const [windowFocused, setWindowFocused] = useState<boolean>(true);
+    const [isPointerInside, setIsPointerInside] = useState<boolean>(true);
+    const [isPreviewingOpacity, setIsPreviewingOpacity] = useState<boolean>(false);
     const [showWindowMenu, setShowWindowMenu] = useState(false);
     const [showNotePicker, setShowNotePicker] = useState(false);
+    const [isMiniDocDockOpen, setIsMiniDocDockOpen] = useState(false);
+
+    useEffect(() => {
+        if (pendingDocumentNav) {
+            setIsMiniDocDockOpen(true);
+        }
+    }, [pendingDocumentNav]);
+
+    const windowMenuRef = useRef<HTMLDivElement | null>(null);
+    const notePickerRef = useRef<HTMLDivElement | null>(null);
+    const omnibarContainerRef = useRef<HTMLDivElement | null>(null);
+    const opacityPreviewTimerRef = useRef<number | null>(null);
 
     // Quick Omnibar state
     const [omnibarQuery, setOmnibarQuery] = useState('');
@@ -146,24 +175,84 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
     const canSplitSideBySide = windowWidth >= 600;
     const effectivePosture: MiniPosture = miniPosture === 'split' && !canSplitSideBySide ? 'stacked' : miniPosture;
 
+    // Track resize + true native window focus (Tauri onFocusChanged) + pointer leave
     useEffect(() => {
         const onResize = () => setWindowWidth(window.innerWidth);
-        const onFocus = () => setWindowFocused(true);
-        const onBlur = () => setWindowFocused(false);
+        const onDocMouseLeave = () => setIsPointerInside(false);
+        const onDocMouseEnter = () => setIsPointerInside(true);
+
         window.addEventListener('resize', onResize);
-        window.addEventListener('focus', onFocus);
-        window.addEventListener('blur', onBlur);
+        document.addEventListener('mouseleave', onDocMouseLeave);
+        document.addEventListener('mouseenter', onDocMouseEnter);
+
+        let cleanupFocus: (() => void) | null = null;
+        void subscribeNativeWindowFocus((focused) => {
+            setWindowFocused(focused);
+            if (!focused) {
+                setIsPointerInside(false);
+            }
+        }).then((unsub) => {
+            cleanupFocus = unsub;
+        });
+
         return () => {
             window.removeEventListener('resize', onResize);
-            window.removeEventListener('focus', onFocus);
-            window.removeEventListener('blur', onBlur);
+            document.removeEventListener('mouseleave', onDocMouseLeave);
+            document.removeEventListener('mouseenter', onDocMouseEnter);
+            cleanupFocus?.();
+            // Always restore 100% OS opacity when leaving Mini Mode
+            void setNativeWindowOpacity(1.0);
         };
     }, []);
 
-    // Quick keyboard focus for Omnibar inside Mini Mode (Ctrl+L or Ctrl+J)
+    // Apply TRUE native OS window alpha transparency on Tauri Desktop (never fake CSS darkening!)
+    useEffect(() => {
+        if (!isTauri) return;
+        const targetAlpha = isPreviewingOpacity
+            ? miniOpacity
+            : !windowFocused && !isPointerInside
+                ? miniOpacity
+                : 1.0;
+        void setNativeWindowOpacity(targetAlpha);
+    }, [isTauri, miniOpacity, windowFocused, isPointerInside, isPreviewingOpacity]);
+
+    // Unified document pointerdown outside-click + Escape handler for ALL Mini Mode popovers
+    // (Eliminates the header startDragging() backdrop click-swallow bug permanently!)
+    useEffect(() => {
+        if (!showWindowMenu && !showNotePicker && !showSearchDropdown) return;
+
+        const onPointerDown = (e: PointerEvent) => {
+            const target = e.target as Node;
+            if (showWindowMenu && windowMenuRef.current && !windowMenuRef.current.contains(target)) {
+                setShowWindowMenu(false);
+            }
+            if (showNotePicker && notePickerRef.current && !notePickerRef.current.contains(target)) {
+                setShowNotePicker(false);
+            }
+            if (showSearchDropdown && omnibarContainerRef.current && !omnibarContainerRef.current.contains(target)) {
+                setShowSearchDropdown(false);
+            }
+        };
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setShowWindowMenu(false);
+                setShowNotePicker(false);
+                setShowSearchDropdown(false);
+            }
+        };
+
+        document.addEventListener('pointerdown', onPointerDown);
+        window.addEventListener('keydown', onKeyDown);
+        return () => {
+            document.removeEventListener('pointerdown', onPointerDown);
+            window.removeEventListener('keydown', onKeyDown);
+        };
+    }, [showWindowMenu, showNotePicker, showSearchDropdown]);
+
+    // Quick keyboard focus for Omnibar inside Mini Mode (Ctrl+L on Desktop or Ctrl+J on Web/Desktop)
     useEffect(() => {
         const onKeyDown = (e: KeyboardEvent) => {
-            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
+            if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'l' || e.key.toLowerCase() === 'j')) {
                 e.preventDefault();
                 omnibarRef.current?.focus();
                 omnibarRef.current?.select();
@@ -219,7 +308,6 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                 let resolvedId = res.resolvedVersionId;
                 let fallback = res.isFallback;
 
-                // If verse range didn't exist (e.g. chapter-only ref), load first 3 verses of chapter
                 if (verses.length === 0) {
                     const chRes = await fetchChapterVerses(mainVersion || 'kjv', bibleFocus.book, bibleFocus.chapter, {
                         fallbackToKjv: true,
@@ -309,7 +397,6 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
     const handleNewSermonNote = async () => {
         try {
             if (!hasStudyspace) {
-                // Smooth frictionless onboarding inside Mini Mode: default to offline Browser Database
                 await selectStorageFoundation('browser');
             }
             const note = await createNoteFromTemplate(null, 'sermon_watch');
@@ -354,14 +441,12 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
             });
             setShowSearchDropdown(false);
 
-            // Alt+Enter -> Park in Verse Queue without losing typing rhythm
             if (e.altKey) {
                 parkReferenceInNote(label);
                 setOmnibarQuery('');
                 return;
             }
 
-            // Shift+Enter -> Directly fetch decrypted verse(s) & insert quote at cursor!
             if (e.shiftKey) {
                 const startV = parsed.verse || 1;
                 const endV = parsed.verseEnd && parsed.verseEnd >= startV ? Math.min(parsed.verseEnd, startV + 7) : startV;
@@ -375,7 +460,6 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                 }
             }
 
-            // Plain Enter -> Open Peek Drawer cleanly (or stay in Stacked/Split reader)
             if (effectivePosture === 'peek') {
                 setMiniBiblePeekOpen(true);
             }
@@ -386,7 +470,10 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
             return;
         }
 
-        // Keyword Bible Search fallback
+        // Keyword Bible Search fallback — unshade first if triggered from Shade Pill so dropdown is visible!
+        if (miniShaded) {
+            setMiniShaded(false);
+        }
         setIsSearchingKeyword(true);
         setShowSearchDropdown(true);
         try {
@@ -419,7 +506,18 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
         setShowWindowMenu(false);
     };
 
-    // Stacked vertical divider drag
+    const handleOpacitySliderChange = (pct: number) => {
+        setMiniOpacity(pct / 100);
+        setIsPreviewingOpacity(true);
+        if (opacityPreviewTimerRef.current !== null) {
+            window.clearTimeout(opacityPreviewTimerRef.current);
+        }
+        opacityPreviewTimerRef.current = window.setTimeout(() => {
+            setIsPreviewingOpacity(false);
+            opacityPreviewTimerRef.current = null;
+        }, 1200);
+    };
+
     const handleDividerPointerDown = (e: React.PointerEvent) => {
         e.preventDefault();
         isDraggingDividerRef.current = true;
@@ -444,19 +542,19 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
         [notes]
     );
 
-    const appliedOpacity = !windowFocused && miniOpacity < 1 ? miniOpacity : 1;
-
     // SHADE / PILL COLLAPSE VIEW
     if (miniShaded) {
         return (
             <div
                 data-testid="mini-shaded-bar"
-                style={{ opacity: appliedOpacity }}
-                onMouseEnter={() => setWindowFocused(true)}
-                className="h-[100dvh] w-full flex items-center gap-2 px-2.5 bg-light-surface dark:bg-dark-surface text-light-text-primary dark:text-dark-text-primary border border-primary/30 transition-opacity"
+                onMouseEnter={() => setIsPointerInside(true)}
+                onMouseLeave={() => setIsPointerInside(false)}
+                className="h-[100dvh] w-full flex items-center gap-2 px-2.5 bg-light-surface dark:bg-dark-surface text-light-text-primary dark:text-dark-text-primary border border-primary/30"
             >
                 <div
-                    onMouseDown={() => startMiniWindowDrag()}
+                    onMouseDown={(e) => {
+                        if (e.button === 0) startMiniWindowDrag();
+                    }}
                     className="flex items-center gap-1.5 cursor-move shrink-0"
                     title="Drag Mini Pill"
                 >
@@ -500,14 +598,15 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
     return (
         <div
             data-testid="mini-companion-layout"
-            style={{ opacity: appliedOpacity }}
-            onMouseEnter={() => setWindowFocused(true)}
-            className="h-[100dvh] w-full flex flex-col bg-light-background dark:bg-dark-background text-light-text-primary dark:text-dark-text-primary overflow-hidden transition-opacity duration-200"
+            onMouseEnter={() => setIsPointerInside(true)}
+            onMouseLeave={() => setIsPointerInside(false)}
+            className="h-[100dvh] w-full flex flex-col bg-light-background dark:bg-dark-background text-light-text-primary dark:text-dark-text-primary overflow-hidden relative"
         >
             {/* 1. Slim Companion Header */}
             <header
                 onMouseDown={(e) => {
-                    if ((e.target as HTMLElement).closest('button, input, select')) return;
+                    if (e.button !== 0) return;
+                    if ((e.target as HTMLElement).closest('button, input, select, [data-no-drag]')) return;
                     startMiniWindowDrag();
                 }}
                 className="h-11 px-2.5 bg-light-surface dark:bg-dark-surface border-b border-light-border dark:border-dark-border flex items-center justify-between gap-1.5 shrink-0 select-none z-[80]"
@@ -515,11 +614,14 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                 {/* Left: Emblem + Note Switcher + New Sermon Note */}
                 <div className="flex items-center gap-1.5 min-w-0">
                     <img src="/logo.png" alt="Parchments" className="w-5 h-5 object-contain shrink-0" />
-                    <div className="relative min-w-0">
+                    <div ref={notePickerRef} data-no-drag="true" className="relative min-w-0">
                         <button
                             type="button"
                             data-testid="mini-note-switcher-btn"
-                            onClick={() => setShowNotePicker((v) => !v)}
+                            onClick={() => {
+                                setShowWindowMenu(false);
+                                setShowNotePicker((v) => !v);
+                            }}
                             className="flex items-center gap-1 max-w-[135px] sm:max-w-[180px] px-2 py-1 rounded-lg hover:bg-light-background dark:hover:bg-dark-background text-xs font-bold truncate cursor-pointer"
                             title="Switch note or start a Sermon Note"
                         >
@@ -528,46 +630,47 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                         </button>
 
                         {showNotePicker && (
-                            <>
-                                <div className="fixed inset-0 z-20" onClick={() => setShowNotePicker(false)} />
-                                <div className="absolute left-0 top-full mt-1 w-64 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-xl shadow-2xl p-1.5 z-30 space-y-1">
-                                    <button
-                                        type="button"
-                                        data-testid="mini-new-sermon-note-btn"
-                                        onClick={handleNewSermonNote}
-                                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg bg-primary/15 text-primary hover:bg-primary/25 text-xs font-black uppercase tracking-wider cursor-pointer"
-                                    >
-                                        <Plus size={13} />
-                                        <span>New Sermon Note</span>
-                                    </button>
-                                    <div className="border-t border-light-border dark:border-dark-border my-1" />
-                                    <p className="px-2 py-0.5 text-[10px] font-black uppercase tracking-widest opacity-50">Recent Notes</p>
-                                    <div className="max-h-48 overflow-y-auto space-y-0.5">
-                                        {recentNotes.length === 0 ? (
-                                            <p className="px-2 py-2 text-xs opacity-60 italic">No notes yet</p>
-                                        ) : (
-                                            recentNotes.map((n) => (
-                                                <button
-                                                    key={n.id}
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setCurrentNote(n);
-                                                        setShowNotePicker(false);
-                                                    }}
-                                                    className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left text-xs truncate cursor-pointer ${
-                                                        currentNote?.id === n.id
-                                                            ? 'bg-primary/10 text-primary font-bold'
-                                                            : 'hover:bg-light-background dark:hover:bg-dark-background'
-                                                    }`}
-                                                >
-                                                    <FileText size={12} className="shrink-0 opacity-60" />
-                                                    <span className="truncate">{n.title}</span>
-                                                </button>
-                                            ))
-                                        )}
-                                    </div>
+                            <div
+                                data-testid="mini-note-picker-menu"
+                                data-no-drag="true"
+                                className="absolute left-0 top-full mt-1 w-64 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-xl shadow-2xl p-1.5 z-[95] space-y-1"
+                            >
+                                <button
+                                    type="button"
+                                    data-testid="mini-new-sermon-note-btn"
+                                    onClick={handleNewSermonNote}
+                                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg bg-primary/15 text-primary hover:bg-primary/25 text-xs font-black uppercase tracking-wider cursor-pointer"
+                                >
+                                    <Plus size={13} />
+                                    <span>New Sermon Note</span>
+                                </button>
+                                <div className="border-t border-light-border dark:border-dark-border my-1" />
+                                <p className="px-2 py-0.5 text-[10px] font-black uppercase tracking-widest opacity-50">Recent Notes</p>
+                                <div className="max-h-48 overflow-y-auto space-y-0.5">
+                                    {recentNotes.length === 0 ? (
+                                        <p className="px-2 py-2 text-xs opacity-60 italic">No notes yet</p>
+                                    ) : (
+                                        recentNotes.map((n) => (
+                                            <button
+                                                key={n.id}
+                                                type="button"
+                                                onClick={() => {
+                                                    setCurrentNote(n);
+                                                    setShowNotePicker(false);
+                                                }}
+                                                className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left text-xs truncate cursor-pointer ${
+                                                    currentNote?.id === n.id
+                                                        ? 'bg-primary/10 text-primary font-bold'
+                                                        : 'hover:bg-light-background dark:hover:bg-dark-background'
+                                                }`}
+                                            >
+                                                <FileText size={12} className="shrink-0 opacity-60" />
+                                                <span className="truncate">{n.title}</span>
+                                            </button>
+                                        ))
+                                    )}
                                 </div>
-                            </>
+                            </div>
                         )}
                     </div>
 
@@ -582,9 +685,8 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                     </button>
                 </div>
 
-                {/* Right: Watch & Study, Posture, Pin/PiP, Window Options, Shade, Expand */}
-                <div className="flex items-center gap-0.5 shrink-0">
-                    {/* Watch & Study Sermon Media Dock toggle */}
+                {/* Right: Watch & Study, Posture, Pin/PiP, Window Options (Desktop), Shade, Expand */}
+                <div data-no-drag="true" className="flex items-center gap-0.5 shrink-0">
                     <button
                         type="button"
                         data-testid="mini-media-dock-toggle"
@@ -594,9 +696,23 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                                 ? 'bg-red-500/15 text-red-500'
                                 : 'text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background hover:text-primary'
                         }`}
-                        title="Watch & Study — Attach YouTube or Local Sermon Audio/Video"
+                        title="Watch & Study — Attach YouTube, Vimeo, Live Stream, Podcast, or Local Sermon"
                     >
                         <PlayCircle size={15} />
+                    </button>
+
+                    <button
+                        type="button"
+                        data-testid="mini-doc-dock-toggle"
+                        onClick={() => setIsMiniDocDockOpen((v) => !v)}
+                        className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                            isMiniDocDockOpen
+                                ? 'bg-indigo-500/15 text-indigo-500'
+                                : 'text-light-text-secondary dark:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background hover:text-primary'
+                        }`}
+                        title="Study Docs & Slides — Read PDF, EPUB, PPTX, ODP, DOCX, XLSX, CSV or Images"
+                    >
+                        <FileStack size={14} />
                     </button>
 
                     {/* Posture switcher */}
@@ -669,24 +785,35 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                         </button>
                     ) : null}
 
-                    {/* Window Controls (Opacity & Corner Snap) */}
-                    <div className="relative">
-                        <button
-                            type="button"
-                            data-testid="mini-window-options-btn"
-                            onClick={() => setShowWindowMenu((v) => !v)}
-                            className="p-1.5 rounded-lg text-light-text-secondary hover:text-primary hover:bg-light-background dark:hover:bg-dark-background transition-colors cursor-pointer"
-                            title="Window Opacity & Corner Snap"
-                        >
-                            <SlidersHorizontal size={14} />
-                        </button>
-                        {showWindowMenu && (
-                            <>
-                                <div className="fixed inset-0 z-20" onClick={() => setShowWindowMenu(false)} />
-                                <div className="absolute right-0 top-full mt-1 w-56 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-xl shadow-2xl p-3 z-30 space-y-3">
+                    {/* Window Controls (True Native OS Opacity & 4-Corner Snap — Desktop Tauri) */}
+                    {isTauri && (
+                        <div ref={windowMenuRef} data-no-drag="true" className="relative">
+                            <button
+                                type="button"
+                                data-testid="mini-window-options-btn"
+                                aria-expanded={showWindowMenu}
+                                onClick={() => {
+                                    setShowNotePicker(false);
+                                    setShowWindowMenu((v) => !v);
+                                }}
+                                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                    showWindowMenu
+                                        ? 'bg-primary/15 text-primary'
+                                        : 'text-light-text-secondary hover:text-primary hover:bg-light-background dark:hover:bg-dark-background'
+                                }`}
+                                title="Window Transparency & Corner Snap"
+                            >
+                                <SlidersHorizontal size={14} />
+                            </button>
+                            {showWindowMenu && (
+                                <div
+                                    data-testid="mini-window-options-menu"
+                                    data-no-drag="true"
+                                    className="absolute right-0 top-full mt-1 w-60 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-xl shadow-2xl p-3 z-[95] space-y-3"
+                                >
                                     <div className="space-y-1.5">
                                         <div className="flex items-center justify-between text-[11px] font-bold">
-                                            <span>Unfocused Opacity</span>
+                                            <span>See-Through Opacity (Unfocused)</span>
                                             <span className="font-mono text-primary">{Math.round(miniOpacity * 100)}%</span>
                                         </div>
                                         <input
@@ -694,28 +821,29 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                                             min={45}
                                             max={100}
                                             value={Math.round(miniOpacity * 100)}
-                                            onChange={(e) => setMiniOpacity(Number(e.target.value) / 100)}
+                                            onChange={(e) => handleOpacitySliderChange(Number(e.target.value))}
+                                            onPointerUp={() => setIsPreviewingOpacity(false)}
                                             className="w-full accent-primary cursor-pointer"
                                         />
-                                        <p className="text-[10px] opacity-60">Dims gently when watching video; snaps to 100% on hover.</p>
+                                        <p className="text-[10px] opacity-65 leading-snug">
+                                            Makes the window genuinely see-through over videos when unfocused; snaps to 100% on hover or click.
+                                        </p>
                                     </div>
 
-                                    {isTauri && (
-                                        <div className="space-y-1.5 pt-2 border-t border-light-border dark:border-dark-border">
-                                            <p className="text-[10px] font-black uppercase tracking-widest opacity-60">Snap Window</p>
-                                            <div className="grid grid-cols-2 gap-1.5 text-[11px] font-semibold">
-                                                <button type="button" onClick={() => handleSnap('dock-left')} className="px-2 py-1 rounded-lg bg-light-background dark:bg-dark-background hover:text-primary cursor-pointer">Dock Left</button>
-                                                <button type="button" onClick={() => handleSnap('dock-right')} className="px-2 py-1 rounded-lg bg-light-background dark:bg-dark-background hover:text-primary cursor-pointer">Dock Right</button>
-                                                <button type="button" onClick={() => handleSnap('top-left')} className="px-2 py-1 rounded-lg bg-light-background dark:bg-dark-background hover:text-primary cursor-pointer">Top-Left</button>
-                                                <button type="button" onClick={() => handleSnap('top-right')} className="px-2 py-1 rounded-lg bg-light-background dark:bg-dark-background hover:text-primary cursor-pointer">Top-Right</button>
-                                                <button type="button" onClick={() => handleSnap('bottom-right')} className="col-span-2 px-2 py-1 rounded-lg bg-light-background dark:bg-dark-background hover:text-primary cursor-pointer">Bottom-Right Corner</button>
-                                            </div>
+                                    <div className="space-y-1.5 pt-2 border-t border-light-border dark:border-dark-border">
+                                        <p className="text-[10px] font-black uppercase tracking-widest opacity-60">Snap Window</p>
+                                        <div className="grid grid-cols-2 gap-1.5 text-[11px] font-semibold">
+                                            <button type="button" onClick={() => handleSnap('dock-left')} className="px-2 py-1 rounded-lg bg-light-background dark:bg-dark-background hover:text-primary cursor-pointer">Dock Left</button>
+                                            <button type="button" onClick={() => handleSnap('dock-right')} className="px-2 py-1 rounded-lg bg-light-background dark:bg-dark-background hover:text-primary cursor-pointer">Dock Right</button>
+                                            <button type="button" onClick={() => handleSnap('top-left')} className="px-2 py-1 rounded-lg bg-light-background dark:bg-dark-background hover:text-primary cursor-pointer">Top-Left</button>
+                                            <button type="button" onClick={() => handleSnap('top-right')} className="px-2 py-1 rounded-lg bg-light-background dark:bg-dark-background hover:text-primary cursor-pointer">Top-Right</button>
+                                            <button type="button" onClick={() => handleSnap('bottom-right')} className="col-span-2 px-2 py-1 rounded-lg bg-light-background dark:bg-dark-background hover:text-primary cursor-pointer">Bottom-Right Corner</button>
                                         </div>
-                                    )}
+                                    </div>
                                 </div>
-                            </>
-                        )}
-                    </div>
+                            )}
+                        </div>
+                    )}
 
                     {/* Shade to Pill */}
                     <button
@@ -745,7 +873,10 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
             </header>
 
             {/* 2. Sticky Quick-Scripture Omnibar */}
-            <div className="relative px-2.5 py-1.5 bg-light-surface/80 dark:bg-dark-surface/80 border-b border-light-border dark:border-dark-border flex items-center gap-1.5 shrink-0 z-[70]">
+            <div
+                ref={omnibarContainerRef}
+                className="relative px-2.5 py-1.5 bg-light-surface/80 dark:bg-dark-surface/80 border-b border-light-border dark:border-dark-border flex items-center gap-1.5 shrink-0 z-[70]"
+            >
                 <div className="relative flex-1 min-w-0">
                     <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-light-text-secondary opacity-60 pointer-events-none" />
                     <input
@@ -775,7 +906,7 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                     )}
                 </div>
 
-                {/* Compact Translation Selector */}
+                {/* Compact Translation Selector (Offline + Online Licensed Bibles) */}
                 <select
                     aria-label="Bible Translation"
                     data-testid="mini-version-select"
@@ -783,11 +914,22 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                     onChange={(e) => setMainVersion(e.target.value)}
                     className="px-2 py-1.5 text-[11px] font-black uppercase rounded-lg bg-light-background dark:bg-dark-background border border-light-border dark:border-dark-border text-primary focus:outline-none focus:border-primary cursor-pointer shrink-0"
                 >
-                    {(installedVersions.length > 0 ? installedVersions : [{ id: 'kjv', abbreviation: 'KJV' }]).map((v) => (
-                        <option key={v.id} value={v.id}>
-                            {v.abbreviation}
-                        </option>
-                    ))}
+                    <optgroup label="Offline Bibles">
+                        {(installedVersions.length > 0 ? installedVersions : [{ id: 'kjv', abbreviation: 'KJV' }]).map((v) => (
+                            <option key={v.id} value={v.id}>
+                                {v.abbreviation}
+                            </option>
+                        ))}
+                    </optgroup>
+                    {enabledOnlineVersions.length > 0 && (
+                        <optgroup label="Online Licensed">
+                            {enabledOnlineVersions.map((v) => (
+                                <option key={v.id} value={v.id}>
+                                    {v.abbreviation} ☁
+                                </option>
+                            ))}
+                        </optgroup>
+                    )}
                 </select>
 
                 {/* Quick toggle for Peek Card in peek posture */}
@@ -885,6 +1027,15 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
             {/* 3. Watch & Study Embedded Sermon Media Dock (when toggled open) */}
             <SermonMediaDock compact={true} />
 
+            {/* 3b. Optional Compact Study Docs & Slides Dock inside Mini Mode */}
+            {isMiniDocDockOpen && (
+                <div className="h-[38vh] min-h-[200px] border-b border-indigo-500/25 shrink-0 overflow-hidden">
+                    <React.Suspense fallback={<div className="p-4 text-xs opacity-60 text-center">Loading Study Docs…</div>}>
+                        <StudyDocumentSidebar compact={true} onCloseCompact={() => setIsMiniDocDockOpen(false)} />
+                    </React.Suspense>
+                </div>
+            )}
+
             {/* 4. Collapsible Top Scripture Peek Card (Posture A: Notes-First) */}
             {effectivePosture === 'peek' && isMiniBiblePeekOpen && (
                 <div
@@ -915,17 +1066,25 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                                 data-testid="mini-peek-listen-btn"
                                 onClick={() => {
                                     if (!bibleFocus) return;
-                                    void audioBibleController.playBibleChapter(
-                                        bibleFocus.book,
-                                        bibleFocus.chapter,
-                                        mainVersion || 'kjv',
-                                        bibleFocus.verse || 1
-                                    );
+                                    if (isAudioBiblePlaying) {
+                                        audioBibleController.pause();
+                                    } else {
+                                        void audioBibleController.playBibleChapter(
+                                            bibleFocus.book,
+                                            bibleFocus.chapter,
+                                            mainVersion || 'kjv',
+                                            bibleFocus.verse || 1
+                                        );
+                                    }
                                 }}
-                                className="p-1 rounded-md border border-light-border dark:border-dark-border text-light-text-secondary hover:text-primary cursor-pointer"
-                                title={`Listen to ${peekRefLabel}`}
+                                className={`p-1 rounded-md border transition-colors cursor-pointer ${
+                                    isAudioBiblePlaying
+                                        ? 'bg-primary text-[#121212] border-primary'
+                                        : 'border-light-border dark:border-dark-border text-light-text-secondary hover:text-primary'
+                                }`}
+                                title={isAudioBiblePlaying ? 'Pause narration' : `Listen to ${peekRefLabel}`}
                             >
-                                <Volume2 size={11} />
+                                {isAudioBiblePlaying ? <Pause size={11} /> : <Volume2 size={11} />}
                             </button>
                             <button
                                 type="button"
@@ -1014,11 +1173,11 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                     effectivePosture === 'split' ? 'flex-row' : 'flex-col'
                 }`}
             >
-                {/* Stacked or Split Full BibleReader */}
+                {/* Stacked BibleReader — uses isMiniEmbedded so bibleFocus sync stays 100% live! */}
                 {effectivePosture === 'stacked' && (
                     <>
                         <div style={{ height: `${stackedSplitPct}%` }} className="w-full min-h-0 overflow-hidden shrink-0">
-                            <BibleReader isIndependent={true} />
+                            <BibleReader isIndependent={true} isMiniEmbedded={true} />
                         </div>
                         <div
                             onPointerDown={handleDividerPointerDown}
@@ -1042,7 +1201,7 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                             <div className="space-y-1 max-w-xs">
                                 <h3 className="text-base font-extrabold">Mini Sermon Companion</h3>
                                 <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary leading-relaxed">
-                                    Take distraction-free notes beside any sermon, paste a YouTube link for clickable timestamps, or search any verse above.
+                                    Take distraction-free notes beside any sermon, paste a YouTube/Vimeo/Podcast link for clickable timestamps, or search any verse above.
                                 </p>
                             </div>
                             <div className="flex flex-wrap items-center justify-center gap-2">
@@ -1065,7 +1224,7 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-light-border dark:border-dark-border hover:border-primary/50 text-xs font-bold cursor-pointer"
                                 >
                                     <PlayCircle size={14} className="text-red-500" />
-                                    <span>Watch YouTube Sermon</span>
+                                    <span>Watch Sermon</span>
                                 </button>
                             </div>
                             {recentNotes.length > 0 && (
@@ -1091,13 +1250,32 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                 {/* Half-Screen Split Right Bible Pane */}
                 {effectivePosture === 'split' && (
                     <div className="w-[46%] min-w-[260px] h-full border-l border-light-border dark:border-dark-border overflow-hidden shrink-0">
-                        <BibleReader isIndependent={true} />
+                        <BibleReader isIndependent={true} isMiniEmbedded={true} />
                     </div>
                 )}
             </div>
 
-            {/* 6. Auto-Collected Passages & Parked Verses Footer */}
+            {/* 6. Audio Bible Controls when Audio starts from Peek Card (so Peek posture always has Pause/Stop/Speed!) */}
+            {effectivePosture === 'peek' && (
+                <AudioBiblePlayerBar
+                    currentBook={bibleFocus?.book || 'John'}
+                    currentChapter={bibleFocus?.chapter || 1}
+                    currentVersionId={mainVersion || 'kjv'}
+                    selectedVerses={bibleFocus?.verse ? [bibleFocus.verse] : []}
+                    totalVersesInChapter={40}
+                />
+            )}
+
+            {/* 7. Auto-Collected Passages & Parked Verses Footer */}
             <AutoCollectedPassagesBar compact={true} />
+
+            {/* 8. Lightweight Toast inside Web PiP / Popup Window (where MainLayout isn't mounted) */}
+            {isPopoutWindow && toast && (
+                <div className="fixed bottom-14 left-1/2 -translate-x-1/2 z-[200] px-4 py-2 bg-dark-surface border border-dark-border rounded-full shadow-2xl flex items-center gap-2 max-w-[90%]">
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${toast.type === 'success' ? 'bg-green-500' : toast.type === 'error' ? 'bg-red-500' : 'bg-primary'}`} />
+                    <span className="text-xs font-bold text-white truncate">{toast.message}</span>
+                </div>
+            )}
         </div>
     );
 };

@@ -1,9 +1,12 @@
 /**
  * miniWindowService.ts
  * Native Tauri v2 & Web Document Picture-in-Picture window controls for Parchments Mini Mode.
- * Handles saving/restoring desktop bounds, always-on-top pinning, 4-corner/edge snapping,
- * shade-to-pill collapsing, and OS-level floating PiP popout in Chromium browsers.
+ * Handles saving/restoring desktop bounds (persisted in sessionStorage), always-on-top pinning,
+ * genuine OS window alpha transparency (WS_EX_LAYERED on Windows), 4-corner/edge snapping,
+ * monitor-clamped shade-to-pill collapsing, arbitrary-drive media file permissions, and Web PiP.
  */
+
+import { invoke } from '@tauri-apps/api/core';
 
 export type MiniSnapTarget = 'dock-right' | 'dock-left' | 'top-right' | 'top-left' | 'bottom-right';
 
@@ -19,10 +22,36 @@ const DEFAULT_MINI_WIDTH = 440;
 const DEFAULT_MINI_HEIGHT = 740;
 const SHADED_PILL_HEIGHT = 68;
 const SCREEN_MARGIN = 18;
+const SAVED_BOUNDS_KEY = 'parchments-mini-saved-bounds';
 
-let savedDesktopBounds: SavedDesktopBounds | null = null;
+let savedDesktopBounds: SavedDesktopBounds | null = loadSavedBounds();
 let savedUnshadedHeight: number = DEFAULT_MINI_HEIGHT;
 let activePipWindow: Window | null = null;
+
+function loadSavedBounds(): SavedDesktopBounds | null {
+    if (typeof sessionStorage === 'undefined') return null;
+    try {
+        const raw = sessionStorage.getItem(SAVED_BOUNDS_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (typeof parsed?.width === 'number' && typeof parsed?.height === 'number') {
+            return parsed;
+        }
+    } catch {}
+    return null;
+}
+
+function persistSavedBounds(bounds: SavedDesktopBounds | null) {
+    savedDesktopBounds = bounds;
+    if (typeof sessionStorage === 'undefined') return;
+    try {
+        if (bounds) {
+            sessionStorage.setItem(SAVED_BOUNDS_KEY, JSON.stringify(bounds));
+        } else {
+            sessionStorage.removeItem(SAVED_BOUNDS_KEY);
+        }
+    } catch {}
+}
 
 export function isTauriDesktop(): boolean {
     if (typeof window === 'undefined') return false;
@@ -35,8 +64,114 @@ export function isDocumentPiPSupported(): boolean {
 }
 
 async function getTauriWindowApi() {
-    const mod = await import('@tauri-apps/api/window');
-    return mod;
+    return await import('@tauri-apps/api/window');
+}
+
+/**
+ * Sets genuine OS-level window transparency on Tauri Desktop (Windows WS_EX_LAYERED / LWA_ALPHA).
+ * Returns true if native window opacity was applied, false on Web / unsupported platforms.
+ */
+export async function setNativeWindowOpacity(opacity: number): Promise<boolean> {
+    if (!isTauriDesktop()) return false;
+    try {
+        const clamped = Math.max(0.35, Math.min(1, opacity));
+        return await invoke<boolean>('set_window_opacity', { opacity: clamped });
+    } catch (err) {
+        console.warn('[MiniWindow] set_window_opacity failed:', err);
+        return false;
+    }
+}
+
+/**
+ * Grants Tauri assetProtocol + fs scope access to any user-selected local media or book file on any drive.
+ */
+export async function allowLocalMediaFile(path: string): Promise<boolean> {
+    if (!isTauriDesktop() || !path) return true;
+    try {
+        return await invoke<boolean>('allow_media_file', { path });
+    } catch (err) {
+        console.warn('[MiniWindow] allow_media_file failed:', err);
+        return false;
+    }
+}
+
+/**
+ * Opens an external HTTPS URL in the OS default browser (works on Tauri Desktop where window.open is ignored).
+ */
+export async function openExternalUrlSafe(url: string): Promise<void> {
+    if (!url) return;
+    if (isTauriDesktop()) {
+        try {
+            await invoke('open_external_url', { url });
+            return;
+        } catch (err) {
+            console.warn('[MiniWindow] open_external_url failed, falling back to window.open:', err);
+        }
+    }
+    window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+/**
+ * Opens a local media/document file in the OS default media player or reader (fallback for unsupported codecs).
+ */
+export async function openLocalFileInOsPlayer(path: string): Promise<boolean> {
+    if (!isTauriDesktop() || !path) return false;
+    try {
+        await invoke('open_local_file_externally', { path });
+        return true;
+    } catch (err) {
+        console.warn('[MiniWindow] open_local_file_externally failed:', err);
+        return false;
+    }
+}
+
+/**
+ * Fetches a public HTTPS Podcast RSS feed or iTunes Lookup JSON via Rust on Desktop (zero CORS limits),
+ * falling back to standard fetch on Web.
+ */
+export async function fetchFeedTextSmart(url: string): Promise<string> {
+    if (isTauriDesktop()) {
+        return await invoke<string>('fetch_rss_feed', { url });
+    }
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.text();
+}
+
+/**
+ * Subscribes to native Tauri window focus changes (much more reliable than window.blur on Windows WebView2).
+ */
+export async function subscribeNativeWindowFocus(onChange: (focused: boolean) => void): Promise<() => void> {
+    if (!isTauriDesktop()) {
+        const onFocus = () => onChange(true);
+        const onBlur = () => onChange(false);
+        window.addEventListener('focus', onFocus);
+        window.addEventListener('blur', onBlur);
+        return () => {
+            window.removeEventListener('focus', onFocus);
+            window.removeEventListener('blur', onBlur);
+        };
+    }
+    try {
+        const { getCurrentWindow } = await getTauriWindowApi();
+        const unlisten = await getCurrentWindow().onFocusChanged(({ payload }) => {
+            onChange(Boolean(payload));
+        });
+        return () => {
+            try {
+                unlisten();
+            } catch {}
+        };
+    } catch {
+        const onFocus = () => onChange(true);
+        const onBlur = () => onChange(false);
+        window.addEventListener('focus', onFocus);
+        window.addEventListener('blur', onBlur);
+        return () => {
+            window.removeEventListener('focus', onFocus);
+            window.removeEventListener('blur', onBlur);
+        };
+    }
 }
 
 /**
@@ -58,28 +193,28 @@ export async function enterMiniModeWindow(opts: {
         const { getCurrentWindow, currentMonitor, LogicalSize, LogicalPosition } = await getTauriWindowApi();
         const win = getCurrentWindow();
 
-        // Save bounds once per Mini Mode session
         if (!savedDesktopBounds) {
             const wasMaximized = await win.isMaximized();
             const scale = await win.scaleFactor();
             const outerSize = await win.outerSize();
             const outerPos = await win.outerPosition();
-            savedDesktopBounds = {
-                width: Math.max(960, Math.round(outerSize.width / scale)),
-                height: Math.max(640, Math.round(outerSize.height / scale)),
+            const currentW = Math.round(outerSize.width / scale);
+            const currentH = Math.round(outerSize.height / scale);
+            persistSavedBounds({
+                width: Math.max(960, currentW),
+                height: Math.max(640, currentH),
                 x: Math.round(outerPos.x / scale),
                 y: Math.round(outerPos.y / scale),
                 wasMaximized,
-            };
+            });
         }
 
-        if (savedDesktopBounds.wasMaximized) {
+        if (savedDesktopBounds?.wasMaximized) {
             await win.unmaximize();
         }
 
         await win.setMinSize(new LogicalSize(340, 420));
 
-        // Clamp height cleanly to active monitor work area
         const monitor = await currentMonitor();
         let finalH = targetH;
         let targetX: number | null = null;
@@ -110,7 +245,7 @@ export async function enterMiniModeWindow(opts: {
 }
 
 /**
- * Restores the Tauri window back to its normal full study desk size and disables Always-on-Top.
+ * Restores the Tauri window back to its normal full study desk size, clears native opacity, and disables Always-on-Top.
  */
 export async function exitMiniModeWindow(): Promise<void> {
     if (!isTauriDesktop()) return;
@@ -119,12 +254,13 @@ export async function exitMiniModeWindow(): Promise<void> {
         const { getCurrentWindow, LogicalSize, LogicalPosition } = await getTauriWindowApi();
         const win = getCurrentWindow();
 
+        await setNativeWindowOpacity(1.0);
         await win.setAlwaysOnTop(false);
         await win.setMinSize(new LogicalSize(340, 420));
 
         if (savedDesktopBounds) {
             const bounds = savedDesktopBounds;
-            savedDesktopBounds = null;
+            persistSavedBounds(null);
             await win.setSize(new LogicalSize(bounds.width, bounds.height));
             await win.setPosition(new LogicalPosition(bounds.x, bounds.y));
             if (bounds.wasMaximized) {
@@ -213,26 +349,42 @@ export async function snapMiniWindow(target: MiniSnapTarget): Promise<void> {
 
 /**
  * Collapses Mini Mode to a compact floating pill bar (Shade Mode) on Desktop Tauri,
- * or restores its unshaded height.
+ * or restores its unshaded height (clamping Y so bottom-right windows never expand off-screen).
  */
 export async function setMiniShadedWindow(shaded: boolean): Promise<void> {
     if (!isTauriDesktop()) return;
 
     try {
-        const { getCurrentWindow, LogicalSize } = await getTauriWindowApi();
+        const { getCurrentWindow, currentMonitor, LogicalSize, LogicalPosition } = await getTauriWindowApi();
         const win = getCurrentWindow();
         const scale = await win.scaleFactor();
         const outerSize = await win.outerSize();
+        const outerPos = await win.outerPosition();
         const curW = Math.max(340, Math.round(outerSize.width / scale));
         const curH = Math.round(outerSize.height / scale);
+        const curX = Math.round(outerPos.x / scale);
+        const curY = Math.round(outerPos.y / scale);
 
         if (shaded) {
             if (curH > 120) savedUnshadedHeight = curH;
             await win.setMinSize(new LogicalSize(300, SHADED_PILL_HEIGHT));
             await win.setSize(new LogicalSize(Math.min(curW, 420), SHADED_PILL_HEIGHT));
         } else {
+            const targetH = Math.max(460, savedUnshadedHeight);
             await win.setMinSize(new LogicalSize(340, 420));
-            await win.setSize(new LogicalSize(Math.max(curW, 380), Math.max(460, savedUnshadedHeight)));
+            await win.setSize(new LogicalSize(Math.max(curW, 380), targetH));
+
+            // Clamp bottom edge cleanly inside active monitor work area
+            const monitor = await currentMonitor();
+            if (monitor) {
+                const mScale = monitor.scaleFactor || 1;
+                const monH = Math.round(monitor.size.height / mScale);
+                const monY = Math.round(monitor.position.y / mScale);
+                const maxY = monY + Math.max(SCREEN_MARGIN, monH - targetH - 48);
+                if (curY > maxY) {
+                    await win.setPosition(new LogicalPosition(curX, maxY));
+                }
+            }
         }
     } catch (err) {
         console.warn('[MiniWindow] setMiniShadedWindow failed:', err);

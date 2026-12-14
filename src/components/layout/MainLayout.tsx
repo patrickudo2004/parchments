@@ -40,11 +40,16 @@ import { LectioMode } from '@/components/bible/LectioMode';
 const ScriptureAtlasMode = React.lazy(() =>
     import('@/components/atlas/ScriptureAtlasMode').then((m) => ({ default: m.ScriptureAtlasMode }))
 );
+const StudyDocumentSidebar = React.lazy(() =>
+    import('@/components/documents/StudyDocumentSidebar').then((m) => ({ default: m.StudyDocumentSidebar }))
+);
 import { applySanctuaryTheme } from '@/lib/theme/sanctuaryThemes';
 import { HostApprovalToast } from '@/components/sync/HostApprovalToast';
 import { ShareNoteModal } from '@/components/editor/ShareNoteModal';
 import { MigrationModal } from '@/components/notes/MigrationModal';
 import { MiniCompanionLayout } from '@/components/mini/MiniCompanionLayout';
+import { isTauriDesktop } from '@/lib/window/miniWindowService';
+import { Capacitor } from '@capacitor/core';
 
 
 interface MainLayoutProps {
@@ -179,9 +184,15 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         
         const checkBreakpoints = () => {
             const w = window.innerWidth;
-            setIsMobile(w < 768);
-            setIsTablet(w >= 768 && w < 1024);
-            if (w >= 768 && w < 1024 && useUIStore.getState().isLeftSidebarOpen && useUIStore.getState().rightSidebarOpen) {
+            const uiNow = useUIStore.getState();
+            // Strictly decouple Phone Shell (isMobile) from Desktop Tauri & Mini Companion Mode!
+            // Desktop Tauri windows narrowed below 768px must NEVER morph into the mobile phone app.
+            const shouldBePhoneShell = Capacitor.isNativePlatform()
+                ? w < 768
+                : (!isTauriDesktop() && !uiNow.isMiniMode && w < 768);
+            setIsMobile(shouldBePhoneShell);
+            setIsTablet(!shouldBePhoneShell && !uiNow.isMiniMode && w >= 768 && w < 1024);
+            if (!shouldBePhoneShell && !uiNow.isMiniMode && w >= 768 && w < 1024 && uiNow.isLeftSidebarOpen && uiNow.rightSidebarOpen) {
                 useUIStore.getState().closeLeftSidebar();
             }
         };
@@ -479,6 +490,11 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                                     {rightSidebarContent === 'crossrefs' && <CrossRefSidebar />}
                                     {rightSidebarContent === 'commentary' && <CommentarySidebar />}
                                     {rightSidebarContent === 'dictionary' && <DictionarySidebar />}
+                                    {rightSidebarContent === 'document' && (
+                                        <React.Suspense fallback={<div className="p-6 text-xs opacity-60 text-center">Loading Study Docs…</div>}>
+                                            <StudyDocumentSidebar />
+                                        </React.Suspense>
+                                    )}
                                     {rightSidebarContent === 'pins' && <ResearchSidebar />}
 
                                     {!rightSidebarContent && (

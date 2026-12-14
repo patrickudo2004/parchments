@@ -1,0 +1,62 @@
+# Mini Companion Mode & Watch & Study Studio
+
+Take sermon notes, inspect cross-references, and follow live streams, videos, or podcasts without ever alt-tabbing back and forth between windows.
+
+---
+
+## 🪟 Mini Companion Mode (`Ctrl + Shift + M`)
+
+Click the **Mini Mode** button in the TopBar (or press `Ctrl+Shift+M` / `Cmd+Shift+M`) to collapse the full three-pane study desk into a streamlined, focused companion containing just your **Note Editor**, **Quick-Scripture Omnibar**, **Bible Reader**, optional **Watch & Study Media Dock**, and **Study Docs** dock.
+
+### Three Adaptive Postures
+Switch layouts anytime from the Mini header:
+* **Notes-First + Quick-Peek Card**: Gives maximum space to your note. Type any reference (e.g., `rom 8 28` or `Psalm 23:1-3`) in the omnibar and press `Enter` to slide down a temporary **Scripture Peek Card** with 1-click **Insert**, **Listen**, **Park**, and **Compare** controls.
+* **Stacked Split**: Docks a live, resizable Bible Reader above your notes.
+* **Side-by-Side Split** *(≥ 600px wide)*: Places your Note Editor on the left and a synchronized Bible Reader on the right.
+
+### Quick-Scripture Omnibar Shortcuts (`Ctrl + J` or `Ctrl + L`)
+* **`Enter`**: Peek or jump straight to the verse (works with rapid shorthand like `2 cor 4 7-9`).
+* **`Shift + Enter`**: Insert the verse as a formatted blockquote straight into your note without leaving your typing flow.
+* **`Alt + Enter`**: **Park** the verse in your **Study Queue** at the bottom of the note to explore later.
+* **Keyword Search**: Type any biblical word or phrase (e.g., `shepherd`, `propitiation`) to search your active Bible offline and click **Insert** or **Park** on any match.
+
+### Platform Behavior: Desktop vs. Web vs. Mobile
+* **Desktop App (Windows, macOS, Linux)**:
+  * **Always on Top (Pin)**: Keeps Parchments floating cleanly above YouTube, Zoom, church livestreams, or browsers.
+  * **True Native OS See-Through Opacity**: Open the Window Options slider (`Sliders` icon) to set unfocused transparency (`45%–100%`). When you click back to your sermon video, the window genuinely turns translucent so you can see right through it, snapping instantly back to `100%` opacity when your mouse hovers over it or you click inside.
+  * **4-Corner Snap & Shade Pill**: Snap the window to **Dock Left**, **Dock Right**, **Top-Left**, **Top-Right**, or **Bottom-Right**, or click **Shade** (`Minimize` icon) to collapse Parchments into a sleek floating search pill.
+  * **Desktop Layout Protection**: Narrowing Mini Mode on Desktop **never** morphs Parchments into the mobile phone navigation shell, and exiting Mini Mode (`Full` or `Ctrl+Shift+M`) cleanly restores your full desktop workspace and sidebars.
+* **Web App (Chrome, Edge, Firefox, Safari)**:
+  * **Always-on-Top Popout**: On Chrome and Edge, clicking the **Pop Out** icon launches an official **Document Picture-in-Picture** floating window above other tabs and desktop apps. On Firefox and Safari, it opens a compact companion window.
+* **Mobile & Tablet (Android / iOS)**:
+  * Mobile uses Parchments' dedicated bottom dock and half/full split **Bible** drawer for ergonomic touch note-taking alongside sermons.
+
+---
+
+## ▶️ Watch & Study Multi-Platform Media Studio
+
+Click the **Play (`▶`)** button in the Mini Mode header or editor header to open the **Watch & Study** dock directly above your sermon note.
+
+### Supported Platforms & Sources
+Paste any link and Parchments automatically picks the optimal player:
+* **YouTube (VOD & Live Streams)**: Standard `youtube.com/watch`, `youtu.be`, `/live/`, and `/shorts/` links play embedded with live timestamp sync, rewind/forward, and pause/resume. Live streams display a live badge and elapsed-time timestamping.
+* **Vimeo**: Embedded player with full timecode sync and keyboard control.
+* **Direct HLS Streams (`.m3u8`)**: Native adaptive streaming for church broadcast feeds and livestream replays.
+* **SermonAudio**: Paste a SermonAudio sermon URL to embed the sermon player alongside your notes.
+* **Open Podcast RSS & Apple Podcasts**: Paste any podcast RSS feed URL—or an **Apple Podcasts** show link (`podcasts.apple.com/...`), which Parchments automatically resolves to its open RSS feed—to browse and stream episodes directly inside the dock.
+* **Direct Audio & Video URLs**: Stream direct `.mp3`, `.mp4`, `.m4a`, `.webm`, `.ogg`, or `.wav` links.
+* **External Companion Stopwatch (Spotify, Twitch, Facebook Live, Rumble, Zoom)**: For platforms whose copyright/DRM policies restrict third-party iframe timecode APIs, Parchments opens an integrated **Companion Stopwatch** with a 1-click launch link so you can still drop synchronized `⏱ MM:SS` timestamps into your notes.
+* **Local Sermon Files (Offline)**: Click **Local File** to play downloaded sermon videos or audio directly from disk (`MP4`, `M4V`, `WebM`, `MOV`, `MKV`, `MP3`, `M4A`, `AAC`, `WAV`, `OGG`, `Opus`, `FLAC`). Collapsing the video keeps audio playing seamlessly in the background. If a video uses a proprietary codec unsupported by the embedded player, a 1-click **"Open in System Player"** fallback launches it in your OS media player.
+
+### Clickable Timestamps & Keyboard Control
+* **`Alt + T`**: Drops a clickable **`⏱ 14:32`** timestamp chip straight at your cursor without interrupting playback. Clicking any timestamp chip later automatically opens the media dock and jumps straight back to that exact second!
+* **`Alt + P`** (or **`Ctrl + Shift + Space`**): Play / Pause the docked sermon without leaving your note editor.
+* **`Alt + Left` / `Alt + Right`**: Rewind or skip forward 10 seconds to catch a fast Scripture citation.
+
+---
+
+## 📋 1-Click Sermon Starter & Auto-Collected Passages
+
+* **1-Click New Sermon Note (`+` in Mini Header)**: Creates a fresh note from the **Sermon Watch** template with structured **Date, Speaker, Series, Source URL, and Primary Text** frontmatter.
+* **Auto-Collected Passages Footer**: Every verse you type in your note—plus every reference you **Park** from the omnibar—automatically rolls up into a tidy footer bar.
+* **Selective Open in Atlas**: Click any passage chip in the footer to select it (highlighted with a border), then click **`Atlas · <Passage>`** to launch **Scripture Atlas** focused specifically on that chosen passage!

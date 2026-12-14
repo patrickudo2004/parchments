@@ -58,7 +58,8 @@ Parchments operates on three foundational principles:
 
 ![Parchments Responsive Mobile Workspace](/screenshots/features-v030/feat_mobile_workspace.webp)
 
-* On phones and tablets, tap **Bible** in the bottom dock to expand a half-screen or full-screen split view alongside your notes, tap **`+`** for quick creation, and share over Air-Gap QR or Wi-Fi without cloud accounts.
+* On phones and tablets, tap **Bible** in the bottom dock to expand a half-screen or full-screen split view alongside your notes, tap **`+`** for quick creation, **Study Docs**, **Scripture Atlas**, **Voice Studio**, and share over Air-Gap QR or Wi-Fi without cloud accounts.
+* On Desktop (Windows, macOS, Linux) and Desktop Web, click **Mini Mode** (`Ctrl+Shift+M`) to switch into a compact floating companion with **Watch & Study** sermon media, **Study Docs**, and **Offline Neural Audio Bible** playback.
 
 ---
 
@@ -80,4 +81,8 @@ Click **New Study** in the TopBar or press `Ctrl+N` / `Cmd+N` to start from Expo
 | `Alt + Left` / `Alt + Right` | Strong's Lexicon Back / Forward History |
 | `Alt + 1` .. `Alt + 4` | Switch Notes in Sunday Pulpit Deck |
 | `Alt + B` / `Cmd + B` | Toggle Stage Mini Bible in Pulpit Mode |
+| `Ctrl + Shift + M` / `Cmd + Shift + M` | Toggle Floating Mini Companion Mode |
+| `Ctrl + J` *(Mini Mode)* | Focus Quick-Scripture Omnibar (`Enter` Peek · `Shift+Enter` Quote · `Alt+Enter` Park) |
+| `Alt + T` *(Watch & Study)* | Insert Clickable Sermon Timestamp (`⏱ MM:SS`) |
+| `Alt + P` *(Watch & Study)* | Play / Pause Docked Sermon Media |
 | `F1` | Open In-App User Guide |

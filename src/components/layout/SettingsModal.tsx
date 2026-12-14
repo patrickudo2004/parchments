@@ -886,7 +886,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
         });
     };
 
-    const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+    const isMobile = settings.isMobile;
 
     if (!isOpen) return null;
 

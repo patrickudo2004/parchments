@@ -52,6 +52,9 @@ const App: React.FC = () => {
         if (popoutType === 'mini') {
             const uiState = useUIStore.getState();
             applySanctuaryTheme(uiState.themeVariant || (uiState.theme === 'dark' ? 'midnight' : 'linen'));
+            if (!uiState.isMiniMode || uiState.isMobile) {
+                useUIStore.setState({ isMiniMode: true, isMobile: false });
+            }
             return <MiniCompanionLayout isPopoutWindow={true} />;
         }
         return (

@@ -20,7 +20,8 @@ import {
     Sun,
     Moon,
     FilePlus,
-    Compass
+    Compass,
+    FileStack
 } from 'lucide-react';
 import { useUIStore } from '@/stores/uiStore';
 import { useNoteStore } from '@/stores/noteStore';
@@ -286,6 +287,14 @@ export const MobileNav: React.FC = () => {
                                     >
                                         <Pin size={14} className="text-primary shrink-0" />
                                         <span className="truncate">Pinned Research</span>
+                                    </button>
+                                    <button
+                                        data-testid="mobile-sheet-study-docs-btn"
+                                        onClick={() => { setIsMenuOpen(false); openRightSidebar('document'); }}
+                                        className="flex items-center gap-2 p-2.5 min-h-[42px] bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300 rounded-xl text-xs font-bold text-left touch-manipulation"
+                                    >
+                                        <FileStack size={14} className="shrink-0" />
+                                        <span className="truncate">Study Docs</span>
                                     </button>
                                     <button
                                         onClick={() => { setIsMenuOpen(false); toggleUserGuide(); }}

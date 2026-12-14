@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
     Play,
     Pause,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
     CURATED_KOKORO_VOICES,
+    CURATED_PIPER_VOICES,
     useAudioBibleStore,
 } from '@/stores/audioBibleStore';
 import { audioBibleController } from '@/lib/audio/audioBibleController';
@@ -41,10 +42,13 @@ export const AudioBiblePlayerBar: React.FC<AudioBiblePlayerBarProps> = ({
         mode,
         isPlayerBarVisible,
         activeEngineUsed,
+        enginePreference,
         activeBook,
         activeChapter,
         activeVerse,
         activeVersionId,
+        piperVoiceId,
+        piperInstalledVoices,
         kokoroVoiceId,
         kokoroPackStatus,
         playbackRate,
@@ -68,17 +72,54 @@ export const AudioBiblePlayerBar: React.FC<AudioBiblePlayerBarProps> = ({
     );
     const [reciteGapSec, setReciteGapSec] = useState<number>(3);
 
+    const loopMenuRef = useRef<HTMLDivElement | null>(null);
+    const sleepMenuRef = useRef<HTMLDivElement | null>(null);
+
+    // Unified outside-click + Escape handler (no z-index blocking backdrop!)
+    useEffect(() => {
+        if (!showLoopMenu && !showSleepMenu) return;
+        const onPointerDown = (e: PointerEvent) => {
+            const target = e.target as Node;
+            if (showLoopMenu && loopMenuRef.current && !loopMenuRef.current.contains(target)) {
+                setShowLoopMenu(false);
+            }
+            if (showSleepMenu && sleepMenuRef.current && !sleepMenuRef.current.contains(target)) {
+                setShowSleepMenu(false);
+            }
+        };
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setShowLoopMenu(false);
+                setShowSleepMenu(false);
+            }
+        };
+        document.addEventListener('pointerdown', onPointerDown);
+        window.addEventListener('keydown', onKeyDown);
+        return () => {
+            document.removeEventListener('pointerdown', onPointerDown);
+            window.removeEventListener('keydown', onKeyDown);
+        };
+    }, [showLoopMenu, showSleepMenu]);
+
     if (!isPlayerBarVisible || mode !== 'bible') return null;
 
     const isPlayingOrLoading = status === 'playing' || status === 'loading';
     const displayBook = activeBook || currentBook;
     const displayChapter = activeChapter || currentChapter;
     const displayVerse = activeVerse || 1;
-    const voiceMeta = CURATED_KOKORO_VOICES.find((v) => v.id === kokoroVoiceId);
+
+    // Accurate engine badge respecting enginePreference!
+    const effectiveEngine = activeEngineUsed || audioBibleController.resolveEffectiveEngine();
+    const piperMeta = CURATED_PIPER_VOICES.find((v) => v.id === piperVoiceId);
+    const kokoroMeta = CURATED_KOKORO_VOICES.find((v) => v.id === kokoroVoiceId);
+    const hasAnyNeuralInstalled = piperInstalledVoices.length > 0 || kokoroPackStatus === 'ready';
+
     const engineBadge =
-        activeEngineUsed === 'kokoro' || (activeEngineUsed === null && kokoroPackStatus === 'ready')
-            ? `Neural · ${voiceMeta?.name || 'George'}`
-            : 'OS Voice';
+        enginePreference === 'os' || effectiveEngine === 'os'
+            ? 'OS Voice'
+            : effectiveEngine === 'piper'
+                ? `Piper · ${piperMeta?.name || 'Alan'}`
+                : `Kokoro · ${kokoroMeta?.name || 'Heart'}`;
 
     const handleMainPlayToggle = () => {
         if (isPlayingOrLoading) {
@@ -116,11 +157,12 @@ export const AudioBiblePlayerBar: React.FC<AudioBiblePlayerBarProps> = ({
     return (
         <div
             data-testid="audio-bible-player-bar"
-            className="relative border-t border-primary/25 bg-light-surface dark:bg-dark-surface px-3 py-2 shrink-0 shadow-lg z-30"
+            className="relative border-t border-primary/25 bg-light-surface dark:bg-dark-surface px-2.5 py-2 shrink-0 shadow-lg z-40"
         >
-            <div className="flex items-center justify-between gap-2">
+            {/* Responsive wrap layout so narrow BibleReader sidebars (<=380px) never clip controls */}
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
                 {/* Left: Passage & Voice Badge */}
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-2 min-w-0 flex-1 basis-[140px]">
                     <div className="w-7 h-7 rounded-lg bg-primary/15 text-primary flex items-center justify-center shrink-0">
                         {status === 'loading' ? <Loader2 size={14} className="animate-spin" /> : <Volume2 size={14} />}
                     </div>
@@ -139,18 +181,18 @@ export const AudioBiblePlayerBar: React.FC<AudioBiblePlayerBarProps> = ({
                         <div className="flex items-center gap-1.5 text-[10px] text-light-text-secondary dark:text-dark-text-secondary">
                             <span className="truncate">{engineBadge}</span>
                             {loopConfig && (
-                                <span className="text-amber-600 dark:text-amber-400 font-bold">
+                                <span className="text-amber-600 dark:text-amber-400 font-bold shrink-0">
                                     · Loop v.{loopConfig.startVerse}–{loopConfig.endVerse}
                                 </span>
                             )}
-                            {sleepAfterChapter && <span className="text-indigo-500 font-bold">· End of Ch.</span>}
-                            {sleepRemainingMin !== null && <span className="text-indigo-500 font-bold">· {sleepRemainingMin}m</span>}
+                            {sleepAfterChapter && <span className="text-indigo-500 font-bold shrink-0">· End of Ch.</span>}
+                            {sleepRemainingMin !== null && <span className="text-indigo-500 font-bold shrink-0">· {sleepRemainingMin}m</span>}
                         </div>
                     </div>
                 </div>
 
-                {/* Center: Transport Controls */}
-                <div className="flex items-center gap-1 shrink-0">
+                {/* Transport + Secondary Controls */}
+                <div className="flex items-center gap-1 shrink-0 ml-auto">
                     <button
                         type="button"
                         data-testid="audio-bible-prev-btn"
@@ -158,16 +200,16 @@ export const AudioBiblePlayerBar: React.FC<AudioBiblePlayerBarProps> = ({
                         className="p-1.5 rounded-lg hover:bg-light-background dark:hover:bg-dark-background text-light-text-secondary hover:text-primary cursor-pointer"
                         title="Previous Verse"
                     >
-                        <SkipBack size={14} />
+                        <SkipBack size={13} />
                     </button>
                     <button
                         type="button"
                         data-testid="audio-bible-play-pause-btn"
                         onClick={handleMainPlayToggle}
-                        className="w-8 h-8 rounded-full bg-primary text-[#121212] flex items-center justify-center shadow-sm hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+                        className="w-7 h-7 rounded-full bg-primary text-[#121212] flex items-center justify-center shadow-sm hover:opacity-90 active:scale-95 transition-all cursor-pointer"
                         title={isPlayingOrLoading ? 'Pause Narration' : 'Play Chapter Narration'}
                     >
-                        {isPlayingOrLoading ? <Pause size={14} /> : <Play size={14} className="ml-0.5" />}
+                        {isPlayingOrLoading ? <Pause size={13} /> : <Play size={13} className="ml-0.5" />}
                     </button>
                     <button
                         type="button"
@@ -176,24 +218,21 @@ export const AudioBiblePlayerBar: React.FC<AudioBiblePlayerBarProps> = ({
                         className="p-1.5 rounded-lg hover:bg-light-background dark:hover:bg-dark-background text-light-text-secondary hover:text-primary cursor-pointer"
                         title="Next Verse"
                     >
-                        <SkipForward size={14} />
+                        <SkipForward size={13} />
                     </button>
-                </div>
 
-                {/* Right: Speed, Loop, Sleep, Settings, Close */}
-                <div className="flex items-center gap-1 shrink-0">
                     <button
                         type="button"
                         data-testid="audio-bible-speed-btn"
                         onClick={handleCycleSpeed}
-                        className="px-1.5 py-1 rounded-md border border-light-border dark:border-dark-border text-[10px] font-mono font-bold hover:border-primary hover:text-primary cursor-pointer"
+                        className="px-1.5 py-0.5 rounded-md border border-light-border dark:border-dark-border text-[10px] font-mono font-bold hover:border-primary hover:text-primary cursor-pointer"
                         title="Cycle narration speed"
                     >
                         {playbackRate}x
                     </button>
 
                     {/* Memorization A-B Loop Popover */}
-                    <div className="relative">
+                    <div ref={loopMenuRef} className="relative">
                         <button
                             type="button"
                             data-testid="audio-bible-loop-btn"
@@ -217,75 +256,72 @@ export const AudioBiblePlayerBar: React.FC<AudioBiblePlayerBarProps> = ({
                             <Repeat size={13} />
                         </button>
                         {showLoopMenu && (
-                            <>
-                                <div className="fixed inset-0 z-30" onClick={() => setShowLoopMenu(false)} />
-                                <div className="absolute right-0 bottom-full mb-2 w-60 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-xl shadow-2xl p-3 z-40 space-y-2.5">
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-[10px] font-black uppercase tracking-widest text-primary">Memorization Loop</span>
-                                        {loopConfig && (
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setLoopConfig(null);
-                                                    setShowLoopMenu(false);
-                                                }}
-                                                className="text-[10px] font-bold text-red-500 hover:underline cursor-pointer"
-                                            >
-                                                Clear Loop
-                                            </button>
-                                        )}
-                                    </div>
-                                    <div className="grid grid-cols-2 gap-2">
-                                        <label className="text-[10px] font-bold space-y-1">
-                                            <span>From Verse</span>
-                                            <input
-                                                type="number"
-                                                min={1}
-                                                max={totalVersesInChapter || 176}
-                                                value={loopStart}
-                                                onChange={(e) => setLoopStart(Number(e.target.value) || 1)}
-                                                className="w-full px-2 py-1 rounded bg-light-background dark:bg-dark-background border border-light-border dark:border-dark-border text-xs"
-                                            />
-                                        </label>
-                                        <label className="text-[10px] font-bold space-y-1">
-                                            <span>To Verse</span>
-                                            <input
-                                                type="number"
-                                                min={1}
-                                                max={totalVersesInChapter || 176}
-                                                value={loopEnd}
-                                                onChange={(e) => setLoopEnd(Number(e.target.value) || 1)}
-                                                className="w-full px-2 py-1 rounded bg-light-background dark:bg-dark-background border border-light-border dark:border-dark-border text-xs"
-                                            />
-                                        </label>
-                                    </div>
-                                    <label className="block text-[10px] font-bold space-y-1">
-                                        <span>Recite Pause After Each Verse: {reciteGapSec}s</span>
+                            <div className="absolute right-0 bottom-full mb-2 w-56 max-w-[85vw] bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-xl shadow-2xl p-3 z-50 space-y-2.5">
+                                <div className="flex items-center justify-between">
+                                    <span className="text-[10px] font-black uppercase tracking-widest text-primary">Memorization Loop</span>
+                                    {loopConfig && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setLoopConfig(null);
+                                                setShowLoopMenu(false);
+                                            }}
+                                            className="text-[10px] font-bold text-red-500 hover:underline cursor-pointer"
+                                        >
+                                            Clear
+                                        </button>
+                                    )}
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                    <label className="text-[10px] font-bold space-y-1">
+                                        <span>From Verse</span>
                                         <input
-                                            type="range"
-                                            min={0}
-                                            max={8}
-                                            step={1}
-                                            value={reciteGapSec}
-                                            onChange={(e) => setReciteGapSec(Number(e.target.value))}
-                                            className="w-full accent-primary cursor-pointer"
+                                            type="number"
+                                            min={1}
+                                            max={totalVersesInChapter || 176}
+                                            value={loopStart}
+                                            onChange={(e) => setLoopStart(Number(e.target.value) || 1)}
+                                            className="w-full px-2 py-1 rounded bg-light-background dark:bg-dark-background border border-light-border dark:border-dark-border text-xs"
                                         />
                                     </label>
-                                    <button
-                                        type="button"
-                                        data-testid="audio-bible-apply-loop-btn"
-                                        onClick={handleApplyLoop}
-                                        className="w-full py-1.5 rounded-lg bg-primary text-[#121212] text-[11px] font-black uppercase tracking-wider cursor-pointer"
-                                    >
-                                        Start Loop (v.{loopStart}–{loopEnd})
-                                    </button>
+                                    <label className="text-[10px] font-bold space-y-1">
+                                        <span>To Verse</span>
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            max={totalVersesInChapter || 176}
+                                            value={loopEnd}
+                                            onChange={(e) => setLoopEnd(Number(e.target.value) || 1)}
+                                            className="w-full px-2 py-1 rounded bg-light-background dark:bg-dark-background border border-light-border dark:border-dark-border text-xs"
+                                        />
+                                    </label>
                                 </div>
-                            </>
+                                <label className="block text-[10px] font-bold space-y-1">
+                                    <span>Recite Pause: {reciteGapSec}s</span>
+                                    <input
+                                        type="range"
+                                        min={0}
+                                        max={8}
+                                        step={1}
+                                        value={reciteGapSec}
+                                        onChange={(e) => setReciteGapSec(Number(e.target.value))}
+                                        className="w-full accent-primary cursor-pointer"
+                                    />
+                                </label>
+                                <button
+                                    type="button"
+                                    data-testid="audio-bible-apply-loop-btn"
+                                    onClick={handleApplyLoop}
+                                    className="w-full py-1.5 rounded-lg bg-primary text-[#121212] text-[11px] font-black uppercase tracking-wider cursor-pointer"
+                                >
+                                    Start Loop (v.{loopStart}–{loopEnd})
+                                </button>
+                            </div>
                         )}
                     </div>
 
                     {/* Sleep Timer Popover */}
-                    <div className="relative">
+                    <div ref={sleepMenuRef} className="relative">
                         <button
                             type="button"
                             onClick={() => {
@@ -302,31 +338,28 @@ export const AudioBiblePlayerBar: React.FC<AudioBiblePlayerBarProps> = ({
                             <Moon size={13} />
                         </button>
                         {showSleepMenu && (
-                            <>
-                                <div className="fixed inset-0 z-30" onClick={() => setShowSleepMenu(false)} />
-                                <div className="absolute right-0 bottom-full mb-2 w-44 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-xl shadow-2xl p-1.5 z-40 space-y-0.5 text-xs">
-                                    <p className="px-2 py-1 text-[10px] font-black uppercase tracking-widest opacity-60">Sleep Timer</p>
-                                    {[
-                                        { label: 'Off', val: null as null | number | 'chapter' },
-                                        { label: 'End of Chapter', val: 'chapter' as const },
-                                        { label: '15 Minutes', val: 15 },
-                                        { label: '30 Minutes', val: 30 },
-                                        { label: '60 Minutes', val: 60 },
-                                    ].map((opt) => (
-                                        <button
-                                            key={opt.label}
-                                            type="button"
-                                            onClick={() => {
-                                                setSleepTimerMinutes(opt.val);
-                                                setShowSleepMenu(false);
-                                            }}
-                                            className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-light-background dark:hover:bg-dark-background font-semibold cursor-pointer"
-                                        >
-                                            {opt.label}
-                                        </button>
-                                    ))}
-                                </div>
-                            </>
+                            <div className="absolute right-0 bottom-full mb-2 w-44 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-xl shadow-2xl p-1.5 z-50 space-y-0.5 text-xs">
+                                <p className="px-2 py-1 text-[10px] font-black uppercase tracking-widest opacity-60">Sleep Timer</p>
+                                {[
+                                    { label: 'Off', val: null as null | number | 'chapter' },
+                                    { label: 'End of Chapter', val: 'chapter' as const },
+                                    { label: '15 Minutes', val: 15 },
+                                    { label: '30 Minutes', val: 30 },
+                                    { label: '60 Minutes', val: 60 },
+                                ].map((opt) => (
+                                    <button
+                                        key={opt.label}
+                                        type="button"
+                                        onClick={() => {
+                                            setSleepTimerMinutes(opt.val);
+                                            setShowSleepMenu(false);
+                                        }}
+                                        className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-light-background dark:hover:bg-dark-background font-semibold cursor-pointer"
+                                    >
+                                        {opt.label}
+                                    </button>
+                                ))}
+                            </div>
                         )}
                     </div>
 
@@ -336,12 +369,12 @@ export const AudioBiblePlayerBar: React.FC<AudioBiblePlayerBarProps> = ({
                         onClick={() => toggleSettingsModal('audio')}
                         className="p-1.5 rounded-lg text-light-text-secondary hover:text-primary hover:bg-light-background dark:hover:bg-dark-background cursor-pointer"
                         title={
-                            kokoroPackStatus === 'ready'
+                            hasAnyNeuralInstalled
                                 ? 'Audio & Voices Settings'
-                                : 'Upgrade to Offline Studio Neural Voices (~86 MB) & Custom Pronunciations'
+                                : 'Upgrade to Offline Neural Voices (Piper Fast / Kokoro Studio) & Custom Pronunciations'
                         }
                     >
-                        {kokoroPackStatus === 'ready' ? <Settings size={13} /> : <Sparkles size={13} className="text-primary" />}
+                        {hasAnyNeuralInstalled ? <Settings size={13} /> : <Sparkles size={13} className="text-primary" />}
                     </button>
 
                     <button

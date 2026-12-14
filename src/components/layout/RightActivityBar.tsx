@@ -7,6 +7,7 @@ import {
     Languages,
     GitBranch,
     Pin,
+    FileStack,
     ChevronLeft,
     ChevronRight,
     Maximize2,
@@ -29,6 +30,7 @@ export const RightActivityBar: React.FC = () => {
         { id: 'dictionary', icon: Book, label: 'Dictionary' },
         { id: 'crossrefs', icon: GitBranch, label: 'TSK References' },
         { id: 'lexicon', icon: Languages, label: "Strong's Lexicon" },
+        { id: 'document', icon: FileStack, label: 'Study Docs' },
         { id: 'pins', icon: Pin, label: 'Pins' },
     ];
 

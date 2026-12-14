@@ -50,7 +50,7 @@ export const CommandPalette: React.FC<{ isOpen: boolean; onClose: () => void; in
     onClose,
     initialQuery = ''
 }) => {
-    const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+    const isMobile = useUIStore((s) => s.isMobile);
     const [query, setQuery] = useState(initialQuery);
     const [results, setResults] = useState<SearchResult[]>([]);
     const [isSearching, setIsSearching] = useState(false);

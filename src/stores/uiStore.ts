@@ -50,14 +50,14 @@ interface UIStore {
     rightSidebarWidth: number;
     rightSidebarOpen: boolean;
     isRightSidebarDetached: boolean; // For window pop-out status
-    rightSidebarContent: 'bible' | 'search' | 'lexicon' | 'crossrefs' | 'pins' | 'connections' | 'assistant' | 'commentary' | 'dictionary' | null;
+    rightSidebarContent: 'bible' | 'search' | 'lexicon' | 'crossrefs' | 'pins' | 'connections' | 'assistant' | 'commentary' | 'dictionary' | 'document' | null;
     rightSidebarPosition: { x: number, y: number };
     isBibleModalOpen: boolean;
     isStrongsModalOpen: boolean;
     selectedStrongsId: string | null;
     lexiconHistoryStack: string[];
     lexiconHistoryIndex: number;
-    lexiconPreviousRightTab: 'bible' | 'search' | 'lexicon' | 'crossrefs' | 'pins' | 'connections' | 'assistant' | 'commentary' | 'dictionary' | null;
+    lexiconPreviousRightTab: 'bible' | 'search' | 'lexicon' | 'crossrefs' | 'pins' | 'connections' | 'assistant' | 'commentary' | 'dictionary' | 'document' | null;
     selectedVerseId: string | null;
     selectedDictionaryTerm: string | null;
     isSettingsModalOpen: boolean;
@@ -98,6 +98,7 @@ interface UIStore {
     isMiniBiblePeekOpen: boolean;
     isSermonMediaDockOpen: boolean;
     pendingMediaSeekSeconds: number | null;
+    pendingDocumentNav: { page?: number; slide?: number; cfi?: string; section?: string; label?: string; nonce: number } | null;
 
     // Versioning
     versionStatus: 'up-to-date' | 'outdated' | 'obsolete';
@@ -147,10 +148,11 @@ interface UIStore {
     setSermonMediaDockOpen: (open: boolean) => void;
     toggleSermonMediaDock: () => void;
     requestMediaSeek: (seconds: number | null) => void;
+    requestDocumentNav: (nav: { page?: number; slide?: number; cfi?: string; section?: string; label?: string } | null) => void;
     toggleLeftSidebar: (content?: 'files' | 'outline' | 'voice') => void;
     openLeftSidebar: (content?: 'files' | 'outline' | 'voice') => void;
     closeLeftSidebar: () => void;
-    toggleRightSidebar: (content?: 'bible' | 'search' | 'lexicon' | 'crossrefs' | 'pins' | 'connections' | 'assistant' | 'commentary' | 'dictionary') => void;
+    toggleRightSidebar: (content?: 'bible' | 'search' | 'lexicon' | 'crossrefs' | 'pins' | 'connections' | 'assistant' | 'commentary' | 'dictionary' | 'document') => void;
     toggleLeftSidebarFloating: () => void;
     toggleRightSidebarFloating: () => void;
     setRightSidebarDetached: (isDetached: boolean) => void;
@@ -158,7 +160,7 @@ interface UIStore {
     setRightSidebarWidth: (width: number) => void;
     setLeftSidebarPosition: (pos: { x: number, y: number }) => void;
     setRightSidebarPosition: (pos: { x: number, y: number }) => void;
-    openRightSidebar: (content: 'bible' | 'search' | 'lexicon' | 'crossrefs' | 'pins' | 'connections' | 'assistant' | 'commentary' | 'dictionary') => void;
+    openRightSidebar: (content: 'bible' | 'search' | 'lexicon' | 'crossrefs' | 'pins' | 'connections' | 'assistant' | 'commentary' | 'dictionary' | 'document') => void;
     closeRightSidebar: () => void;
     openLexicon: (id?: string) => void;
     navigateLexicon: (id: string) => void;
@@ -258,6 +260,7 @@ export const useUIStore = create<UIStore>()(
             isMiniBiblePeekOpen: false,
             isSermonMediaDockOpen: false,
             pendingMediaSeekSeconds: null,
+            pendingDocumentNav: null,
 
             wordCount: 0,
             characterCount: 0,
@@ -364,6 +367,7 @@ export const useUIStore = create<UIStore>()(
                 void enterMiniModeWindow({ alwaysOnTop: state.miniAlwaysOnTop });
                 return {
                     isMiniMode: true,
+                    isMobile: false,
                     miniShaded: false,
                     isFocusMode: false,
                     pulpitMode: false,
@@ -375,17 +379,19 @@ export const useUIStore = create<UIStore>()(
                 void exitMiniModeWindow();
                 return {
                     isMiniMode: false,
+                    isMobile: false,
                     miniShaded: false,
                 };
             }),
             toggleMiniMode: () => set((state) => {
                 if (state.isMiniMode) {
                     void exitMiniModeWindow();
-                    return { isMiniMode: false, miniShaded: false };
+                    return { isMiniMode: false, isMobile: false, miniShaded: false };
                 }
                 void enterMiniModeWindow({ alwaysOnTop: state.miniAlwaysOnTop });
                 return {
                     isMiniMode: true,
+                    isMobile: false,
                     miniShaded: false,
                     isFocusMode: false,
                     pulpitMode: false,
@@ -409,6 +415,10 @@ export const useUIStore = create<UIStore>()(
                 pendingMediaSeekSeconds: seconds,
                 ...(seconds !== null ? { isSermonMediaDockOpen: true } : {}),
             }),
+            requestDocumentNav: (nav) => set((state) => ({
+                pendingDocumentNav: nav ? { ...nav, nonce: Date.now() } : null,
+                ...(nav && !state.isMiniMode ? { rightSidebarOpen: true, rightSidebarContent: 'document' as const } : {}),
+            })),
             toggleFocusMode: () => set((state) => ({ isFocusMode: !state.isFocusMode })),
             togglePulpitMode: () => set((state) => ({ pulpitMode: !state.pulpitMode })),
             setFocusedHeadingPos: (pos) => set({ focusedHeadingPos: pos }),
@@ -599,13 +609,17 @@ export const useUIStore = create<UIStore>()(
             setEditorStats: (words, characters) => set({ wordCount: words, characterCount: characters }),
             setLeftSidebarPosition: (pos) => set({ leftSidebarPosition: pos }),
             setRightSidebarPosition: (pos) => set({ rightSidebarPosition: pos }),
-            setIsMobile: (isMobile) => set((state) => ({
-                isMobile,
-                // On mobile, close the left sidebar by default so it doesn't
-                // obstruct the editor area on launch
-                isLeftSidebarOpen: isMobile ? false : state.isLeftSidebarOpen,
-                leftSidebarContent: isMobile ? null : state.leftSidebarContent,
-            })),
+            setIsMobile: (isMobile) => set((state) => {
+                // Never flip into Phone Shell while inside Mini Mode (and never wipe desktop sidebar state!)
+                if (state.isMiniMode) {
+                    return { isMobile: false };
+                }
+                return {
+                    isMobile,
+                    isLeftSidebarOpen: isMobile ? false : state.isLeftSidebarOpen,
+                    leftSidebarContent: isMobile ? null : state.leftSidebarContent,
+                };
+            }),
             setVersionStatus: (status, info) => set({ versionStatus: status, updateInfo: info || null }),
 
             mobileBibleState: 'closed',

@@ -1,15 +1,29 @@
 /**
  * sermonMediaUtils.ts
- * Utilities for Watch & Study sermon media (YouTube URL parsing, timestamp formatting,
- * live player command bus, and automatic scripture extraction from note content + parked queue).
+ * Multi-platform media adapter parser, podcast RSS / Apple Podcasts resolver,
+ * timestamp formatter, live player command bus, and note scripture collector.
  */
 
 import { parseScriptureReference, scanScriptureReferences } from '@/lib/scriptureParser';
+import { fetchFeedTextSmart } from '@/lib/window/miniWindowService';
+
+export type SermonMediaType =
+    | 'youtube'
+    | 'vimeo'
+    | 'hls'
+    | 'direct-media'
+    | 'sermonaudio'
+    | 'spotify'
+    | 'external-stopwatch'
+    | 'local-file';
 
 export interface SermonMediaSource {
-    type: 'youtube' | 'local-file';
+    type: SermonMediaType;
     url?: string;
+    embedUrl?: string;
     videoId?: string;
+    isLiveHint?: boolean;
+    isAudioOnly?: boolean;
     localPath?: string;
     fileName?: string;
     title?: string;
@@ -17,6 +31,13 @@ export interface SermonMediaSource {
     lastPositionSeconds?: number;
     playbackRate?: number;
     addedAt?: number;
+}
+
+export interface PodcastEpisodeItem {
+    title: string;
+    audioUrl: string;
+    pubDate?: string;
+    duration?: string;
 }
 
 export interface CollectedPassageItem {
@@ -30,9 +51,18 @@ export interface CollectedPassageItem {
     inNote: boolean;
 }
 
-/**
- * Formats seconds into MM:SS or H:MM:SS (e.g. 872 -> "14:32", 3665 -> "1:01:05").
- */
+export const SUPPORTED_LOCAL_VIDEO_EXTS = ['mp4', 'm4v', 'webm', 'mov', 'mkv'];
+export const SUPPORTED_LOCAL_AUDIO_EXTS = ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'opus', 'flac'];
+export const SUPPORTED_LOCAL_MEDIA_EXTS = [...SUPPORTED_LOCAL_VIDEO_EXTS, ...SUPPORTED_LOCAL_AUDIO_EXTS];
+
+export function isAudioFileExtension(nameOrPath: string): boolean {
+    return /\.(mp3|m4a|aac|wav|ogg|opus|flac)(\?.*)?$/i.test(nameOrPath || '');
+}
+
+export function isVideoFileExtension(nameOrPath: string): boolean {
+    return /\.(mp4|m4v|webm|mov|mkv)(\?.*)?$/i.test(nameOrPath || '');
+}
+
 export function formatSermonTimestamp(totalSeconds: number): string {
     const safe = Math.max(0, Math.floor(Number.isFinite(totalSeconds) ? totalSeconds : 0));
     const hrs = Math.floor(safe / 3600);
@@ -42,9 +72,6 @@ export function formatSermonTimestamp(totalSeconds: number): string {
     return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${mins}:${pad(secs)}`;
 }
 
-/**
- * Parses YouTube timestamp query params like "872", "14m32s", "1h2m3s".
- */
 function parseYouTubeTimeParam(raw: string | null): number {
     if (!raw) return 0;
     const trimmed = raw.trim().toLowerCase();
@@ -59,19 +86,18 @@ function parseYouTubeTimeParam(raw: string | null): number {
     return total;
 }
 
-/**
- * Extracts YouTube 11-character video ID and optional start time from any standard YouTube URL.
- */
-export function parseYouTubeUrl(input: string): { videoId: string; startSeconds: number; canonicalUrl: string } | null {
+export function parseYouTubeUrl(
+    input: string
+): { videoId: string; startSeconds: number; canonicalUrl: string; isLiveHint: boolean } | null {
     const raw = input.trim();
     if (!raw) return null;
 
-    // Bare 11-char ID fallback
     if (/^[a-zA-Z0-9_-]{11}$/.test(raw)) {
         return {
             videoId: raw,
             startSeconds: 0,
             canonicalUrl: `https://www.youtube.com/watch?v=${raw}`,
+            isLiveHint: false,
         };
     }
 
@@ -84,6 +110,7 @@ export function parseYouTubeUrl(input: string): { videoId: string; startSeconds:
 
     const host = url.hostname.replace(/^www\./, '').toLowerCase();
     let videoId: string | null = null;
+    let isLiveHint = false;
 
     if (host === 'youtu.be') {
         videoId = url.pathname.split('/').filter(Boolean)[0] || null;
@@ -99,13 +126,12 @@ export function parseYouTubeUrl(input: string): { videoId: string; startSeconds:
             const parts = url.pathname.split('/').filter(Boolean);
             if (parts.length >= 2 && ['embed', 'live', 'shorts', 'v'].includes(parts[0])) {
                 videoId = parts[1];
+                if (parts[0] === 'live') isLiveHint = true;
             }
         }
     }
 
-    if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
-        return null;
-    }
+    if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
 
     const startSeconds =
         parseYouTubeTimeParam(url.searchParams.get('t')) ||
@@ -115,12 +141,260 @@ export function parseYouTubeUrl(input: string): { videoId: string; startSeconds:
         videoId,
         startSeconds,
         canonicalUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        isLiveHint,
+    };
+}
+
+export interface ParsedMediaUrlOutcome {
+    kind: 'source' | 'podcast-rss' | 'apple-podcast';
+    source?: SermonMediaSource;
+    feedUrl?: string;
+    appleShowId?: string;
+    originalUrl?: string;
+}
+
+/**
+ * Universal Sermon & Podcast URL auto-detector:
+ * Supports YouTube (VOD + Live), Vimeo, HLS (.m3u8), direct MP3/M4A/MP4/WebM streams,
+ * SermonAudio, Apple Podcasts (auto-resolved to open RSS), Podcast RSS feeds,
+ * Spotify (embed + companion stopwatch), Twitch / Facebook Live / generic church portals.
+ */
+export function parseAnySermonMediaUrl(input: string): ParsedMediaUrlOutcome | null {
+    const raw = input.trim();
+    if (!raw) return null;
+
+    // 1. YouTube VOD / Live
+    const yt = parseYouTubeUrl(raw);
+    if (yt) {
+        return {
+            kind: 'source',
+            source: {
+                type: 'youtube',
+                url: yt.canonicalUrl,
+                videoId: yt.videoId,
+                isLiveHint: yt.isLiveHint,
+                lastPositionSeconds: yt.startSeconds,
+                playbackRate: 1,
+                addedAt: Date.now(),
+            },
+        };
+    }
+
+    let url: URL;
+    try {
+        url = new URL(raw.startsWith('http://') || raw.startsWith('https://') ? raw : `https://${raw}`);
+    } catch {
+        return null;
+    }
+
+    const host = url.hostname.replace(/^www\./, '').toLowerCase();
+    const pathLower = url.pathname.toLowerCase();
+
+    // 2. Vimeo
+    if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+        const match = url.pathname.match(/\/(?:video\/|event\/|channels\/[^/]+\/)?(\d{5,12})/);
+        if (match) {
+            return {
+                kind: 'source',
+                source: {
+                    type: 'vimeo',
+                    url: `https://vimeo.com/${match[1]}`,
+                    embedUrl: `https://player.vimeo.com/video/${match[1]}`,
+                    videoId: match[1],
+                    lastPositionSeconds: 0,
+                    playbackRate: 1,
+                    addedAt: Date.now(),
+                },
+            };
+        }
+    }
+
+    // 3. Direct HLS (.m3u8) church livestream (BoxCast, Resi, Subsplash, CloudFront, etc.)
+    if (pathLower.endsWith('.m3u8') || url.search.toLowerCase().includes('.m3u8')) {
+        return {
+            kind: 'source',
+            source: {
+                type: 'hls',
+                url: url.toString(),
+                title: 'HLS Live / Video Stream',
+                isLiveHint: true,
+                lastPositionSeconds: 0,
+                playbackRate: 1,
+                addedAt: Date.now(),
+            },
+        };
+    }
+
+    // 4. Direct Audio / Video stream URL (podcast MP3/M4A enclosure or direct MP4/WebM)
+    if (isAudioFileExtension(url.pathname) || isVideoFileExtension(url.pathname)) {
+        const fileName = decodeURIComponent(url.pathname.split('/').pop() || 'Online Sermon Media');
+        return {
+            kind: 'source',
+            source: {
+                type: 'direct-media',
+                url: url.toString(),
+                title: fileName,
+                isAudioOnly: isAudioFileExtension(url.pathname),
+                lastPositionSeconds: 0,
+                playbackRate: 1,
+                addedAt: Date.now(),
+            },
+        };
+    }
+
+    // 5. SermonAudio
+    if (host.endsWith('sermonaudio.com')) {
+        const sid =
+            url.searchParams.get('SID') ||
+            url.searchParams.get('sid') ||
+            url.pathname.match(/\/sermons?\/(\d{6,16})/)?.[1];
+        if (sid) {
+            return {
+                kind: 'source',
+                source: {
+                    type: 'sermonaudio',
+                    url: url.toString(),
+                    videoId: sid,
+                    embedUrl: `https://embed.sermonaudio.com/player/a/${sid}/`,
+                    title: `SermonAudio #${sid}`,
+                    isAudioOnly: true,
+                    lastPositionSeconds: 0,
+                    playbackRate: 1,
+                    addedAt: Date.now(),
+                },
+            };
+        }
+    }
+
+    // 6. Apple Podcasts -> Resolve to Open RSS Feed via free iTunes Lookup API!
+    if (host === 'podcasts.apple.com') {
+        const showMatch = url.pathname.match(/id(\d{5,15})/);
+        if (showMatch) {
+            return {
+                kind: 'apple-podcast',
+                appleShowId: showMatch[1],
+                originalUrl: url.toString(),
+            };
+        }
+    }
+
+    // 7. Spotify Episode / Show
+    if (host === 'open.spotify.com') {
+        const epMatch = url.pathname.match(/\/(episode|show)\/([a-zA-Z0-9]+)/);
+        if (epMatch) {
+            return {
+                kind: 'source',
+                source: {
+                    type: 'spotify',
+                    url: url.toString(),
+                    embedUrl: `https://open.spotify.com/embed/${epMatch[1]}/${epMatch[2]}?utm_source=generator`,
+                    videoId: epMatch[2],
+                    title: epMatch[1] === 'episode' ? 'Spotify Episode' : 'Spotify Podcast',
+                    isAudioOnly: true,
+                    lastPositionSeconds: 0,
+                    playbackRate: 1,
+                    addedAt: Date.now(),
+                },
+            };
+        }
+    }
+
+    // 8. Podcast RSS XML Feed
+    if (
+        pathLower.endsWith('.xml') ||
+        pathLower.endsWith('.rss') ||
+        pathLower.includes('/feed') ||
+        pathLower.includes('/rss') ||
+        host.includes('feeds.') ||
+        host.includes('anchor.fm') ||
+        host.includes('libsyn.com') ||
+        host.includes('podbean.com') ||
+        host.includes('buzzsprout.com') ||
+        host.includes('transistor.fm')
+    ) {
+        return {
+            kind: 'podcast-rss',
+            feedUrl: url.toString(),
+        };
+    }
+
+    // 9. Walled-garden live platforms (Twitch, Facebook Live, church web portals) ->
+    // Clean Companion Stopwatch + 1-click "Open Externally & Float Mini Mode"!
+    return {
+        kind: 'source',
+        source: {
+            type: 'external-stopwatch',
+            url: url.toString(),
+            title: `${host} Stream / Companion`,
+            isLiveHint: host.includes('twitch.tv') || host.includes('facebook.com'),
+            lastPositionSeconds: 0,
+            playbackRate: 1,
+            addedAt: Date.now(),
+        },
     };
 }
 
 /**
- * Formats a clean canonical reference label e.g. "Romans 8:28-30" or "Psalm 23".
+ * Parses a Podcast RSS XML feed string into episode audio enclosures.
  */
+export function parsePodcastRssXml(xmlText: string): { podcastTitle: string; episodes: PodcastEpisodeItem[] } {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(xmlText, 'text/xml');
+    const podcastTitle = doc.querySelector('channel > title')?.textContent?.trim() || 'Podcast Feed';
+    const items = Array.from(doc.querySelectorAll('channel > item')).slice(0, 20);
+    const episodes: PodcastEpisodeItem[] = [];
+
+    for (const item of items) {
+        const title = item.querySelector('title')?.textContent?.trim() || 'Untitled Episode';
+        const enclosureUrl = item.querySelector('enclosure')?.getAttribute('url')?.trim();
+        if (!enclosureUrl) continue;
+        const pubDate = item.querySelector('pubDate')?.textContent?.trim();
+        const duration =
+            item.getElementsByTagName('itunes:duration')[0]?.textContent?.trim() ||
+            item.querySelector('duration')?.textContent?.trim();
+        episodes.push({ title, audioUrl: enclosureUrl, pubDate, duration });
+    }
+
+    return { podcastTitle, episodes };
+}
+
+/**
+ * Resolves an Apple Podcasts show ID into its open RSS feed via Apple's free iTunes Lookup API,
+ * then fetches and parses the latest episodes for full native HTML5 playback & Alt+T timestamps.
+ */
+export async function resolveApplePodcastEpisodes(showId: string): Promise<{
+    podcastTitle: string;
+    feedUrl: string;
+    episodes: PodcastEpisodeItem[];
+}> {
+    const lookupJson = await fetchFeedTextSmart(`https://itunes.apple.com/lookup?id=${encodeURIComponent(showId)}&entity=podcast`);
+    const parsed = JSON.parse(lookupJson);
+    const feedUrl: string | undefined = parsed?.results?.[0]?.feedUrl;
+    if (!feedUrl) {
+        throw new Error('Could not find a public RSS feed for this Apple Podcast.');
+    }
+    const xml = await fetchFeedTextSmart(feedUrl);
+    const rss = parsePodcastRssXml(xml);
+    return {
+        podcastTitle: rss.podcastTitle || parsed?.results?.[0]?.collectionName || 'Podcast',
+        feedUrl,
+        episodes: rss.episodes,
+    };
+}
+
+export async function resolvePodcastRssEpisodes(feedUrl: string): Promise<{
+    podcastTitle: string;
+    feedUrl: string;
+    episodes: PodcastEpisodeItem[];
+}> {
+    const xml = await fetchFeedTextSmart(feedUrl);
+    const rss = parsePodcastRssXml(xml);
+    if (rss.episodes.length === 0) {
+        throw new Error('No playable audio episodes found in this RSS feed.');
+    }
+    return { podcastTitle: rss.podcastTitle, feedUrl, episodes: rss.episodes };
+}
+
 export function formatCanonicalRef(book: string, chapter: number, verse?: number | null, verseEnd?: number | null): string {
     const displayBook = book === 'Psalms' ? 'Psalm' : book;
     if (!verse) return `${displayBook} ${chapter}`;
@@ -128,16 +402,12 @@ export function formatCanonicalRef(book: string, chapter: number, verse?: number
     return `${displayBook} ${chapter}:${verse}`;
 }
 
-/**
- * Extracts deduplicated passages from note HTML text + manually parked verses in note metadata.
- */
 export function extractUniqueNotePassages(
     html: string | null | undefined,
     parkedVerses: string[] = []
 ): CollectedPassageItem[] {
     const map = new Map<string, CollectedPassageItem>();
 
-    // 1. Scan HTML text content safely without executing anything
     const plainText = (html || '')
         .replace(/<br\s*\/?>/gi, '\n')
         .replace(/<\/(p|div|li|h[1-6]|blockquote)>/gi, '\n')
@@ -165,7 +435,6 @@ export function extractUniqueNotePassages(
         }
     }
 
-    // 2. Merge parked "Study Later" verse chips
     for (const rawRef of parkedVerses || []) {
         const parsed = parseScriptureReference(rawRef);
         if (!parsed) continue;
@@ -191,10 +460,6 @@ export function extractUniqueNotePassages(
     return Array.from(map.values());
 }
 
-/**
- * Lightweight runtime controller bridge so keyboard shortcuts, Tiptap timestamp chips,
- * and the Audio Bible mutual-exclusion guard can coordinate with the active SermonMediaDock.
- */
 export interface SermonMediaController {
     getCurrentTime: () => number;
     seekTo: (seconds: number) => void;

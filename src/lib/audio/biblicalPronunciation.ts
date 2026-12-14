@@ -1,10 +1,12 @@
 /**
  * biblicalPronunciation.ts
- * Comprehensive Biblical Pronunciation Lexicon + Steady Punctuation Cadence Normalizer.
+ * Calibrated Biblical Pronunciation Lexicon + Steady Punctuation Cadence Normalizer.
  *
- * Ensures both Kokoro-82M (espeak-ng IPA phonemizer) and Native OS SpeechSynthesis
- * read hard OT/NT names, places, theological terms, KJV archaisms, and Scripture references
- * cleanly, reverently, and without choppy punctuation errors — never altering displayed text.
+ * Tuned specifically against espeak-ng (used by both Kokoro-82M & Piper VITS) and OS SpeechSynthesis:
+ * - Avoids syllable hyphens ("-") inside single names so espeak-ng never inserts staccato primary stress on every syllable.
+ * - Avoids "-eh-" sequences that espeak-ng misreads as long /eɪ/.
+ * - Keeps words espeak-ng already pronounces cleanly raw (e.g. Nicodemus, sepulchre, Deuteronomy, Sinai, Ezekiel).
+ * - Strips inline timestamp chips ([data-sermon-timestamp]) and document citation chips ([data-doc-ref]) during Sermon Proof-Listening.
  */
 
 export interface PronunciationEntry {
@@ -39,221 +41,157 @@ export interface SpokenNoteSegment {
 }
 
 /**
- * Curated built-in Biblical pronunciation dictionary (175+ high-friction names, places,
- * theological terms, and KJV archaisms tuned for both Kokoro espeak-ng and OS TTS).
+ * Calibrated built-in Biblical pronunciation lexicon — smooth, unhyphenated phonetic forms
+ * strictly for names, places, theological terms, and KJV archaisms that espeak-ng / OS TTS misread.
  */
 export const BUILTIN_BIBLICAL_PRONUNCIATIONS: PronunciationEntry[] = [
     // --- Hard OT Personal Names & Genealogies ---
-    { word: 'Maher-shalal-hash-baz', spoken: 'May-her shah-lahl hash-baz', category: 'ot-name' },
-    { word: 'Mahershalalhashbaz', spoken: 'May-her shah-lahl hash-baz', category: 'ot-name' },
-    { word: 'Chedorlaomer', spoken: 'Ked-or-lay-oh-mer', category: 'ot-name' },
-    { word: 'Melchizedek', spoken: 'Mel-kiz-eh-dek', category: 'ot-name' },
-    { word: 'Melchisedec', spoken: 'Mel-kiz-eh-dek', category: 'ot-name' },
-    { word: 'Mephibosheth', spoken: 'Meh-fib-oh-sheth', category: 'ot-name' },
-    { word: 'Nebuchadnezzar', spoken: 'Neb-yoo-kad-nez-er', category: 'ot-name' },
-    { word: 'Nebuchadrezzar', spoken: 'Neb-yoo-kad-rez-er', category: 'ot-name' },
-    { word: 'Belteshazzar', spoken: 'Bel-teh-shaz-er', category: 'ot-name' },
-    { word: 'Belshazzar', spoken: 'Bel-shaz-er', category: 'ot-name' },
-    { word: 'Abednego', spoken: 'Ah-bed-nee-go', category: 'ot-name' },
-    { word: 'Abed-nego', spoken: 'Ah-bed-nee-go', category: 'ot-name' },
-    { word: 'Shadrach', spoken: 'Shay-drak', category: 'ot-name' },
-    { word: 'Meshach', spoken: 'Mee-shak', category: 'ot-name' },
-    { word: 'Jehoshaphat', spoken: 'Jeh-hosh-ah-fat', category: 'ot-name' },
-    { word: 'Sennacherib', spoken: 'Seh-nak-er-ib', category: 'ot-name' },
-    { word: 'Tiglath-pileser', spoken: 'Tig-lath pie-lee-zer', category: 'ot-name' },
-    { word: 'Artaxerxes', spoken: 'Ar-tah-zurk-seez', category: 'ot-name' },
-    { word: 'Ahasuerus', spoken: 'Ah-haz-yoo-ee-rus', category: 'ot-name' },
-    { word: 'Zerubbabel', spoken: 'Zeh-rub-ah-bel', category: 'ot-name' },
-    { word: 'Methuselah', spoken: 'Meh-thoo-zeh-lah', category: 'ot-name' },
-    { word: 'Lamech', spoken: 'Lay-mek', category: 'ot-name' },
-    { word: 'Mahalalel', spoken: 'Mah-hay-lah-lel', category: 'ot-name' },
-    { word: 'Mahalaleel', spoken: 'Mah-hay-lah-leel', category: 'ot-name' },
-    { word: 'Enoch', spoken: 'Ee-nok', category: 'ot-name' },
-    { word: 'Enosh', spoken: 'Ee-nosh', category: 'ot-name' },
-    { word: 'Eliezer', spoken: 'El-ee-ee-zer', category: 'ot-name' },
-    { word: 'Bezalel', spoken: 'Beh-zal-el', category: 'ot-name' },
-    { word: 'Bezaleel', spoken: 'Beh-zal-ee-el', category: 'ot-name' },
-    { word: 'Oholiab', spoken: 'Oh-hoh-lee-ab', category: 'ot-name' },
-    { word: 'Aholiab', spoken: 'Ah-hoh-lee-ab', category: 'ot-name' },
-    { word: 'Ahithophel', spoken: 'Ah-hith-oh-fel', category: 'ot-name' },
-    { word: 'Abimelech', spoken: 'Ah-bim-eh-lek', category: 'ot-name' },
-    { word: 'Adonijah', spoken: 'Ad-oh-nye-jah', category: 'ot-name' },
-    { word: 'Adoni-bezek', spoken: 'Ad-oh-nye bee-zek', category: 'ot-name' },
-    { word: 'Adoni-zedek', spoken: 'Ad-oh-nye zee-dek', category: 'ot-name' },
-    { word: 'Hezekiah', spoken: 'Hez-eh-kye-ah', category: 'ot-name' },
-    { word: 'Josiah', spoken: 'Joh-sye-ah', category: 'ot-name' },
-    { word: 'Jehoiakim', spoken: 'Jeh-hoy-ah-kim', category: 'ot-name' },
-    { word: 'Jehoiachin', spoken: 'Jeh-hoy-ah-kin', category: 'ot-name' },
-    { word: 'Zedekiah', spoken: 'Zed-eh-kye-ah', category: 'ot-name' },
-    { word: 'Rehoboam', spoken: 'Ree-oh-boh-am', category: 'ot-name' },
-    { word: 'Jeroboam', spoken: 'Jair-oh-boh-am', category: 'ot-name' },
-    { word: 'Manasseh', spoken: 'Mah-nas-eh', category: 'ot-name' },
-    { word: 'Ephraim', spoken: 'Ee-fray-im', category: 'ot-name' },
-    { word: 'Issachar', spoken: 'Is-ah-kar', category: 'ot-name' },
-    { word: 'Zebulun', spoken: 'Zeb-yoo-lun', category: 'ot-name' },
-    { word: 'Naphtali', spoken: 'Naf-tah-lye', category: 'ot-name' },
-    { word: 'Barzillai', spoken: 'Bar-zil-ay-eye', category: 'ot-name' },
-    { word: 'Shimei', spoken: 'Shim-ee-eye', category: 'ot-name' },
-    { word: 'Benaiah', spoken: 'Beh-nye-ah', category: 'ot-name' },
-    { word: 'Uzziah', spoken: 'Uh-zye-ah', category: 'ot-name' },
-    { word: 'Naaman', spoken: 'Nay-ah-man', category: 'ot-name' },
-    { word: 'Gehazi', spoken: 'Geh-hay-zye', category: 'ot-name' },
-    { word: 'Balaam', spoken: 'Bay-lam', category: 'ot-name' },
-    { word: 'Balak', spoken: 'Bay-lak', category: 'ot-name' },
-    { word: 'Phinehas', spoken: 'Fin-ee-has', category: 'ot-name' },
-    { word: 'Hophni', spoken: 'Hof-nye', category: 'ot-name' },
-    { word: 'Ichabod', spoken: 'Ik-ah-bod', category: 'ot-name' },
-    { word: 'Mordecai', spoken: 'Mor-deh-kye', category: 'ot-name' },
-    { word: 'Vashti', spoken: 'Vash-tye', category: 'ot-name' },
-    { word: 'Bathsheba', spoken: 'Bath-shee-bah', category: 'ot-name' },
-    { word: 'Uriah', spoken: 'Yoo-rye-ah', category: 'ot-name' },
-    { word: 'Jehoiada', spoken: 'Jeh-hoy-ah-dah', category: 'ot-name' },
-    { word: 'Athaliah', spoken: 'Ath-ah-lye-ah', category: 'ot-name' },
-    { word: 'Jehoash', spoken: 'Jeh-hoh-ash', category: 'ot-name' },
-    { word: 'Amoz', spoken: 'Ay-moz', category: 'ot-name' },
-    { word: 'Baruch', spoken: 'Bah-rook', category: 'ot-name' },
-    { word: 'Gedaliah', spoken: 'Ged-ah-lye-ah', category: 'ot-name' },
-    { word: 'Sanballat', spoken: 'San-bal-at', category: 'ot-name' },
-    { word: 'Tobiah', spoken: 'Toh-bye-ah', category: 'ot-name' },
-    { word: 'Elihu', spoken: 'Eh-lye-hyoo', category: 'ot-name' },
-    { word: 'Eliphaz', spoken: 'El-ih-faz', category: 'ot-name' },
-    { word: 'Zophar', spoken: 'Zoh-far', category: 'ot-name' },
-    { word: 'Bildad', spoken: 'Bil-dad', category: 'ot-name' },
+    { word: 'Maher-shalal-hash-baz', spoken: 'Maher shallahl hashbaz', category: 'ot-name' },
+    { word: 'Mahershalalhashbaz', spoken: 'Maher shallahl hashbaz', category: 'ot-name' },
+    { word: 'Chedorlaomer', spoken: 'Kedorlahomer', category: 'ot-name' },
+    { word: 'Melchizedek', spoken: 'Melkizzedek', category: 'ot-name' },
+    { word: 'Melchisedec', spoken: 'Melkizzedek', category: 'ot-name' },
+    { word: 'Mephibosheth', spoken: 'Mefibosheth', category: 'ot-name' },
+    { word: 'Nebuchadnezzar', spoken: 'Nebyookadnezzer', category: 'ot-name' },
+    { word: 'Nebuchadrezzar', spoken: 'Nebyookadrezzer', category: 'ot-name' },
+    { word: 'Belteshazzar', spoken: 'Belteshazzer', category: 'ot-name' },
+    { word: 'Belshazzar', spoken: 'Belshazzer', category: 'ot-name' },
+    { word: 'Abed-nego', spoken: 'Abednego', category: 'ot-name' },
+    { word: 'Shadrach', spoken: 'Shaydrak', category: 'ot-name' },
+    { word: 'Meshach', spoken: 'Meeshak', category: 'ot-name' },
+    { word: 'Jehoshaphat', spoken: 'Jehoshafat', category: 'ot-name' },
+    { word: 'Sennacherib', spoken: 'Sennakerib', category: 'ot-name' },
+    { word: 'Tiglath-pileser', spoken: 'Tiglath pyleezer', category: 'ot-name' },
+    { word: 'Artaxerxes', spoken: 'Artazurksees', category: 'ot-name' },
+    { word: 'Ahasuerus', spoken: 'Ahasyooerus', category: 'ot-name' },
+    { word: 'Zerubbabel', spoken: 'Zerubbabel', category: 'ot-name' },
+    { word: 'Lamech', spoken: 'Laymek', category: 'ot-name' },
+    { word: 'Mahalalel', spoken: 'Mahhaylahlel', category: 'ot-name' },
+    { word: 'Mahalaleel', spoken: 'Mahhaylahleel', category: 'ot-name' },
+    { word: 'Enoch', spoken: 'Eenok', category: 'ot-name' },
+    { word: 'Eliezer', spoken: 'Eleezer', category: 'ot-name' },
+    { word: 'Bezalel', spoken: 'Bezzalel', category: 'ot-name' },
+    { word: 'Bezaleel', spoken: 'Bezzaleel', category: 'ot-name' },
+    { word: 'Oholiab', spoken: 'Oholeeab', category: 'ot-name' },
+    { word: 'Aholiab', spoken: 'Aholeeab', category: 'ot-name' },
+    { word: 'Ahithophel', spoken: 'Ahithofel', category: 'ot-name' },
+    { word: 'Abimelech', spoken: 'Abimelek', category: 'ot-name' },
+    { word: 'Adonijah', spoken: 'Adonyjah', category: 'ot-name' },
+    { word: 'Adoni-bezek', spoken: 'Adonyee bezek', category: 'ot-name' },
+    { word: 'Adoni-zedek', spoken: 'Adonyee zedek', category: 'ot-name' },
+    { word: 'Jehoiakim', spoken: 'Jehoyakim', category: 'ot-name' },
+    { word: 'Jehoiachin', spoken: 'Jehoyakin', category: 'ot-name' },
+    { word: 'Rehoboam', spoken: 'Reeohboham', category: 'ot-name' },
+    { word: 'Jeroboam', spoken: 'Jairohboham', category: 'ot-name' },
+    { word: 'Ephraim', spoken: 'Eefrayim', category: 'ot-name' },
+    { word: 'Issachar', spoken: 'Issakar', category: 'ot-name' },
+    { word: 'Naphtali', spoken: 'Naftaly', category: 'ot-name' },
+    { word: 'Barzillai', spoken: 'Barzillayeye', category: 'ot-name' },
+    { word: 'Shimei', spoken: 'Shimeeeye', category: 'ot-name' },
+    { word: 'Benaiah', spoken: 'Bennyah', category: 'ot-name' },
+    { word: 'Uzziah', spoken: 'Uzzyah', category: 'ot-name' },
+    { word: 'Naaman', spoken: 'Nayahman', category: 'ot-name' },
+    { word: 'Gehazi', spoken: 'Gehazy', category: 'ot-name' },
+    { word: 'Balaam', spoken: 'Baylam', category: 'ot-name' },
+    { word: 'Phinehas', spoken: 'Finneehas', category: 'ot-name' },
+    { word: 'Hophni', spoken: 'Hofny', category: 'ot-name' },
+    { word: 'Ichabod', spoken: 'Ikabod', category: 'ot-name' },
+    { word: 'Mordecai', spoken: 'Mordeky', category: 'ot-name' },
+    { word: 'Vashti', spoken: 'Vashty', category: 'ot-name' },
+    { word: 'Uriah', spoken: 'Yooriyah', category: 'ot-name' },
+    { word: 'Jehoiada', spoken: 'Jehoyadah', category: 'ot-name' },
+    { word: 'Athaliah', spoken: 'Athalyah', category: 'ot-name' },
+    { word: 'Baruch', spoken: 'Bahrook', category: 'ot-name' },
+    { word: 'Gedaliah', spoken: 'Gedalyah', category: 'ot-name' },
+    { word: 'Sanballat', spoken: 'Sanballat', category: 'ot-name' },
+    { word: 'Elihu', spoken: 'Elyhyoo', category: 'ot-name' },
 
-    // --- Biblical Books & Prophets ---
-    { word: 'Habakkuk', spoken: 'Hah-bak-kuk', category: 'book' },
-    { word: 'Zephaniah', spoken: 'Zef-ah-nye-ah', category: 'book' },
-    { word: 'Zechariah', spoken: 'Zek-ah-rye-ah', category: 'book' },
-    { word: 'Haggai', spoken: 'Hag-eye', category: 'book' },
-    { word: 'Malachi', spoken: 'Mal-ah-kye', category: 'book' },
-    { word: 'Obadiah', spoken: 'Oh-bah-dye-ah', category: 'book' },
-    { word: 'Micah', spoken: 'My-kah', category: 'book' },
-    { word: 'Nahum', spoken: 'Nay-hum', category: 'book' },
-    { word: 'Hosea', spoken: 'Hoh-zay-ah', category: 'book' },
-    { word: 'Ezekiel', spoken: 'Eh-zee-kee-el', category: 'book' },
-    { word: 'Ecclesiastes', spoken: 'Eh-klee-zee-as-teez', category: 'book' },
-    { word: 'Deuteronomy', spoken: 'Doo-ter-on-oh-mee', category: 'book' },
-    { word: 'Leviticus', spoken: 'Leh-vit-ih-kus', category: 'book' },
-    { word: 'Philemon', spoken: 'Fye-lee-mon', category: 'book' },
-    { word: 'Colossians', spoken: 'Koh-losh-unz', category: 'book' },
-    { word: 'Thessalonians', spoken: 'Thes-ah-loh-nee-unz', category: 'book' },
-    { word: 'Philippians', spoken: 'Fih-lip-ee-unz', category: 'book' },
+    // --- Books & Prophets that TTS trips over ---
+    { word: 'Habakkuk', spoken: 'Habakkuk', category: 'book' },
+    { word: 'Zephaniah', spoken: 'Zefanyah', category: 'book' },
+    { word: 'Haggai', spoken: 'Haggy', category: 'book' },
+    { word: 'Nahum', spoken: 'Nayhum', category: 'book' },
+    { word: 'Philemon', spoken: 'Fyleemon', category: 'book' },
 
-    // --- NT Names, Leaders & Groups ---
-    { word: 'Nicodemus', spoken: 'Nik-oh-dee-mus', category: 'nt-name' },
-    { word: 'Zacchaeus', spoken: 'Zah-kee-us', category: 'nt-name' },
-    { word: 'Zaccheus', spoken: 'Zah-kee-us', category: 'nt-name' },
-    { word: 'Bartholomew', spoken: 'Bar-thol-oh-myoo', category: 'nt-name' },
-    { word: 'Thaddaeus', spoken: 'Thad-ee-us', category: 'nt-name' },
-    { word: 'Matthias', spoken: 'Mah-thye-us', category: 'nt-name' },
-    { word: 'Onesimus', spoken: 'Oh-nes-ih-mus', category: 'nt-name' },
-    { word: 'Epaphras', spoken: 'Ep-ah-fras', category: 'nt-name' },
-    { word: 'Epaphroditus', spoken: 'Eh-paf-roh-dye-tus', category: 'nt-name' },
-    { word: 'Tychicus', spoken: 'Tik-ih-kus', category: 'nt-name' },
-    { word: 'Aristarchus', spoken: 'Air-is-tar-kus', category: 'nt-name' },
-    { word: 'Gamaliel', spoken: 'Gah-may-lee-el', category: 'nt-name' },
-    { word: 'Caiaphas', spoken: 'Kye-ah-fas', category: 'nt-name' },
-    { word: 'Herodias', spoken: 'Heh-roh-dee-as', category: 'nt-name' },
-    { word: 'Salome', spoken: 'Sah-loh-mee', category: 'nt-name' },
-    { word: 'Archelaus', spoken: 'Ar-keh-lay-us', category: 'nt-name' },
-    { word: 'Quirinius', spoken: 'Kwih-rin-ee-us', category: 'nt-name' },
-    { word: 'Cyrenius', spoken: 'Sye-ree-nee-us', category: 'nt-name' },
-    { word: 'Eutychus', spoken: 'Yoo-tih-kus', category: 'nt-name' },
-    { word: 'Phoebe', spoken: 'Fee-bee', category: 'nt-name' },
-    { word: 'Phebe', spoken: 'Fee-bee', category: 'nt-name' },
-    { word: 'Aquila', spoken: 'Ah-kwil-ah', category: 'nt-name' },
-    { word: 'Stephanas', spoken: 'Stef-ah-nas', category: 'nt-name' },
-    { word: 'Trophimus', spoken: 'Trof-ih-mus', category: 'nt-name' },
-    { word: 'Phygelus', spoken: 'Fye-jee-lus', category: 'nt-name' },
-    { word: 'Hermogenes', spoken: 'Her-moj-eh-neez', category: 'nt-name' },
-    { word: 'Onesiphorus', spoken: 'On-eh-sif-oh-rus', category: 'nt-name' },
-    { word: 'Diotrephes', spoken: 'Dye-ot-reh-feez', category: 'nt-name' },
-    { word: 'Pharisee', spoken: 'Fair-ih-see', category: 'nt-name' },
-    { word: 'Pharisees', spoken: 'Fair-ih-seez', category: 'nt-name' },
-    { word: 'Sadducee', spoken: 'Sad-yoo-see', category: 'nt-name' },
-    { word: 'Sadducees', spoken: 'Sad-yoo-seez', category: 'nt-name' },
-    { word: 'Sanhedrin', spoken: 'San-hee-drin', category: 'nt-name' },
-    { word: 'Barabbas', spoken: 'Bah-rab-as', category: 'nt-name' },
-    { word: 'Bartimaeus', spoken: 'Bar-tih-mee-us', category: 'nt-name' },
-    { word: 'Jairus', spoken: 'Jye-rus', category: 'nt-name' },
+    // --- NT Names & Groups that TTS trips over ---
+    { word: 'Zacchaeus', spoken: 'Zakeeus', category: 'nt-name' },
+    { word: 'Zaccheus', spoken: 'Zakeeus', category: 'nt-name' },
+    { word: 'Thaddaeus', spoken: 'Thaddeeus', category: 'nt-name' },
+    { word: 'Matthias', spoken: 'Mathyas', category: 'nt-name' },
+    { word: 'Onesimus', spoken: 'Ohnessimus', category: 'nt-name' },
+    { word: 'Epaphras', spoken: 'Eppafras', category: 'nt-name' },
+    { word: 'Epaphroditus', spoken: 'Epafrodytus', category: 'nt-name' },
+    { word: 'Tychicus', spoken: 'Tikkikus', category: 'nt-name' },
+    { word: 'Aristarchus', spoken: 'Airistarkus', category: 'nt-name' },
+    { word: 'Gamaliel', spoken: 'Gamayleel', category: 'nt-name' },
+    { word: 'Caiaphas', spoken: 'Kyafas', category: 'nt-name' },
+    { word: 'Archelaus', spoken: 'Arkelayus', category: 'nt-name' },
+    { word: 'Quirinius', spoken: 'Kwirinius', category: 'nt-name' },
+    { word: 'Cyrenius', spoken: 'Syreenius', category: 'nt-name' },
+    { word: 'Eutychus', spoken: 'Yootikus', category: 'nt-name' },
+    { word: 'Phebe', spoken: 'Phoebe', category: 'nt-name' },
+    { word: 'Trophimus', spoken: 'Troffimus', category: 'nt-name' },
+    { word: 'Phygelus', spoken: 'Fyjeelus', category: 'nt-name' },
+    { word: 'Hermogenes', spoken: 'Hermojenees', category: 'nt-name' },
+    { word: 'Onesiphorus', spoken: 'Onessiforus', category: 'nt-name' },
+    { word: 'Diotrephes', spoken: 'Dyotrefees', category: 'nt-name' },
+    { word: 'Bartimaeus', spoken: 'Bartimeeus', category: 'nt-name' },
+    { word: 'Jairus', spoken: 'Jyrus', category: 'nt-name' },
 
-    // --- Biblical Places & Geography ---
-    { word: 'Gethsemane', spoken: 'Geth-sem-ah-nee', category: 'place' },
-    { word: 'Golgotha', spoken: 'Gol-goth-ah', category: 'place' },
-    { word: 'Capernaum', spoken: 'Kah-per-nay-um', category: 'place' },
-    { word: 'Bethsaida', spoken: 'Beth-say-ih-dah', category: 'place' },
-    { word: 'Chorazin', spoken: 'Koh-ray-zin', category: 'place' },
-    { word: 'Decapolis', spoken: 'Deh-kap-oh-lis', category: 'place' },
-    { word: 'Caesarea', spoken: 'Ses-ah-ree-ah', category: 'place' },
-    { word: 'Cesarea', spoken: 'Ses-ah-ree-ah', category: 'place' },
-    { word: 'Thessalonica', spoken: 'Thes-ah-loh-nye-kah', category: 'place' },
-    { word: 'Areopagus', spoken: 'Air-ee-op-ah-gus', category: 'place' },
-    { word: 'Laodicea', spoken: 'Lay-od-ih-see-ah', category: 'place' },
-    { word: 'Thyatira', spoken: 'Thye-ah-tye-rah', category: 'place' },
-    { word: 'Pergamum', spoken: 'Per-gah-mum', category: 'place' },
-    { word: 'Pergamos', spoken: 'Per-gah-mos', category: 'place' },
-    { word: 'Smyrna', spoken: 'Smur-nah', category: 'place' },
-    { word: 'Cenchreae', spoken: 'Sen-kree-ee', category: 'place' },
-    { word: 'Cenchrea', spoken: 'Sen-kree-ah', category: 'place' },
-    { word: 'Siloam', spoken: 'Sye-loh-am', category: 'place' },
-    { word: 'Bethesda', spoken: 'Beh-thez-dah', category: 'place' },
-    { word: 'Gabbatha', spoken: 'Gab-ah-thah', category: 'place' },
-    { word: 'Emmaus', spoken: 'Eh-may-us', category: 'place' },
-    { word: 'Sychar', spoken: 'Sye-kar', category: 'place' },
-    { word: 'Gadarenes', spoken: 'Gad-ah-reenz', category: 'place' },
-    { word: 'Gerasenes', spoken: 'Gair-ah-seenz', category: 'place' },
-    { word: 'Beersheba', spoken: 'Beer-shee-bah', category: 'place' },
-    { word: 'Beer-sheba', spoken: 'Beer-shee-bah', category: 'place' },
-    { word: 'Bethel', spoken: 'Beth-el', category: 'place' },
-    { word: 'Beth-el', spoken: 'Beth-el', category: 'place' },
-    { word: 'Shechem', spoken: 'Shek-em', category: 'place' },
-    { word: 'Kadesh-barnea', spoken: 'Kay-desh bar-nee-ah', category: 'place' },
-    { word: 'Euphrates', spoken: 'Yoo-fray-teez', category: 'place' },
-    { word: 'Canaan', spoken: 'Kay-nan', category: 'place' },
-    { word: 'Canaanite', spoken: 'Kay-nan-ite', category: 'place' },
-    { word: 'Canaanites', spoken: 'Kay-nan-ites', category: 'place' },
-    { word: 'Sinai', spoken: 'Sye-nye', category: 'place' },
-    { word: 'Horeb', spoken: 'Hoh-reb', category: 'place' },
-    { word: 'Moriah', spoken: 'Moh-rye-ah', category: 'place' },
-    { word: 'Kidron', spoken: 'Kid-ron', category: 'place' },
-    { word: 'Gehenna', spoken: 'Geh-hen-ah', category: 'place' },
-    { word: 'Chaldea', spoken: 'Kal-dee-ah', category: 'place' },
-    { word: 'Chaldeans', spoken: 'Kal-dee-unz', category: 'place' },
-    { word: 'Ephratah', spoken: 'Ef-rah-tah', category: 'place' },
-    { word: 'Ephrathah', spoken: 'Ef-rah-thah', category: 'place' },
-    { word: 'Paddan-aram', spoken: 'Pad-an ay-ram', category: 'place' },
-    { word: 'Padan-aram', spoken: 'Pay-dan ay-ram', category: 'place' },
+    // --- Biblical Places ---
+    { word: 'Gethsemane', spoken: 'Gethsemany', category: 'place' },
+    { word: 'Capernaum', spoken: 'Kapernayum', category: 'place' },
+    { word: 'Bethsaida', spoken: 'Bethsayidah', category: 'place' },
+    { word: 'Chorazin', spoken: 'Korayzin', category: 'place' },
+    { word: 'Caesarea', spoken: 'Sessareea', category: 'place' },
+    { word: 'Cesarea', spoken: 'Sessareea', category: 'place' },
+    { word: 'Thessalonica', spoken: 'Thessalonyka', category: 'place' },
+    { word: 'Areopagus', spoken: 'Aireopagus', category: 'place' },
+    { word: 'Laodicea', spoken: 'Layodiseea', category: 'place' },
+    { word: 'Thyatira', spoken: 'Thyatyra', category: 'place' },
+    { word: 'Cenchreae', spoken: 'Senkree', category: 'place' },
+    { word: 'Cenchrea', spoken: 'Senkreea', category: 'place' },
+    { word: 'Siloam', spoken: 'Syloham', category: 'place' },
+    { word: 'Gabbatha', spoken: 'Gabbatha', category: 'place' },
+    { word: 'Emmaus', spoken: 'Emmayus', category: 'place' },
+    { word: 'Sychar', spoken: 'Sykar', category: 'place' },
+    { word: 'Beersheba', spoken: 'Beersheeba', category: 'place' },
+    { word: 'Beer-sheba', spoken: 'Beersheeba', category: 'place' },
+    { word: 'Beth-el', spoken: 'Bethel', category: 'place' },
+    { word: 'Shechem', spoken: 'Shekkem', category: 'place' },
+    { word: 'Kadesh-barnea', spoken: 'Kaydesh barneea', category: 'place' },
+    { word: 'Moriah', spoken: 'Moryah', category: 'place' },
+    { word: 'Chaldea', spoken: 'Kaldeea', category: 'place' },
+    { word: 'Chaldeans', spoken: 'Kaldeeans', category: 'place' },
+    { word: 'Ephratah', spoken: 'Efratah', category: 'place' },
+    { word: 'Ephrathah', spoken: 'Efrathah', category: 'place' },
+    { word: 'Paddan-aram', spoken: 'Paddan ayram', category: 'place' },
+    { word: 'Padan-aram', spoken: 'Paydan ayram', category: 'place' },
 
     // --- Sacred / Liturgical / Theological Terms ---
-    { word: 'Yahweh', spoken: 'Yah-way', category: 'theology' },
-    { word: 'Yeshua', spoken: 'Yeh-shoo-ah', category: 'theology' },
-    { word: 'Elohim', spoken: 'El-oh-heem', category: 'theology' },
-    { word: 'Adonai', spoken: 'Ad-oh-nye', category: 'theology' },
-    { word: 'Sabaoth', spoken: 'Sab-ay-oth', category: 'theology' },
-    { word: 'Shaddai', spoken: 'Shah-dye', category: 'theology' },
-    { word: 'Sheol', spoken: 'Shee-ohl', category: 'theology' },
-    { word: 'Abaddon', spoken: 'Ah-bad-on', category: 'theology' },
-    { word: 'Apollyon', spoken: 'Ah-pol-yon', category: 'theology' },
-    { word: 'Cherubim', spoken: 'Chair-oo-bim', category: 'theology' },
-    { word: 'Seraphim', spoken: 'Sair-ah-fim', category: 'theology' },
-    { word: 'Nephilim', spoken: 'Nef-ih-lim', category: 'theology' },
-    { word: 'Leviathan', spoken: 'Leh-vye-ah-than', category: 'theology' },
-    { word: 'Behemoth', spoken: 'Beh-hee-moth', category: 'theology' },
-    { word: 'Urim', spoken: 'Oo-rim', category: 'theology' },
-    { word: 'Thummim', spoken: 'Thum-im', category: 'theology' },
-    { word: 'Ephod', spoken: 'Ee-fod', category: 'theology' },
-    { word: 'Shofar', spoken: 'Shoh-far', category: 'theology' },
-    { word: 'Maranatha', spoken: 'Mair-ah-nath-ah', category: 'theology' },
-    { word: 'Higgaion', spoken: 'Hig-ay-on', category: 'theology' },
-    { word: 'Maschil', spoken: 'Mas-keel', category: 'theology' },
-    { word: 'Michtam', spoken: 'Mik-tam', category: 'theology' },
-    { word: 'Neginoth', spoken: 'Neg-ih-noth', category: 'theology' },
-    { word: 'Sheminith', spoken: 'Shem-ih-nith', category: 'theology' },
-    { word: 'Shiggaion', spoken: 'Shig-ay-on', category: 'theology' },
-    { word: 'Gittith', spoken: 'Git-tith', category: 'theology' },
-    { word: 'Alamoth', spoken: 'Al-ah-moth', category: 'theology' },
-    { word: 'Tetrarch', spoken: 'Tet-rark', category: 'theology' },
-    { word: 'Praetorium', spoken: 'Pree-tor-ee-um', category: 'theology' },
+    { word: 'Yahweh', spoken: 'Yahway', category: 'theology' },
+    { word: 'Yeshua', spoken: 'Yeshooa', category: 'theology' },
+    { word: 'Elohim', spoken: 'Eloheem', category: 'theology' },
+    { word: 'Adonai', spoken: 'Adony', category: 'theology' },
+    { word: 'Sabaoth', spoken: 'Sabbayoth', category: 'theology' },
+    { word: 'Shaddai', spoken: 'Shaddy', category: 'theology' },
+    { word: 'Sheol', spoken: 'Sheeohl', category: 'theology' },
+    { word: 'Cherubim', spoken: 'Cherroobim', category: 'theology' },
+    { word: 'Seraphim', spoken: 'Serrafim', category: 'theology' },
+    { word: 'Nephilim', spoken: 'Neffilim', category: 'theology' },
+    { word: 'Urim', spoken: 'Oorim', category: 'theology' },
+    { word: 'Thummim', spoken: 'Thummim', category: 'theology' },
+    { word: 'Ephod', spoken: 'Eefod', category: 'theology' },
+    { word: 'Shofar', spoken: 'Shohfar', category: 'theology' },
+    { word: 'Maranatha', spoken: 'Mairahnatha', category: 'theology' },
+    { word: 'Higgaion', spoken: 'Higgayon', category: 'theology' },
+    { word: 'Maschil', spoken: 'Maskeel', category: 'theology' },
+    { word: 'Michtam', spoken: 'Miktam', category: 'theology' },
+    { word: 'Neginoth', spoken: 'Negginoth', category: 'theology' },
+    { word: 'Sheminith', spoken: 'Shemminith', category: 'theology' },
+    { word: 'Shiggaion', spoken: 'Shiggayon', category: 'theology' },
+    { word: 'Gittith', spoken: 'Gittith', category: 'theology' },
+    { word: 'Tetrarch', spoken: 'Tetrark', category: 'theology' },
 
     // --- KJV / Early Modern English Archaisms ---
     { word: 'saith', spoken: 'seth', category: 'kjv-archaic' },
@@ -261,36 +199,34 @@ export const BUILTIN_BIBLICAL_PRONUNCIATIONS: PronunciationEntry[] = [
     { word: 'shewed', spoken: 'showed', category: 'kjv-archaic' },
     { word: 'sheweth', spoken: 'showeth', category: 'kjv-archaic' },
     { word: 'shewing', spoken: 'showing', category: 'kjv-archaic' },
-    { word: 'shewbread', spoken: 'show-bread', category: 'kjv-archaic' },
+    { word: 'shewbread', spoken: 'showbread', category: 'kjv-archaic' },
     { word: 'victuals', spoken: 'vittles', category: 'kjv-archaic' },
     { word: 'draught', spoken: 'draft', category: 'kjv-archaic' },
-    { word: 'sepulchre', spoken: 'sep-ul-ker', category: 'kjv-archaic' },
-    { word: 'sepulchres', spoken: 'sep-ul-kers', category: 'kjv-archaic' },
-    { word: 'eschew', spoken: 'es-choo', category: 'kjv-archaic' },
-    { word: 'eschewed', spoken: 'es-chood', category: 'kjv-archaic' },
-    { word: 'escheweth', spoken: 'es-choo-eth', category: 'kjv-archaic' },
-    { word: 'bewrayeth', spoken: 'be-ray-eth', category: 'kjv-archaic' },
+    { word: 'eschew', spoken: 'eschoo', category: 'kjv-archaic' },
+    { word: 'eschewed', spoken: 'eschood', category: 'kjv-archaic' },
+    { word: 'escheweth', spoken: 'eschooeth', category: 'kjv-archaic' },
+    { word: 'bewrayeth', spoken: 'berayeth', category: 'kjv-archaic' },
     { word: 'bruit', spoken: 'broot', category: 'kjv-archaic' },
     { word: 'cruse', spoken: 'krooz', category: 'kjv-archaic' },
-    { word: 'habergeon', spoken: 'hab-er-jun', category: 'kjv-archaic' },
+    { word: 'habergeon', spoken: 'habberjun', category: 'kjv-archaic' },
     { word: 'hough', spoken: 'hock', category: 'kjv-archaic' },
     { word: 'houghed', spoken: 'hocked', category: 'kjv-archaic' },
     { word: 'knop', spoken: 'nop', category: 'kjv-archaic' },
     { word: 'knops', spoken: 'nops', category: 'kjv-archaic' },
-    { word: 'laver', spoken: 'lay-ver', category: 'kjv-archaic' },
-    { word: 'mitre', spoken: 'my-ter', category: 'kjv-archaic' },
-    { word: 'ouches', spoken: 'ow-chez', category: 'kjv-archaic' },
-    { word: 'psaltery', spoken: 'sawl-ter-ee', category: 'kjv-archaic' },
-    { word: 'rereward', spoken: 'rear-ward', category: 'kjv-archaic' },
-    { word: 'savour', spoken: 'say-ver', category: 'kjv-archaic' },
-    { word: 'savoury', spoken: 'say-ver-ee', category: 'kjv-archaic' },
-    { word: 'stacte', spoken: 'stak-tee', category: 'kjv-archaic' },
-    { word: 'taches', spoken: 'tatch-ez', category: 'kjv-archaic' },
+    { word: 'laver', spoken: 'layver', category: 'kjv-archaic' },
+    { word: 'mitre', spoken: 'myter', category: 'kjv-archaic' },
+    { word: 'ouches', spoken: 'owchez', category: 'kjv-archaic' },
+    { word: 'psaltery', spoken: 'sawltery', category: 'kjv-archaic' },
+    { word: 'rereward', spoken: 'rearward', category: 'kjv-archaic' },
+    { word: 'savour', spoken: 'sayver', category: 'kjv-archaic' },
+    { word: 'savoury', spoken: 'sayvery', category: 'kjv-archaic' },
+    { word: 'stacte', spoken: 'staktee', category: 'kjv-archaic' },
+    { word: 'taches', spoken: 'tatchez', category: 'kjv-archaic' },
     { word: 'trow', spoken: 'troh', category: 'kjv-archaic' },
-    { word: 'usury', spoken: 'yoo-zhur-ee', category: 'kjv-archaic' },
+    { word: 'usury', spoken: 'yoozhury', category: 'kjv-archaic' },
     { word: 'wont', spoken: 'wohnt', category: 'kjv-archaic' },
     { word: 'yea', spoken: 'yay', category: 'kjv-archaic' },
-    { word: 'choler', spoken: 'kol-er', category: 'kjv-archaic' },
+    { word: 'choler', spoken: 'koller', category: 'kjv-archaic' },
     { word: 'kine', spoken: 'kyne', category: 'kjv-archaic' },
 ];
 
@@ -298,10 +234,6 @@ function escapeRegex(str: string): string {
     return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/**
- * Expands scripture references inside prose (e.g. "Rom 8:28-30" -> "Romans, chapter 8, verses 28 through 30")
- * so neural TTS never misreads "3:16" as a clock time ("three sixteen").
- */
 const BOOK_ABBREV_EXPANSIONS: Record<string, string> = {
     gen: 'Genesis', ex: 'Exodus', exo: 'Exodus', lev: 'Leviticus', num: 'Numbers', deut: 'Deuteronomy',
     josh: 'Joshua', judg: 'Judges', '1 sam': 'First Samuel', '2 sam': 'Second Samuel',
@@ -317,16 +249,31 @@ const BOOK_ABBREV_EXPANSIONS: Record<string, string> = {
     '1 jn': 'First John', '2 jn': 'Second John', '3 jn': 'Third John', rev: 'Revelation',
 };
 
+const KNOWN_BIBLE_BOOKS = new Set<string>([
+    ...Object.keys(BOOK_ABBREV_EXPANSIONS),
+    'genesis', 'exodus', 'leviticus', 'numbers', 'deuteronomy', 'joshua', 'judges', 'ruth',
+    '1 samuel', '2 samuel', '1 kings', '2 kings', '1 chronicles', '2 chronicles', 'ezra', 'nehemiah', 'esther',
+    'job', 'psalm', 'psalms', 'proverbs', 'ecclesiastes', 'song of solomon', 'song of songs', 'canticles',
+    'isaiah', 'jeremiah', 'lamentations', 'ezekiel', 'daniel', 'hosea', 'joel', 'amos', 'obadiah', 'jonah',
+    'micah', 'nahum', 'habakkuk', 'zephaniah', 'haggai', 'zechariah', 'malachi',
+    'matthew', 'mark', 'luke', 'john', 'acts', 'romans', '1 corinthians', '2 corinthians', 'galatians',
+    'ephesians', 'philippians', 'colossians', '1 thessalonians', '2 thessalonians', '1 timothy', '2 timothy',
+    'titus', 'philemon', 'hebrews', 'james', '1 peter', '2 peter', '1 john', '2 john', '3 john', 'jude', 'revelation',
+]);
+
 function expandInlineScriptureRefsForSpeech(text: string): string {
     return text.replace(
         /\b((?:[123]\s*)?[A-Za-z]+)\.?\s+(\d+):(\d+)(?:[-–—](\d+))?\b/g,
-        (_full, rawBook, ch, v1, v2) => {
+        (full, rawBook, ch, v1, v2) => {
             const key = rawBook.trim().toLowerCase().replace(/\s+/g, ' ');
+            if (!KNOWN_BIBLE_BOOKS.has(key)) {
+                return full;
+            }
             const expandedBook = BOOK_ABBREV_EXPANSIONS[key] || rawBook
                 .replace(/^1\s+/, 'First ')
                 .replace(/^2\s+/, 'Second ')
                 .replace(/^3\s+/, 'Third ');
-            if (expandedBook === 'Psalm' || expandedBook === 'Psalms') {
+            if (expandedBook.toLowerCase() === 'psalm' || expandedBook.toLowerCase() === 'psalms') {
                 return v2
                     ? `Psalm ${ch}, verses ${v1} through ${v2}`
                     : `Psalm ${ch}, verse ${v1}`;
@@ -347,20 +294,18 @@ export function normalizeTextForBiblicalTTS(rawText: string, options: TtsNormali
     const selahMode: SelahHandling = options.selahMode ?? 'pause';
 
     let text = rawText
-        // Remove pilcrows, Strong's tags, footnote superscripts/brackets
         .replace(/¶/g, ' ')
         .replace(/<[HG]\d+>/gi, '')
         .replace(/\[\s*[a-z0-9]{1,3}\s*\]/gi, '')
         .replace(/\{[^}]*\}/g, '')
         .replace(/[¹²³⁴⁵⁶⁷⁸⁹⁰]+/g, '')
-        // Remove clickable timestamp glyphs from sermon notes
+        // Strip clickable sermon timestamp chips & study document citation glyphs
         .replace(/⏱\s*\d{1,2}:\d{2}(?::\d{2})?/g, '')
-        // Normalize curly quotes & dashes
+        .replace(/(?:📄|📖|🎞|📊|🖼|📑)\s*(?:p\.\s*\d+|Ch\.\s*\d+|Slide\s*\d+|Row\s*\d+|§\s*\S+)/gi, '')
         .replace(/[‘’]/g, "'")
         .replace(/[“”]/g, '"')
         .replace(/\s*—\s*/g, ', ')
         .replace(/\s*--\s*/g, ', ')
-        // Normalize all-caps divine names / headings so TTS doesn't spell out L-O-R-D or shout
         .replace(/\bLORD'S\b/g, "Lord's")
         .replace(/\bLORD\b/g, 'Lord')
         .replace(/\bGOD'S\b/g, "God's")
@@ -371,22 +316,20 @@ export function normalizeTextForBiblicalTTS(rawText: string, options: TtsNormali
         .replace(/\bHOLINESS TO THE LORD\b/g, 'Holiness to the Lord')
         .replace(/\bI AM THAT I AM\b/g, 'I Am That I Am')
         .replace(/\bI AM\b/g, 'I Am')
-        .replace(/\bMENE, MENE, TEKEL, UPHARSIN\b/g, 'Mee-nee, Mee-nee, Tee-kel, Yoo-far-sin');
+        .replace(/\bMENE, MENE, TEKEL, UPHARSIN\b/g, 'Meenee, Meenee, Teekel, Yoofarsin');
 
-    // Handle Selah liturgically
     if (selahMode === 'skip') {
         text = text.replace(/\bSelah\.?/gi, '');
     } else if (selahMode === 'pause') {
         text = text.replace(/\s*\bSelah\.?/gi, ' ...');
     } else {
-        text = text.replace(/\s*\bSelah\.?/gi, ' ... Say-lah.');
+        text = text.replace(/\s*\bSelah\.?/gi, ' ... Saylah.');
     }
 
     if (options.expandScriptureRefs) {
         text = expandInlineScriptureRefsForSpeech(text);
     }
 
-    // Build merged lookup map: User Custom Pronunciations override Built-In entries!
     const mergedMap = new Map<string, string>();
     for (const entry of BUILTIN_BIBLICAL_PRONUNCIATIONS) {
         if (entry.word && entry.spoken) {
@@ -403,7 +346,6 @@ export function normalizeTextForBiblicalTTS(rawText: string, options: TtsNormali
         }
     }
 
-    // Sort longest terms first so compound hyphenated names match before substrings
     const sortedWords = Array.from(mergedMap.keys()).sort((a, b) => b.length - a.length);
     if (sortedWords.length > 0) {
         const pattern = new RegExp(`\\b(${sortedWords.map(escapeRegex).join('|')})('s)?\\b`, 'gi');
@@ -414,7 +356,6 @@ export function normalizeTextForBiblicalTTS(rawText: string, options: TtsNormali
         });
     }
 
-    // Punctuation cadence polish: clean spacing after punctuation, collapse whitespace
     text = text
         .replace(/\s+([,.;:!?])/g, '$1')
         .replace(/([,;:])(?=[A-Za-z])/g, '$1 ')
@@ -424,9 +365,6 @@ export function normalizeTextForBiblicalTTS(rawText: string, options: TtsNormali
     return text;
 }
 
-/**
- * Formats a chapter announcement naturally ("Psalm 23", "First Corinthians, Chapter 13").
- */
 export function formatChapterAnnouncement(book: string, chapter: number): string {
     const spokenBook = book
         .replace(/^1\s+/, 'First ')
@@ -438,10 +376,6 @@ export function formatChapterAnnouncement(book: string, chapter: number): string
     return `${spokenBook}, chapter ${chapter}.`;
 }
 
-/**
- * Prepares a single Bible verse with sentence-aware breathing pause metadata so
- * multi-verse Paul sentences flow seamlessly while completed sentences & paragraphs breathe calmly.
- */
 export function prepareVerseForTTS(
     verseNumber: number,
     rawText: string,
@@ -455,7 +389,7 @@ export function prepareVerseForTTS(
     const endsColonOrSemi = /[;:]["'”’)]*$/.test(trimmed);
     const hasSelahPause = opts.selahMode !== 'skip' && /\bSelah\b/i.test(rawText);
 
-    let pauseAfterMs = 130; // Smooth open-clause continuation (e.g. Ephesians 1:3-14)
+    let pauseAfterMs = 130;
     if (hasSelahPause && opts.selahMode === 'pause') {
         pauseAfterMs = 1100;
     } else if (isParagraphBreak) {
@@ -475,11 +409,6 @@ export function prepareVerseForTTS(
     };
 }
 
-/**
- * Converts a Tiptap Sermon Note (HTML + title) into clean, ordered spoken segments for
- * Sermon Proof-Listening, distinguishing Scripture blockquotes from preacher prose and
- * calculating estimated preach duration (~135 words per minute).
- */
 export function prepareSermonNoteForTTS(
     title: string,
     html: string,
@@ -503,16 +432,17 @@ export function prepareSermonNoteForTTS(
         }
     }
 
-    // Parse HTML safely in browser DOM (or regex fallback in Node test harness)
     if (typeof document !== 'undefined') {
         const container = document.createElement('div');
         container.innerHTML = html || '';
+
+        // Strip inline clickable timestamp chips and document citation chips before extracting speech text
+        container.querySelectorAll('[data-sermon-timestamp], [data-doc-ref]').forEach((chip) => chip.remove());
 
         const blocks = container.querySelectorAll('h1, h2, h3, h4, p, li, blockquote');
         const visited = new Set<Element>();
 
         blocks.forEach((el) => {
-            // Skip nested <p> inside <blockquote> or <li> already captured by parent blockquote
             if (el.closest('blockquote') && el.tagName !== 'BLOCKQUOTE') return;
             if (visited.has(el)) return;
             visited.add(el);
@@ -542,6 +472,7 @@ export function prepareSermonNoteForTTS(
         });
     } else {
         const stripped = (html || '')
+            .replace(/<span[^>]*data-(?:sermon-timestamp|doc-ref)[^>]*>.*?<\/span>/gi, ' ')
             .replace(/<\/(p|div|h[1-6]|li|blockquote)>/gi, '\n')
             .replace(/<[^>]+>/g, ' ')
             .split('\n')
@@ -568,9 +499,6 @@ export function prepareSermonNoteForTTS(
     return { segments, totalWords, estimatedPreachMinutes };
 }
 
-/**
- * Standard "Biblical Pronunciation Torture Test" sentences for live user audition & E2E verification.
- */
 export const BIBLICAL_AUDITION_GAUNTLET = [
     {
         label: 'Psalm 23 (Cadence & LORD)',

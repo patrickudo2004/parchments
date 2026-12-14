@@ -31,10 +31,11 @@ import {
 
 interface BibleReaderProps {
     isIndependent?: boolean;
+    isMiniEmbedded?: boolean;
     hideSearchButton?: boolean;
 }
 
-export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false, hideSearchButton = false }) => {
+export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false, isMiniEmbedded = false, hideSearchButton = false }) => {
     const {
         bibleFocus,
         mainVersion,
@@ -217,9 +218,9 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
         };
     }, [interlinearEnabled, book, chapter, mainVersion]);
 
-    // Sync with bibleFocus from global store (only if NOT independent)
+    // Sync with bibleFocus from global store (active in normal sidebar AND Mini Mode embedded reader; skipped only in independent popout)
     useEffect(() => {
-        if (bibleFocus && !isIndependent) {
+        if (bibleFocus && (!isIndependent || isMiniEmbedded)) {
             setBook(bibleFocus.book);
             setChapter(bibleFocus.chapter);
 
@@ -230,7 +231,7 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                 }, 100);
             }
         }
-    }, [bibleFocus, isIndependent]);
+    }, [bibleFocus, isIndependent, isMiniEmbedded]);
 
     // Clear selection on Escape key
     useEffect(() => {

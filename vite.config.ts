@@ -16,10 +16,18 @@ const ALL_ORT_FILES = [
   'ort-wasm-simd-threaded.jsep.wasm',
   'ort-wasm-simd-threaded.mjs',
   'ort-wasm-simd-threaded.wasm',
-  'ort-wasm-simd.wasm',
-  'ort-wasm-threaded.wasm',
-  'ort-wasm.wasm',
 ]
+
+function resolveOrtWasmEntry(): string {
+  const candidates = [
+    path.resolve(__dirname, 'node_modules/@huggingface/transformers/node_modules/onnxruntime-web/dist/ort.wasm.min.mjs'),
+    path.resolve(__dirname, 'node_modules/onnxruntime-web/dist/ort.wasm.min.mjs'),
+  ]
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c
+  }
+  return 'onnxruntime-web'
+}
 
 function findOrtFile(fileName: string): string | null {
   for (const dir of ORT_SOURCE_DIRS) {
@@ -80,6 +88,14 @@ export default defineConfig({
   server: {
     port: 3000,
     host: '127.0.0.1',
+    strictPort: true,
+    headers: {
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Embedder-Policy': 'credentialless',
+    },
+    watch: {
+      ignored: ['**/src-tauri/**'],
+    },
   },
   worker: {
     format: 'es',
@@ -93,6 +109,8 @@ export default defineConfig({
       '@/hooks': path.resolve(__dirname, './src/hooks'),
       '@/types': path.resolve(__dirname, './src/types'),
       '@/styles': path.resolve(__dirname, './src/styles'),
+      // Align Piper & Kokoro onto the exact same onnxruntime-web v1.22 WASM ABI
+      'onnxruntime-web': resolveOrtWasmEntry(),
       // Polyfill aliases
       events: 'events',
     },

@@ -2,6 +2,8 @@ mod sync_server;
 
 use sync_server::{SharedSyncState, SyncState};
 use std::sync::{Arc, Mutex};
+use tauri::Manager;
+use tauri_plugin_fs::FsExt;
 
 // --------------------------------------------------------------------------
 // Tauri commands — Local Sync Server
@@ -236,34 +238,150 @@ fn get_sync_document_state(
 }
 
 // --------------------------------------------------------------------------
-// Tauri commands — External links (update downloads, release notes)
+// Tauri commands — Native Window Opacity, Local Media/Book Scope & RSS Fetch
 // --------------------------------------------------------------------------
 
-/// Opens an allow-listed HTTPS URL in the user's default browser.
-/// WebViews ignore `target="_blank"`, so update "Download" links did nothing on desktop.
+#[cfg(target_os = "windows")]
+mod win_opacity {
+    const GWL_EXSTYLE: i32 = -20;
+    const WS_EX_LAYERED: isize = 0x0008_0000;
+    const LWA_ALPHA: u32 = 0x0000_0002;
+
+    extern "system" {
+        fn GetWindowLongPtrW(hwnd: isize, n_index: i32) -> isize;
+        fn SetWindowLongPtrW(hwnd: isize, n_index: i32, dw_new_long: isize) -> isize;
+        fn SetLayeredWindowAttributes(hwnd: isize, cr_key: u32, b_alpha: u8, dw_flags: u32) -> i32;
+    }
+
+    pub fn apply(hwnd: isize, opacity: f64) {
+        let clamped = opacity.clamp(0.35, 1.0);
+        unsafe {
+            let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            if clamped >= 0.995 {
+                if (ex_style & WS_EX_LAYERED) != 0 {
+                    SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+                    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style & !WS_EX_LAYERED);
+                }
+            } else {
+                if (ex_style & WS_EX_LAYERED) == 0 {
+                    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style | WS_EX_LAYERED);
+                }
+                let alpha = (clamped * 255.0).round() as u8;
+                SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn set_window_opacity(window: tauri::WebviewWindow, opacity: f64) -> Result<bool, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let hwnd = window.hwnd().map_err(|e| e.to_string())?;
+        win_opacity::apply(hwnd.0 as isize, opacity);
+        return Ok(true);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (window, opacity);
+        Ok(false)
+    }
+}
+
+/// Grants Tauri assetProtocol & fs read access to a user-selected local media/book file on any drive.
+#[tauri::command]
+fn allow_media_file(app: tauri::AppHandle, path: String) -> Result<bool, String> {
+    let p = std::path::PathBuf::from(&path);
+    if !p.exists() || !p.is_file() {
+        return Err("Selected file does not exist".into());
+    }
+    app.asset_protocol_scope()
+        .allow_file(&p)
+        .map_err(|e| format!("Failed to grant asset scope: {}", e))?;
+    let _ = app.fs_scope().allow_file(&p);
+    Ok(true)
+}
+
+/// Opens a local sermon media/document file in the OS default player/viewer (fallback for unsupported codecs).
+#[tauri::command]
+fn open_local_file_externally(path: String) -> Result<(), String> {
+    let p = std::path::PathBuf::from(&path);
+    if !p.exists() || !p.is_file() {
+        return Err("File not found".into());
+    }
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    const ALLOWED_EXTS: &[&str] = &[
+        "mp4", "m4v", "webm", "mov", "mkv", "avi", "wmv",
+        "mp3", "m4a", "aac", "wav", "ogg", "opus", "flac",
+        "pdf", "epub", "docx", "pptx", "odp", "txt", "md", "rtf",
+        "png", "jpg", "jpeg", "webp", "svg", "gif",
+    ];
+    if !ALLOWED_EXTS.contains(&ext.as_str()) {
+        return Err("Unsupported file extension for external open".into());
+    }
+
+    #[cfg(target_os = "windows")]
+    let result = std::process::Command::new("explorer.exe").arg(&p).spawn();
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg(&p).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = std::process::Command::new("xdg-open").arg(&p).spawn();
+
+    result.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Fetches a public HTTPS Podcast RSS feed or iTunes Lookup JSON without browser CORS blocks.
+#[tauri::command]
+async fn fetch_rss_feed(url: String) -> Result<String, String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
+        return Err("Only HTTP(S) feed URLs are allowed".into());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .user_agent("Parchments/0.3.0")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client.get(trimmed).send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+    if bytes.len() > 3 * 1024 * 1024 {
+        return Err("Feed exceeds 3 MB safety limit".into());
+    }
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+// --------------------------------------------------------------------------
+// Tauri commands — External links (update downloads, release notes, sermon streams)
+// --------------------------------------------------------------------------
+
+/// Opens a safe HTTPS URL in the user's default browser.
+/// WebViews ignore `target="_blank"`, so external links require native launch on desktop.
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
-    const ALLOWED_PREFIXES: [&str; 3] = [
-        "https://github.com/patrickudo2004/parchments",
-        "https://api.github.com/repos/patrickudo2004/parchments",
-        "https://parchments.vercel.app",
-    ];
-    if !ALLOWED_PREFIXES.iter().any(|p| url.starts_with(p)) {
-        return Err("URL not permitted".into());
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
+        return Err("Only HTTP(S) URLs are permitted".into());
     }
-    if url.chars().any(|c| c.is_whitespace() || c == '"' || c == '\'' || c == '&' || c == '|' || c == '^') {
+    if trimmed.chars().any(|c| c.is_whitespace() || c == '"' || c == '\'' || c == '|' || c == '^' || c == ';' || c == '`') {
         return Err("URL contains disallowed characters".into());
     }
 
     #[cfg(target_os = "windows")]
     let result = std::process::Command::new("rundll32")
         .arg("url.dll,FileProtocolHandler")
-        .arg(&url)
+        .arg(trimmed)
         .spawn();
     #[cfg(target_os = "macos")]
-    let result = std::process::Command::new("open").arg(&url).spawn();
+    let result = std::process::Command::new("open").arg(trimmed).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]
-    let result = std::process::Command::new("xdg-open").arg(&url).spawn();
+    let result = std::process::Command::new("xdg-open").arg(trimmed).spawn();
 
     result.map(|_| ()).map_err(|e| e.to_string())
 }
@@ -307,6 +425,10 @@ pub fn run() {
             native_transcribe_chunk,
             get_sync_document_state,
             open_external_url,
+            set_window_opacity,
+            allow_media_file,
+            open_local_file_externally,
+            fetch_rss_feed,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

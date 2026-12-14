@@ -10,6 +10,11 @@ export type KokoroVoiceId =
     | 'bf_emma'
     | 'af_bella';
 
+export type PiperVoiceId =
+    | 'en_US-lessac-medium'
+    | 'en_GB-alan-medium'
+    | 'en_US-ryan-medium';
+
 export interface CuratedNarratorVoice {
     id: KokoroVoiceId;
     name: string;
@@ -18,18 +23,33 @@ export interface CuratedNarratorVoice {
     tone: string;
 }
 
+export interface CuratedPiperVoice {
+    id: PiperVoiceId;
+    name: string;
+    accent: 'British' | 'American';
+    gender: 'Male' | 'Female';
+    tone: string;
+    approxMb: number;
+}
+
 export const CURATED_KOKORO_VOICES: CuratedNarratorVoice[] = [
-    { id: 'bm_george', name: 'George', accent: 'British', gender: 'Male', tone: 'Classic reverent narrator' },
-    { id: 'am_michael', name: 'Michael', accent: 'American', gender: 'Male', tone: 'Warm, calm study voice' },
+    { id: 'af_heart', name: 'Heart', accent: 'American', gender: 'Female', tone: 'Grade-A flagship · gentle, lyrical clarity' },
+    { id: 'am_michael', name: 'Michael', accent: 'American', gender: 'Male', tone: 'Warm, steady study narrator' },
+    { id: 'bm_george', name: 'George', accent: 'British', gender: 'Male', tone: 'Classic reverent British cadence' },
+    { id: 'bf_emma', name: 'Emma', accent: 'British', gender: 'Female', tone: 'Serene devotional British voice' },
     { id: 'am_fenrir', name: 'Fenrir', accent: 'American', gender: 'Male', tone: 'Deep narrative baritone' },
-    { id: 'af_heart', name: 'Heart', accent: 'American', gender: 'Female', tone: 'Gentle, lyrical clarity' },
-    { id: 'bf_emma', name: 'Emma', accent: 'British', gender: 'Female', tone: 'Serene devotional cadence' },
-    { id: 'af_bella', name: 'Bella', accent: 'American', gender: 'Female', tone: 'Expressive prose & notes' },
+    { id: 'af_bella', name: 'Bella', accent: 'American', gender: 'Female', tone: 'Expressive prose & sermon notes' },
 ];
 
-export type AudioEnginePreference = 'auto' | 'kokoro' | 'os';
+export const CURATED_PIPER_VOICES: CuratedPiperVoice[] = [
+    { id: 'en_US-lessac-medium', name: 'Lessac', accent: 'American', gender: 'Female', tone: 'Ultra-fast, crystal-clear daily reader', approxMb: 60 },
+    { id: 'en_GB-alan-medium', name: 'Alan', accent: 'British', gender: 'Male', tone: 'Classic calm British Scripture voice', approxMb: 60 },
+    { id: 'en_US-ryan-medium', name: 'Ryan', accent: 'American', gender: 'Male', tone: 'Warm male narrator for study & sermons', approxMb: 60 },
+];
+
+export type AudioEnginePreference = 'auto' | 'piper' | 'kokoro' | 'os';
 export type AudioPlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused';
-export type KokoroPackStatus = 'unknown' | 'not-downloaded' | 'downloading' | 'ready' | 'error';
+export type PackStatus = 'unknown' | 'not-downloaded' | 'downloading' | 'ready' | 'error';
 
 export interface MemorizationLoopConfig {
     startVerse: number;
@@ -40,8 +60,11 @@ export interface MemorizationLoopConfig {
 interface AudioBibleState {
     // Persisted Preferences
     enginePreference: AudioEnginePreference;
+    piperVoiceId: PiperVoiceId;
+    piperQuoteVoiceId: PiperVoiceId;
     kokoroVoiceId: KokoroVoiceId;
     kokoroQuoteVoiceId: KokoroVoiceId;
+    kokoroDtype: 'q8' | 'fp16';
     osVoiceUri: string | null;
     playbackRate: number;
     selahMode: SelahHandling;
@@ -52,7 +75,7 @@ interface AudioBibleState {
 
     // Transient Playback State
     status: AudioPlaybackStatus;
-    activeEngineUsed: 'kokoro' | 'os' | null;
+    activeEngineUsed: 'piper' | 'kokoro' | 'os' | null;
     mode: 'bible' | 'sermon-note';
     isPlayerBarVisible: boolean;
     activeBook: string | null;
@@ -75,18 +98,30 @@ interface AudioBibleState {
     sleepTimerEndsAt: number | null;
     sleepAfterChapter: boolean;
 
-    // Studio Neural Voice Pack (Kokoro-82M) Status
-    kokoroPackStatus: KokoroPackStatus;
+    // Piper Fast Neural Voice Pack Status
+    piperInstalledVoices: PiperVoiceId[];
+    piperDownloadingVoiceId: PiperVoiceId | null;
+    piperDownloadProgress: number;
+    piperDownloadLabel: string;
+    piperCachedBytes: number;
+    piperError: string | null;
+
+    // Kokoro Studio Neural Pack Status
+    kokoroPackStatus: PackStatus;
+    kokoroInstalledDtype: 'q8' | 'fp16' | null;
     kokoroDownloadProgress: number;
     kokoroDownloadLabel: string;
-    kokoroActiveDevice: 'webgpu' | 'wasm' | null;
+    kokoroActiveDevice: string | null;
     kokoroCachedBytes: number;
     kokoroError: string | null;
 
     // Actions
     setEnginePreference: (pref: AudioEnginePreference) => void;
+    setPiperVoiceId: (voice: PiperVoiceId) => void;
+    setPiperQuoteVoiceId: (voice: PiperVoiceId) => void;
     setKokoroVoiceId: (voice: KokoroVoiceId) => void;
     setKokoroQuoteVoiceId: (voice: KokoroVoiceId) => void;
+    setKokoroDtype: (dtype: 'q8' | 'fp16') => void;
     setOsVoiceUri: (uri: string | null) => void;
     setPlaybackRate: (rate: number) => void;
     setSelahMode: (mode: SelahHandling) => void;
@@ -105,8 +140,11 @@ export const useAudioBibleStore = create<AudioBibleState>()(
     persist(
         (set) => ({
             enginePreference: 'auto',
-            kokoroVoiceId: 'bm_george',
-            kokoroQuoteVoiceId: 'af_heart',
+            piperVoiceId: 'en_GB-alan-medium',
+            piperQuoteVoiceId: 'en_US-lessac-medium',
+            kokoroVoiceId: 'af_heart',
+            kokoroQuoteVoiceId: 'bm_george',
+            kokoroDtype: 'q8',
             osVoiceUri: null,
             playbackRate: 0.95,
             selahMode: 'pause',
@@ -137,7 +175,15 @@ export const useAudioBibleStore = create<AudioBibleState>()(
             sleepTimerEndsAt: null,
             sleepAfterChapter: false,
 
+            piperInstalledVoices: [],
+            piperDownloadingVoiceId: null,
+            piperDownloadProgress: 0,
+            piperDownloadLabel: '',
+            piperCachedBytes: 0,
+            piperError: null,
+
             kokoroPackStatus: 'unknown',
+            kokoroInstalledDtype: null,
             kokoroDownloadProgress: 0,
             kokoroDownloadLabel: '',
             kokoroActiveDevice: null,
@@ -145,8 +191,11 @@ export const useAudioBibleStore = create<AudioBibleState>()(
             kokoroError: null,
 
             setEnginePreference: (enginePreference) => set({ enginePreference }),
+            setPiperVoiceId: (piperVoiceId) => set({ piperVoiceId }),
+            setPiperQuoteVoiceId: (piperQuoteVoiceId) => set({ piperQuoteVoiceId }),
             setKokoroVoiceId: (kokoroVoiceId) => set({ kokoroVoiceId }),
             setKokoroQuoteVoiceId: (kokoroQuoteVoiceId) => set({ kokoroQuoteVoiceId }),
+            setKokoroDtype: (kokoroDtype) => set({ kokoroDtype }),
             setOsVoiceUri: (osVoiceUri) => set({ osVoiceUri }),
             setPlaybackRate: (rate) => set({ playbackRate: Math.max(0.7, Math.min(1.75, Math.round(rate * 20) / 20)) }),
             setSelahMode: (selahMode) => set({ selahMode }),
@@ -196,8 +245,11 @@ export const useAudioBibleStore = create<AudioBibleState>()(
             name: 'parchments-audio-bible',
             partialize: (state) => ({
                 enginePreference: state.enginePreference,
+                piperVoiceId: state.piperVoiceId,
+                piperQuoteVoiceId: state.piperQuoteVoiceId,
                 kokoroVoiceId: state.kokoroVoiceId,
                 kokoroQuoteVoiceId: state.kokoroQuoteVoiceId,
+                kokoroDtype: state.kokoroDtype,
                 osVoiceUri: state.osVoiceUri,
                 playbackRate: state.playbackRate,
                 selahMode: state.selahMode,

@@ -22,6 +22,7 @@ import CharacterCount from '@tiptap/extension-character-count';
 import { ScriptureExtension } from './extensions/ScriptureExtension';
 import { ScriptureQuoteExtension } from './extensions/ScriptureQuoteExtension';
 import { TimestampExtension } from './extensions/TimestampExtension';
+import { DocumentRefExtension } from './extensions/DocumentRefExtension';
 import { ScriptureTooltipProvider } from './ScriptureTooltip';
 import { VoiceNotePlayer } from '@/components/voice/VoiceNotePlayer';
 import { RotateCcw, LogOut, Share2, Folder, PlayCircle, Headphones } from 'lucide-react';
@@ -378,6 +379,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
             ScriptureExtension,
             ScriptureQuoteExtension,
             TimestampExtension,
+            DocumentRefExtension,
             FocusExtension,
             EnterKeyExtension,
             TextCaseExtension,

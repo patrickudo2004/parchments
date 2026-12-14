@@ -2,12 +2,10 @@
  * audioBibleController.ts
  * Unified Verse-by-Verse Audio Bible & Sermon Proof-Listening Engine.
  *
- * - Tier 1: Native OS / Browser SpeechSynthesis (0 MB, instant, works on every translation & offline)
- * - Tier 2: On-Device Kokoro-82M Neural Voice Pack (~86 MB opt-in Web Worker, 2-verse rolling prefetch,
- *           Web Audio API gapless playback, LRU buffer cache, 100% offline once downloaded)
+ * - Tier 1 (0 MB Instant): Native OS SpeechSynthesis (verse-by-verse, works offline everywhere)
+ * - Tier 2A (Fast Neural, ~60 MB/voice): Pure Offline Piper VITS ONNX Worker (3–5× real-time on any CPU/Android/Web!)
+ * - Tier 2B (Studio Neural, ~88 MB q8 / ~156 MB fp16): Kokoro-82M WASM Multi-Threaded Worker with mandatory PCM sanity guard
  * - AES-GCM Decryption Compliant: Always reads verses via fetchChapterVerses() (with KJV fallback)
- * - Features: Biblical Pronunciation Normalizer, Sentence-Aware Pauses, A-B Memorization Loop,
- *             Sleep Timer, MediaSession hardware keys, Mutual Exclusion with SermonMediaDock.
  */
 
 import { BIBLE_BOOKS } from '@/lib/bible/BibleData';
@@ -23,6 +21,7 @@ import {
     useAudioBibleStore,
     type KokoroVoiceId,
     type MemorizationLoopConfig,
+    type PiperVoiceId,
 } from '@/stores/audioBibleStore';
 import { useBibleStore } from '@/stores/bibleStore';
 import { useUIStore } from '@/stores/uiStore';
@@ -35,15 +34,16 @@ interface CachedAudioPCM {
 }
 
 class AudioBibleController {
-    private worker: Worker | null = null;
+    private kokoroWorker: Worker | null = null;
+    private piperWorker: Worker | null = null;
     private reqCounter = 0;
-    private pendingRequests = new Map<
+    private pendingKokoro = new Map<
         number,
-        {
-            resolve: (val: any) => void;
-            reject: (err: Error) => void;
-            onProgress?: (pct: number, label: string) => void;
-        }
+        { resolve: (val: any) => void; reject: (err: Error) => void; onProgress?: (pct: number, label: string) => void }
+    >();
+    private pendingPiper = new Map<
+        number,
+        { resolve: (val: any) => void; reject: (err: Error) => void; onProgress?: (pct: number, label: string) => void }
     >();
 
     private audioCtx: AudioContext | null = null;
@@ -62,7 +62,7 @@ class AudioBibleController {
     private currentSermonIndex = 0;
     private pendingAnnouncement: string | null = null;
     private isListeningMutualExclusion = false;
-    private cacheChecked = false;
+    private cachesChecked = false;
 
     constructor() {
         this.bindGlobalListeners();
@@ -83,70 +83,187 @@ class AudioBibleController {
         });
     }
 
-    private getWorker(): Worker {
-        if (!this.worker) {
-            this.worker = new Worker(new URL('../../workers/kokoroTtsWorker.ts', import.meta.url), {
+    private getKokoroWorker(): Worker {
+        if (!this.kokoroWorker) {
+            this.kokoroWorker = new Worker(new URL('../../workers/kokoroTtsWorker.ts', import.meta.url), {
                 type: 'module',
             });
-            this.worker.addEventListener('message', (event: MessageEvent) => {
+            this.kokoroWorker.addEventListener('message', (event: MessageEvent) => {
                 const msg = event.data || {};
-                const pending = this.pendingRequests.get(msg.id);
+                const pending = this.pendingKokoro.get(msg.id);
                 if (!pending) return;
-
                 if (msg.type === 'progress') {
                     pending.onProgress?.(msg.progress ?? 0, msg.label ?? '');
                     return;
                 }
-
-                this.pendingRequests.delete(msg.id);
+                this.pendingKokoro.delete(msg.id);
                 if (msg.type === 'error') {
                     pending.reject(new Error(msg.error || 'Kokoro worker error'));
                 } else {
                     pending.resolve(msg);
                 }
             });
-            this.worker.addEventListener('error', (err) => {
-                console.error('[AudioBible] Kokoro worker crashed:', err);
-                for (const [, p] of this.pendingRequests) {
-                    p.reject(new Error(err.message || 'Kokoro worker error'));
-                }
-                this.pendingRequests.clear();
+            this.kokoroWorker.addEventListener('error', (err) => {
+                for (const [, p] of this.pendingKokoro) p.reject(new Error(err.message || 'Kokoro worker crashed'));
+                this.pendingKokoro.clear();
             });
         }
-        return this.worker;
+        return this.kokoroWorker;
     }
 
-    private callWorker<T = any>(
+    private getPiperWorker(): Worker {
+        if (!this.piperWorker) {
+            this.piperWorker = new Worker(new URL('../../workers/piperTtsWorker.ts', import.meta.url), {
+                type: 'module',
+            });
+            this.piperWorker.addEventListener('message', (event: MessageEvent) => {
+                const msg = event.data || {};
+                const pending = this.pendingPiper.get(msg.id);
+                if (!pending) return;
+                if (msg.type === 'progress') {
+                    pending.onProgress?.(msg.progress ?? 0, msg.label ?? '');
+                    return;
+                }
+                this.pendingPiper.delete(msg.id);
+                if (msg.type === 'error') {
+                    pending.reject(new Error(msg.error || 'Piper worker error'));
+                } else {
+                    pending.resolve(msg);
+                }
+            });
+            this.piperWorker.addEventListener('error', (err) => {
+                for (const [, p] of this.pendingPiper) p.reject(new Error(err.message || 'Piper worker crashed'));
+                this.pendingPiper.clear();
+            });
+        }
+        return this.piperWorker;
+    }
+
+    private callKokoro<T = any>(
         payload: Record<string, any>,
         onProgress?: (pct: number, label: string) => void
     ): Promise<T> {
         const id = ++this.reqCounter;
         return new Promise((resolve, reject) => {
-            this.pendingRequests.set(id, { resolve, reject, onProgress });
-            this.getWorker().postMessage({ id, ...payload });
+            this.pendingKokoro.set(id, { resolve, reject, onProgress });
+            this.getKokoroWorker().postMessage({ id, ...payload });
         });
     }
 
-    /**
-     * Checks offline Cache Storage to detect whether the ~86MB Kokoro-82M voice pack is already installed.
-     */
-    async checkKokoroPackStatus(force = false): Promise<boolean> {
-        if (this.cacheChecked && !force) {
-            return useAudioBibleStore.getState().kokoroPackStatus === 'ready';
-        }
-        this.cacheChecked = true;
+    private callPiper<T = any>(
+        payload: Record<string, any>,
+        onProgress?: (pct: number, label: string) => void
+    ): Promise<T> {
+        const id = ++this.reqCounter;
+        return new Promise((resolve, reject) => {
+            this.pendingPiper.set(id, { resolve, reject, onProgress });
+            this.getPiperWorker().postMessage({ id, ...payload });
+        });
+    }
+
+    async checkAllPacksStatus(force = false): Promise<void> {
+        if (this.cachesChecked && !force) return;
+        this.cachesChecked = true;
+        await Promise.all([this.checkPiperPackStatus(true), this.checkKokoroPackStatus(true)]);
+    }
+
+    async checkPiperPackStatus(_force = false): Promise<PiperVoiceId[]> {
         try {
-            const res = await this.callWorker<{ installed: boolean; cachedBytes: number; device: 'webgpu' | 'wasm' }>({
+            const res = await this.callPiper<{ installedVoices: PiperVoiceId[]; totalBytes: number }>({
                 type: 'check-cache',
             });
+            const installed = res.installedVoices || [];
+            useAudioBibleStore.getState().patchPlaybackState({
+                piperInstalledVoices: installed,
+                piperCachedBytes: res.totalBytes || 0,
+                piperError: null,
+            });
+            return installed;
+        } catch {
+            return [];
+        }
+    }
+
+    async downloadPiperVoice(voiceId: PiperVoiceId): Promise<boolean> {
+        const st = useAudioBibleStore.getState();
+        if (st.piperDownloadingVoiceId) return false;
+
+        st.patchPlaybackState({
+            piperDownloadingVoiceId: voiceId,
+            piperDownloadProgress: 1,
+            piperDownloadLabel: `Preparing ${voiceId}...`,
+            piperError: null,
+        });
+
+        try {
+            const res = await this.callPiper<{ installedVoices: PiperVoiceId[]; totalBytes: number }>(
+                { type: 'download-voice', voiceId },
+                (progress, label) => {
+                    useAudioBibleStore.getState().patchPlaybackState({
+                        piperDownloadProgress: progress,
+                        piperDownloadLabel: label,
+                    });
+                }
+            );
+            useAudioBibleStore.getState().patchPlaybackState({
+                piperInstalledVoices: res.installedVoices || [voiceId],
+                piperVoiceId: voiceId,
+                piperDownloadingVoiceId: null,
+                piperDownloadProgress: 100,
+                piperDownloadLabel: 'Offline Ready',
+                piperCachedBytes: res.totalBytes || 60 * 1024 * 1024,
+                piperError: null,
+            });
+            useUIStore.getState().showToast(`Fast Offline Piper voice (${voiceId}) ready!`, 'success');
+            return true;
+        } catch (err: any) {
+            const message = err?.message || 'Piper voice download failed.';
+            useAudioBibleStore.getState().patchPlaybackState({
+                piperDownloadingVoiceId: null,
+                piperError: message,
+            });
+            useUIStore.getState().showToast(`Piper download failed: ${message}`, 'error');
+            return false;
+        }
+    }
+
+    async deletePiperVoice(voiceId: PiperVoiceId): Promise<void> {
+        this.stop();
+        this.pcmCache.clear();
+        try {
+            const res = await this.callPiper<{ installedVoices: PiperVoiceId[]; totalBytes: number }>({
+                type: 'delete-voice',
+                voiceId,
+            });
+            useAudioBibleStore.getState().patchPlaybackState({
+                piperInstalledVoices: res.installedVoices || [],
+                piperCachedBytes: res.totalBytes || 0,
+                piperError: null,
+            });
+            useUIStore.getState().showToast(`Removed Piper voice (${voiceId})`, 'info');
+        } catch {}
+    }
+
+    async checkKokoroPackStatus(force = false): Promise<boolean> {
+        if (!force && useAudioBibleStore.getState().kokoroPackStatus !== 'unknown') {
+            return useAudioBibleStore.getState().kokoroPackStatus === 'ready';
+        }
+        try {
+            const res = await this.callKokoro<{
+                installed: boolean;
+                cachedBytes: number;
+                device: string;
+                installedDtype: 'q8' | 'fp16' | null;
+            }>({ type: 'check-cache' });
             useAudioBibleStore.getState().patchPlaybackState({
                 kokoroPackStatus: res.installed ? 'ready' : 'not-downloaded',
+                kokoroInstalledDtype: res.installedDtype || null,
                 kokoroCachedBytes: res.cachedBytes || 0,
                 kokoroActiveDevice: res.installed ? res.device : null,
                 kokoroError: null,
             });
             return res.installed;
-        } catch (err: any) {
+        } catch {
             useAudioBibleStore.getState().patchPlaybackState({
                 kokoroPackStatus: 'not-downloaded',
                 kokoroError: null,
@@ -155,23 +272,22 @@ class AudioBibleController {
         }
     }
 
-    /**
-     * Opt-in download of Kokoro-82M q8 (~86 MB) + all 6 curated narrator voice packs into Cache Storage.
-     */
-    async downloadKokoroPack(): Promise<boolean> {
+    async downloadKokoroPack(dtype?: 'q8' | 'fp16'): Promise<boolean> {
         const store = useAudioBibleStore.getState();
         if (store.kokoroPackStatus === 'downloading') return false;
+        const chosenDtype = dtype || store.kokoroDtype || 'q8';
 
         store.patchPlaybackState({
             kokoroPackStatus: 'downloading',
+            kokoroDtype: chosenDtype,
             kokoroDownloadProgress: 1,
-            kokoroDownloadLabel: 'Connecting to model repository...',
+            kokoroDownloadLabel: `Connecting for Kokoro-82M (${chosenDtype.toUpperCase()} WASM)...`,
             kokoroError: null,
         });
 
         try {
-            const res = await this.callWorker<{ device: 'webgpu' | 'wasm'; cachedBytes: number }>(
-                { type: 'download-pack' },
+            const res = await this.callKokoro<{ device: string; cachedBytes: number; dtype: 'q8' | 'fp16' }>(
+                { type: 'download-pack', dtype: chosenDtype },
                 (progress, label) => {
                     useAudioBibleStore.getState().patchPlaybackState({
                         kokoroDownloadProgress: progress,
@@ -181,13 +297,14 @@ class AudioBibleController {
             );
             useAudioBibleStore.getState().patchPlaybackState({
                 kokoroPackStatus: 'ready',
+                kokoroInstalledDtype: res.dtype || chosenDtype,
                 kokoroDownloadProgress: 100,
-                kokoroDownloadLabel: 'Ready for 100% offline narration',
+                kokoroDownloadLabel: 'Ready for crisp offline narration',
                 kokoroActiveDevice: res.device,
-                kokoroCachedBytes: res.cachedBytes || 88 * 1024 * 1024,
+                kokoroCachedBytes: res.cachedBytes || (chosenDtype === 'fp16' ? 156 : 88) * 1024 * 1024,
                 kokoroError: null,
             });
-            useUIStore.getState().showToast('Studio Neural Voice Pack downloaded & ready offline!', 'success');
+            useUIStore.getState().showToast(`Kokoro-82M (${chosenDtype.toUpperCase()}) ready offline!`, 'success');
             return true;
         } catch (err: any) {
             const message = err?.message || 'Download failed. Check internet connection.';
@@ -195,7 +312,7 @@ class AudioBibleController {
                 kokoroPackStatus: 'error',
                 kokoroError: message,
             });
-            useUIStore.getState().showToast(`Voice pack download failed: ${message}`, 'error');
+            useUIStore.getState().showToast(`Kokoro download failed: ${message}`, 'error');
             return false;
         }
     }
@@ -205,24 +322,42 @@ class AudioBibleController {
         this.pcmCache.clear();
         this.inflightSynth.clear();
         try {
-            await this.callWorker({ type: 'delete-pack' });
+            await this.callKokoro({ type: 'delete-pack' });
         } catch {}
         useAudioBibleStore.getState().patchPlaybackState({
             kokoroPackStatus: 'not-downloaded',
+            kokoroInstalledDtype: null,
             kokoroDownloadProgress: 0,
             kokoroDownloadLabel: '',
             kokoroCachedBytes: 0,
             kokoroActiveDevice: null,
             kokoroError: null,
         });
-        useUIStore.getState().showToast('Removed Studio Neural Voice Pack (~86 MB freed)', 'info');
+        useUIStore.getState().showToast('Removed Kokoro Studio Neural Pack', 'info');
     }
 
-    private resolveEffectiveEngine(): 'kokoro' | 'os' {
+    resolveEffectiveEngine(): 'piper' | 'kokoro' | 'os' {
         const st = useAudioBibleStore.getState();
+        const hasPiper = st.piperInstalledVoices.length > 0;
+        const hasKokoro = st.kokoroPackStatus === 'ready';
+
         if (st.enginePreference === 'os') return 'os';
-        if (st.kokoroPackStatus === 'ready') return 'kokoro';
+        if (st.enginePreference === 'piper') return hasPiper ? 'piper' : hasKokoro ? 'kokoro' : 'os';
+        if (st.enginePreference === 'kokoro') return hasKokoro ? 'kokoro' : hasPiper ? 'piper' : 'os';
+
+        // Auto: Prefer Piper (3-5× real-time on every CPU & Android!) if installed, else Kokoro WASM, else OS
+        if (hasPiper) return 'piper';
+        if (hasKokoro) return 'kokoro';
         return 'os';
+    }
+
+    private resolveActivePiperVoice(preferQuote = false): PiperVoiceId {
+        const st = useAudioBibleStore.getState();
+        const installed = st.piperInstalledVoices;
+        const target = preferQuote ? st.piperQuoteVoiceId : st.piperVoiceId;
+        if (installed.includes(target)) return target;
+        if (installed.includes(st.piperVoiceId)) return st.piperVoiceId;
+        return installed[0] || 'en_GB-alan-medium';
     }
 
     private ensureAudioContext(): AudioContext {
@@ -236,11 +371,15 @@ class AudioBibleController {
         return this.audioCtx;
     }
 
-    private async synthesizeKokoro(text: string, voice: KokoroVoiceId, speed: number): Promise<CachedAudioPCM> {
-        const key = `${voice}|${speed.toFixed(2)}|${text}`;
+    private async synthesizeNeural(
+        engine: 'piper' | 'kokoro',
+        text: string,
+        voice: string,
+        speed: number
+    ): Promise<CachedAudioPCM> {
+        const key = `${engine}|${voice}|${speed.toFixed(2)}|${text}`;
         const cached = this.pcmCache.get(key);
         if (cached) {
-            // Refresh LRU order
             this.pcmCache.delete(key);
             this.pcmCache.set(key, cached);
             return cached;
@@ -249,23 +388,34 @@ class AudioBibleController {
         const existing = this.inflightSynth.get(key);
         if (existing) return existing;
 
-        const promise = this.callWorker<{ pcm: ArrayBuffer; sampleRate: number; device: 'webgpu' | 'wasm' }>({
-            type: 'synthesize',
-            text,
-            voice,
-            speed,
-        })
+        const st = useAudioBibleStore.getState();
+        const promise = (
+            engine === 'piper'
+                ? this.callPiper<{ pcm: ArrayBuffer; sampleRate: number }>({
+                    type: 'synthesize',
+                    text,
+                    voiceId: voice,
+                    speed,
+                })
+                : this.callKokoro<{ pcm: ArrayBuffer; sampleRate: number; device: string }>({
+                    type: 'synthesize',
+                    text,
+                    voice,
+                    speed,
+                    dtype: st.kokoroInstalledDtype || st.kokoroDtype || 'q8',
+                })
+        )
             .then((res) => {
                 const entry: CachedAudioPCM = {
                     pcm: new Float32Array(res.pcm),
-                    sampleRate: res.sampleRate || 24000,
+                    sampleRate: res.sampleRate || (engine === 'piper' ? 22050 : 24000),
                 };
                 if (this.pcmCache.size >= 60) {
                     const oldest = this.pcmCache.keys().next().value;
                     if (oldest) this.pcmCache.delete(oldest);
                 }
                 this.pcmCache.set(key, entry);
-                if (res.device) {
+                if ('device' in res && typeof res.device === 'string' && res.device) {
                     useAudioBibleStore.getState().patchPlaybackState({ kokoroActiveDevice: res.device });
                 }
                 return entry;
@@ -305,9 +455,6 @@ class AudioBibleController {
         });
     }
 
-    /**
-     * Picks the cleanest English OS SpeechSynthesis voice (preferring Natural/Neural/Google/Enhanced).
-     */
     getAvailableOsVoices(): SpeechSynthesisVoice[] {
         if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
         const all = window.speechSynthesis.getVoices() || [];
@@ -354,21 +501,16 @@ class AudioBibleController {
                 resolve();
             };
 
-            utterance.onend = finish;
-            utterance.onerror = finish;
-
-            // Safety watchdog in case a headless browser never fires onend
             const estimatedMs = Math.max(3500, Math.min(45000, Math.round((text.length / 10) * 1000 / Math.max(0.7, rate)) + 4000));
             const watchdog = window.setTimeout(finish, estimatedMs);
 
-            const origFinish = finish;
             utterance.onend = () => {
                 window.clearTimeout(watchdog);
-                origFinish();
+                finish();
             };
             utterance.onerror = () => {
                 window.clearTimeout(watchdog);
-                origFinish();
+                finish();
             };
 
             try {
@@ -422,14 +564,9 @@ class AudioBibleController {
             navigator.mediaSession.setActionHandler('previoustrack', () => this.prev());
             navigator.mediaSession.setActionHandler('nexttrack', () => this.next());
             navigator.mediaSession.setActionHandler('stop', () => this.stop());
-        } catch {
-            // MediaSession unavailable
-        }
+        } catch {}
     }
 
-    /**
-     * Starts verse-by-verse narration of a Bible chapter (AES-GCM decrypted via fetchChapterVerses).
-     */
     async playBibleChapter(
         book: string,
         chapter: number,
@@ -437,7 +574,7 @@ class AudioBibleController {
         startVerse = 1,
         loopConfig: MemorizationLoopConfig | null = null
     ): Promise<void> {
-        await this.checkKokoroPackStatus();
+        await this.checkAllPacksStatus();
 
         this.sessionToken += 1;
         const token = this.sessionToken;
@@ -466,10 +603,7 @@ class AudioBibleController {
         }
 
         this.chapterVerses = res.verses;
-        const idx = Math.max(
-            0,
-            res.verses.findIndex((v) => v.verse >= startVerse)
-        );
+        const idx = Math.max(0, res.verses.findIndex((v) => v.verse >= startVerse));
         this.currentVerseIndex = idx === -1 ? 0 : idx;
         this.pendingAnnouncement =
             startVerse === 1 && !loopConfig && store.announceChapterHeading
@@ -484,7 +618,7 @@ class AudioBibleController {
         void this.runBibleLoop(token);
     }
 
-    private prefetchNextVerses(startIdx: number, voice: KokoroVoiceId, speed: number) {
+    private prefetchNextVerses(engine: 'piper' | 'kokoro', startIdx: number, voice: string, speed: number) {
         const st = useAudioBibleStore.getState();
         for (let offset = 1; offset <= 2; offset++) {
             const nextIdx = startIdx + offset;
@@ -496,7 +630,7 @@ class AudioBibleController {
                 announceVerseNumber: st.announceVerseNumbers,
             });
             if (prep.spokenText) {
-                void this.synthesizeKokoro(prep.spokenText, voice, speed).catch(() => {});
+                void this.synthesizeNeural(engine, prep.spokenText, voice, speed).catch(() => {});
             }
         }
     }
@@ -505,12 +639,8 @@ class AudioBibleController {
         while (token === this.sessionToken) {
             const st = useAudioBibleStore.getState();
 
-            // Check Sleep Timer expiration
             if (st.sleepTimerEndsAt && Date.now() >= st.sleepTimerEndsAt) {
-                st.patchPlaybackState({
-                    status: 'paused',
-                    sleepTimerEndsAt: null,
-                });
+                st.patchPlaybackState({ status: 'paused', sleepTimerEndsAt: null });
                 useUIStore.getState().showToast('Audio sleep timer finished', 'info');
                 return;
             }
@@ -519,7 +649,7 @@ class AudioBibleController {
             if (!verseObj) break;
 
             const engine = this.resolveEffectiveEngine();
-            const voice = st.kokoroVoiceId;
+            const voice = engine === 'piper' ? this.resolveActivePiperVoice(false) : st.kokoroVoiceId;
             const rate = st.playbackRate;
 
             const prepared = prepareVerseForTTS(verseObj.verse, verseObj.text, {
@@ -534,26 +664,26 @@ class AudioBibleController {
             this.pendingAnnouncement = null;
 
             st.patchPlaybackState({
-                status: engine === 'kokoro' ? 'loading' : 'playing',
+                status: engine === 'os' ? 'playing' : 'loading',
                 activeEngineUsed: engine,
                 activeVerse: verseObj.verse,
             });
 
+            const engineLabel = engine === 'piper' ? 'Piper Fast Neural' : engine === 'kokoro' ? 'Kokoro Studio Neural' : 'OS Voice';
             this.updateMediaSession(
                 `${verseObj.book} ${verseObj.chapter}:${verseObj.verse}`,
-                engine === 'kokoro' ? `Kokoro Neural · ${st.activeVersionId?.toUpperCase() || 'KJV'}` : `${st.activeVersionId?.toUpperCase() || 'KJV'}`
+                `${engineLabel} · ${st.activeVersionId?.toUpperCase() || 'KJV'}`
             );
 
-            if (engine === 'kokoro') {
+            if (engine === 'piper' || engine === 'kokoro') {
                 try {
-                    // Kick off 2-verse lookahead prefetch immediately
-                    this.prefetchNextVerses(this.currentVerseIndex, voice, rate);
-                    const audio = await this.synthesizeKokoro(textToSpeak, voice, rate);
+                    this.prefetchNextVerses(engine, this.currentVerseIndex, voice, rate);
+                    const audio = await this.synthesizeNeural(engine, textToSpeak, voice, rate);
                     if (token !== this.sessionToken) return;
                     useAudioBibleStore.getState().patchPlaybackState({ status: 'playing' });
                     await this.playPcmBuffer(audio, token);
                 } catch (err) {
-                    console.warn('[AudioBible] Kokoro synth failed, falling back seamlessly to OS voice:', err);
+                    console.warn(`[AudioBible] ${engine} synth failed, falling back seamlessly to OS voice:`, err);
                     if (token !== this.sessionToken) return;
                     useAudioBibleStore.getState().patchPlaybackState({ activeEngineUsed: 'os', status: 'playing' });
                     await this.speakWithOsTts(textToSpeak, rate, token);
@@ -572,7 +702,6 @@ class AudioBibleController {
             await this.waitPauseMs(pauseMs, token);
             if (token !== this.sessionToken) return;
 
-            // Advance respecting A-B Memorization Loop
             if (latest.loopConfig) {
                 const { startVerse, endVerse } = latest.loopConfig;
                 if (verseObj.verse >= endVerse) {
@@ -585,7 +714,6 @@ class AudioBibleController {
             if (this.currentVerseIndex + 1 < this.chapterVerses.length) {
                 this.currentVerseIndex += 1;
             } else {
-                // End of chapter
                 if (latest.sleepAfterChapter) {
                     latest.patchPlaybackState({ status: 'idle', sleepAfterChapter: false });
                     useUIStore.getState().showToast('Stopped at end of chapter', 'info');
@@ -615,13 +743,8 @@ class AudioBibleController {
         }
     }
 
-    /**
-     * Sermon Proof-Listening ("Listen to My Notes"):
-     * Narrates the pastor's/student's active note paragraph-by-paragraph, voicing Scripture
-     * blockquotes in a subtly distinct narrator voice & cadence.
-     */
     async playSermonNote(noteId: string, title: string, html: string, startSegmentIdx = 0): Promise<void> {
-        await this.checkKokoroPackStatus();
+        await this.checkAllPacksStatus();
 
         const st = useAudioBibleStore.getState();
         const prepared = prepareSermonNoteForTTS(title, html, {
@@ -666,11 +789,16 @@ class AudioBibleController {
             const st = useAudioBibleStore.getState();
             const engine = this.resolveEffectiveEngine();
             const isQuote = seg.kind === 'scripture-quote';
-            const voice = isQuote ? st.kokoroQuoteVoiceId : st.kokoroVoiceId;
+            const voice =
+                engine === 'piper'
+                    ? this.resolveActivePiperVoice(isQuote)
+                    : isQuote
+                        ? st.kokoroQuoteVoiceId
+                        : st.kokoroVoiceId;
             const rate = isQuote ? Math.max(0.75, st.playbackRate - 0.05) : st.playbackRate;
 
             st.patchPlaybackState({
-                status: engine === 'kokoro' ? 'loading' : 'playing',
+                status: engine === 'os' ? 'playing' : 'loading',
                 activeEngineUsed: engine,
                 activeSermonSegmentIndex: this.currentSermonIndex,
                 activeSermonSegmentText: seg.displayText,
@@ -682,15 +810,20 @@ class AudioBibleController {
                 `Section ${this.currentSermonIndex + 1} of ${this.sermonSegments.length}`
             );
 
-            if (engine === 'kokoro') {
+            if (engine === 'piper' || engine === 'kokoro') {
                 try {
-                    // Prefetch next segment
                     const nextSeg = this.sermonSegments[this.currentSermonIndex + 1];
                     if (nextSeg) {
-                        const nextVoice = nextSeg.kind === 'scripture-quote' ? st.kokoroQuoteVoiceId : st.kokoroVoiceId;
-                        void this.synthesizeKokoro(nextSeg.spokenText, nextVoice, st.playbackRate).catch(() => {});
+                        const nextIsQuote = nextSeg.kind === 'scripture-quote';
+                        const nextVoice =
+                            engine === 'piper'
+                                ? this.resolveActivePiperVoice(nextIsQuote)
+                                : nextIsQuote
+                                    ? st.kokoroQuoteVoiceId
+                                    : st.kokoroVoiceId;
+                        void this.synthesizeNeural(engine, nextSeg.spokenText, nextVoice, st.playbackRate).catch(() => {});
                     }
-                    const audio = await this.synthesizeKokoro(seg.spokenText, voice, rate);
+                    const audio = await this.synthesizeNeural(engine, seg.spokenText, voice, rate);
                     if (token !== this.sessionToken) return;
                     useAudioBibleStore.getState().patchPlaybackState({ status: 'playing' });
                     await this.playPcmBuffer(audio, token);
@@ -717,12 +850,9 @@ class AudioBibleController {
         }
     }
 
-    /**
-     * Auditions a voice or tests a custom pronunciation entry live in Settings.
-     */
     async auditionSample(
         rawText: string,
-        opts: { voiceId?: KokoroVoiceId; forceEngine?: 'kokoro' | 'os' } = {}
+        opts: { voiceId?: KokoroVoiceId | PiperVoiceId; forceEngine?: 'piper' | 'kokoro' | 'os' } = {}
     ): Promise<void> {
         this.sessionToken += 1;
         const token = this.sessionToken;
@@ -736,17 +866,37 @@ class AudioBibleController {
         });
 
         const engine = opts.forceEngine || this.resolveEffectiveEngine();
-        if (engine === 'kokoro' && st.kokoroPackStatus === 'ready') {
-            try {
-                const audio = await this.synthesizeKokoro(spoken, opts.voiceId || st.kokoroVoiceId, st.playbackRate);
+        try {
+            if (engine === 'piper') {
+                const pVoice = (opts.voiceId as PiperVoiceId) || this.resolveActivePiperVoice(false);
+                if (!st.piperInstalledVoices.includes(pVoice)) {
+                    useUIStore.getState().showToast('Download this Piper voice (~60 MB) first to audition its offline neural voice.', 'info');
+                    return;
+                }
+                const audio = await this.synthesizeNeural('piper', spoken, pVoice, st.playbackRate);
                 if (token !== this.sessionToken) return;
                 await this.playPcmBuffer(audio, token);
                 return;
-            } catch (err) {
-                console.warn('[AudioBible] Audition Kokoro fallback to OS voice:', err);
             }
+            if (engine === 'kokoro') {
+                if (st.kokoroPackStatus !== 'ready') {
+                    useUIStore.getState().showToast('Download the Kokoro Studio Pack first to hear its neural voices (playing OS preview instead).', 'info');
+                    await this.speakWithOsTts(spoken, st.playbackRate, token);
+                    return;
+                }
+                const audio = await this.synthesizeNeural('kokoro', spoken, opts.voiceId || st.kokoroVoiceId, st.playbackRate);
+                if (token !== this.sessionToken) return;
+                await this.playPcmBuffer(audio, token);
+                return;
+            }
+            await this.speakWithOsTts(spoken, st.playbackRate, token);
+        } catch (err: any) {
+            console.warn('[AudioBible] Audition error:', err);
+            useUIStore.getState().showToast(
+                `Audio preview failed: ${err?.message || 'Falling back to system voice.'}`,
+                'error'
+            );
         }
-        await this.speakWithOsTts(spoken, st.playbackRate, token);
     }
 
     pause(): void {

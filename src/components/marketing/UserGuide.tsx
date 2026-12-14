@@ -130,24 +130,31 @@ export const UserGuide: React.FC = () => {
                             img: ({ src, alt }) => {
                                 if (!src) return null;
                                 const isPortrait = src.includes('feat_mobile_workspace');
+                                const isCompactMini = src.includes('feat_mini_companion_peek');
                                 return (
                                     <span className="block my-7 not-prose">
                                         <button
                                             type="button"
                                             onClick={() => setZoomImage({ src, alt: alt || 'Parchments screenshot' })}
                                             className={`group relative block w-full text-left bg-[#0c0c0f] border border-white/10 hover:border-primary/50 rounded-lg overflow-hidden transition-colors cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                                                isPortrait ? 'max-w-[340px]' : ''
+                                                isPortrait ? 'max-w-[340px]' : isCompactMini ? 'max-w-[440px]' : ''
                                             }`}
                                             aria-label={`Inspect full resolution: ${alt || 'Guide screenshot'}`}
                                         >
                                             <img
                                                 src={src}
                                                 alt={alt || ''}
-                                                width={isPortrait ? 780 : 1600}
-                                                height={isPortrait ? 1688 : 1000}
+                                                width={isPortrait ? 780 : isCompactMini ? 880 : 1600}
+                                                height={isPortrait ? 1688 : isCompactMini ? 1480 : 1000}
                                                 loading="lazy"
                                                 decoding="async"
-                                                className={`w-full h-auto block ${isPortrait ? 'aspect-[390/844]' : 'aspect-[16/10]'} object-cover`}
+                                                className={`w-full h-auto block ${
+                                                    isPortrait
+                                                        ? 'aspect-[390/844] object-cover'
+                                                        : isCompactMini
+                                                            ? 'aspect-[440/740] object-cover'
+                                                            : 'aspect-[16/10] object-cover'
+                                                }`}
                                             />
                                             <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#050505]/90 border border-white/15 text-[11px] font-mono text-white/85 rounded opacity-90 group-hover:opacity-100 group-hover:border-primary/60 group-hover:text-primary transition-colors">
                                                 <Maximize2 size={12} aria-hidden="true" />

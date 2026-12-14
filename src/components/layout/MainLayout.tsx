@@ -48,8 +48,10 @@ import { HostApprovalToast } from '@/components/sync/HostApprovalToast';
 import { ShareNoteModal } from '@/components/editor/ShareNoteModal';
 import { MigrationModal } from '@/components/notes/MigrationModal';
 import { MiniCompanionLayout } from '@/components/mini/MiniCompanionLayout';
-import { isTauriDesktop } from '@/lib/window/miniWindowService';
-import { Capacitor } from '@capacitor/core';
+import {
+    reconcileDesktopWindowState,
+    syncMiniWindowAfterReload,
+} from '@/lib/window/miniWindowService';
 
 
 interface MainLayoutProps {
@@ -107,6 +109,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         pulpitMode,
         isScriptureAtlasOpen,
         isMiniMode,
+        miniAlwaysOnTop,
         toggleMiniMode
     } = useUIStore(
         useShallow(state => ({
@@ -159,6 +162,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
             pulpitMode: state.pulpitMode,
             isScriptureAtlasOpen: state.isScriptureAtlasOpen,
             isMiniMode: state.isMiniMode,
+            miniAlwaysOnTop: state.miniAlwaysOnTop,
             toggleMiniMode: state.toggleMiniMode,
         }))
     );
@@ -185,11 +189,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         const checkBreakpoints = () => {
             const w = window.innerWidth;
             const uiNow = useUIStore.getState();
-            // Strictly decouple Phone Shell (isMobile) from Desktop Tauri & Mini Companion Mode!
-            // Desktop Tauri windows narrowed below 768px must NEVER morph into the mobile phone app.
-            const shouldBePhoneShell = Capacitor.isNativePlatform()
-                ? w < 768
-                : (!isTauriDesktop() && !uiNow.isMiniMode && w < 768);
+            // When Mini Mode IS active, NEVER morph into Mobile shell (stays in Mini Mode across resizes & sleep/wake).
+            // When Mini Mode is NOT active (normal Desktop/Web), shrinking width < 768px cleanly reveals the responsive Mobile shell!
+            const shouldBePhoneShell = !uiNow.isMiniMode && w < 768;
             setIsMobile(shouldBePhoneShell);
             setIsTablet(!shouldBePhoneShell && !uiNow.isMiniMode && w >= 768 && w < 1024);
             if (!shouldBePhoneShell && !uiNow.isMiniMode && w >= 768 && w < 1024 && uiNow.isLeftSidebarOpen && uiNow.rightSidebarOpen) {
@@ -199,7 +201,34 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         checkBreakpoints();
         window.addEventListener('resize', checkBreakpoints);
         return () => window.removeEventListener('resize', checkBreakpoints);
-    }, [setIsMobile]);
+    }, [setIsMobile, isMiniMode]);
+
+    // Unconditional OS window reconciliation (Desktop Mode ALWAYS 100% opaque + not Always-on-Top;
+    // Mini Mode reloads after PC sleep/wake re-sync cleanly into Rust native state)
+    React.useEffect(() => {
+        if (isMiniMode) {
+            void syncMiniWindowAfterReload(miniAlwaysOnTop);
+        } else {
+            void reconcileDesktopWindowState();
+        }
+    }, [isMiniMode, miniAlwaysOnTop]);
+
+    // Mandatory WebView2 navigation guard when dragDropEnabled=false in Tauri:
+    // prevents stray OS file drops outside dropzones from navigating away from the SPA
+    // (does NOT call stopPropagation so Study Docs, Editor image drop, Files & Tabs receive drops normally).
+    React.useEffect(() => {
+        const preventStrayFileNavigation = (e: DragEvent) => {
+            if (e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes('Files')) {
+                e.preventDefault();
+            }
+        };
+        window.addEventListener('dragover', preventStrayFileNavigation);
+        window.addEventListener('drop', preventStrayFileNavigation);
+        return () => {
+            window.removeEventListener('dragover', preventStrayFileNavigation);
+            window.removeEventListener('drop', preventStrayFileNavigation);
+        };
+    }, []);
 
     const startResizingLeft = React.useCallback((e: React.PointerEvent) => {
         e.preventDefault();

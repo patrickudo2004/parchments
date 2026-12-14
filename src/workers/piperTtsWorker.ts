@@ -2,10 +2,13 @@
  * piperTtsWorker.ts
  * Pure offline Piper VITS ONNX Web Worker (~60 MB/voice, MIT / open voices).
  *
- * Uses Parchments' ALREADY bundled local `/ort/` ONNX Runtime WASM + `phonemizer` (espeak-ng WASM):
- * - ZERO third-party CDN JS/WASM fetches (100% Tauri CSP compliant & 100% offline once downloaded!)
- * - 3–5× faster than real-time even on single-threaded CPU, low-end laptops, and Android phones!
- * - Zero WebGPU corruption bugs; crisp 22,050 Hz neural speech.
+ * Upgraded architecture:
+ * - 2-Voice LRU Session Pool + `inflightLoads` mutex: prevents cold-boot triple loading
+ *   AND eliminates 60 MB session thrashing when alternating Narrator <-> Scripture Quote voices!
+ * - Priority + Cancellable Serialized Synthesis Queue: active playhead (`high`) always jumps ahead
+ *   of background prefetches (`low`), and `cancel-prefetches` instantly drops stale prefetches on stop/skip!
+ * - Valid `espeak-ng` voice IDs (`en-gb-x-rp` for British Alan, `en-us` for Lessac/Ryan) + full clause
+ *   punctuation preservation (`,`, `;`, `:`, `.`, `!`, `?`) + calm 220 ms inter-sentence breath pauses.
  */
 
 if (typeof self !== 'undefined') {
@@ -35,7 +38,7 @@ const PIPER_VOICE_REGISTRY: Record<string, PiperVoiceSpec> = {
         id: 'en_GB-alan-medium',
         modelUrl: `${PIPER_BASE}/en/en_GB/alan/medium/en_GB-alan-medium.onnx`,
         configUrl: `${PIPER_BASE}/en/en_GB/alan/medium/en_GB-alan-medium.onnx.json`,
-        espeakLang: 'en-gb',
+        espeakLang: 'en-gb-x-rp',
         approxMb: 60,
     },
     'en_US-ryan-medium': {
@@ -48,6 +51,7 @@ const PIPER_VOICE_REGISTRY: Record<string, PiperVoiceSpec> = {
 };
 
 const PIPER_CACHE_NAME = 'parchments-piper-voices-v1';
+const MAX_CACHED_SESSIONS = 2;
 
 interface LoadedPiperSession {
     voiceId: string;
@@ -56,8 +60,25 @@ interface LoadedPiperSession {
     ort: any;
 }
 
-let activeLoaded: LoadedPiperSession | null = null;
+interface SynthJob {
+    id: number;
+    voiceId: string;
+    text: string;
+    speed: number;
+    priority: 'high' | 'low';
+    generation: number;
+}
+
+// 2-Voice LRU cache & in-flight mutex (prevents cold triple-load & quote voice thrashing!)
+const loadedSessions = new Map<string, LoadedPiperSession>();
+const inflightLoads = new Map<string, Promise<LoadedPiperSession>>();
 let ortModule: any = null;
+
+// Priority + cancellable synthesis queue
+const highQueue: SynthJob[] = [];
+const lowQueue: SynthJob[] = [];
+let isProcessingQueue = false;
+let activeGeneration = 0;
 
 async function getOrt() {
     if (ortModule) return ortModule;
@@ -179,8 +200,12 @@ async function downloadPiperVoice(
 }
 
 async function deletePiperVoice(voiceId: string) {
-    if (activeLoaded?.voiceId === voiceId) {
-        activeLoaded = null;
+    const existing = loadedSessions.get(voiceId);
+    if (existing) {
+        try {
+            await existing.session?.release?.();
+        } catch {}
+        loadedSessions.delete(voiceId);
     }
     if (typeof caches === 'undefined') return;
     const spec = PIPER_VOICE_REGISTRY[voiceId];
@@ -193,32 +218,59 @@ async function deletePiperVoice(voiceId: string) {
 }
 
 async function loadPiperSession(voiceId: string): Promise<LoadedPiperSession> {
-    if (activeLoaded && activeLoaded.voiceId === voiceId) {
-        return activeLoaded;
+    const cached = loadedSessions.get(voiceId);
+    if (cached) {
+        // Touch LRU order
+        loadedSessions.delete(voiceId);
+        loadedSessions.set(voiceId, cached);
+        return cached;
     }
+
+    const inflight = inflightLoads.get(voiceId);
+    if (inflight) return inflight;
+
     const spec = PIPER_VOICE_REGISTRY[voiceId];
     if (!spec) throw new Error(`Unknown Piper voice: ${voiceId}`);
 
-    const cache = await caches.open(PIPER_CACHE_NAME);
-    const [mRes, cRes] = await Promise.all([cache.match(spec.modelUrl), cache.match(spec.configUrl)]);
-    if (!mRes || !cRes) {
-        throw new Error(`Piper voice ${voiceId} is not downloaded yet.`);
-    }
+    const loadPromise = (async (): Promise<LoadedPiperSession> => {
+        const cache = await caches.open(PIPER_CACHE_NAME);
+        const [mRes, cRes] = await Promise.all([cache.match(spec.modelUrl), cache.match(spec.configUrl)]);
+        if (!mRes || !cRes) {
+            throw new Error(`Piper voice ${voiceId} is not downloaded yet.`);
+        }
 
-    const [modelBytes, config] = await Promise.all([mRes.arrayBuffer(), cRes.json()]);
-    const ort = await getOrt();
-    const session = await ort.InferenceSession.create(new Uint8Array(modelBytes), {
-        executionProviders: ['wasm'],
+        const [modelBytes, config] = await Promise.all([mRes.arrayBuffer(), cRes.json()]);
+        const ort = await getOrt();
+        const session = await ort.InferenceSession.create(new Uint8Array(modelBytes), {
+            executionProviders: ['wasm'],
+        });
+
+        // Evict least-recently-used session if exceeding 2-voice pool cap
+        if (loadedSessions.size >= MAX_CACHED_SESSIONS) {
+            const oldestKey = loadedSessions.keys().next().value;
+            if (oldestKey && oldestKey !== voiceId) {
+                const oldest = loadedSessions.get(oldestKey);
+                loadedSessions.delete(oldestKey);
+                try {
+                    await oldest?.session?.release?.();
+                } catch {}
+            }
+        }
+
+        const loaded: LoadedPiperSession = { voiceId, session, config, ort };
+        loadedSessions.set(voiceId, loaded);
+        return loaded;
+    })().finally(() => {
+        inflightLoads.delete(voiceId);
     });
 
-    activeLoaded = { voiceId, session, config, ort };
-    return activeLoaded;
+    inflightLoads.set(voiceId, loadPromise);
+    return loadPromise;
 }
 
 /**
  * Converts text into per-sentence Piper VITS phoneme ID sequences using espeak-ng WASM (`phonemizer`)
- * while explicitly preserving clause punctuation (`,`, `;`, `:`, `.`, `!`, `?`) from Piper's `phoneme_id_map`
- * so Piper speaks with calm, liturgical cadence instead of breathless run-on clauses.
+ * while explicitly preserving clause punctuation (`,`, `;`, `:`, `.`, `!`, `?`) from Piper's `phoneme_id_map`.
  */
 async function textToPiperSentencePhonemeChunks(
     text: string,
@@ -264,7 +316,6 @@ async function textToPiperSentencePhonemeChunks(
                 }
                 emittedAnyClause = true;
             } else if (punct) {
-                // Map em-dash / en-dash to comma pause if dash not present in phoneme_id_map
                 for (const rawCh of Array.from(punct)) {
                     const ch = (rawCh === '—' || rawCh === '–') && !phonemeMap[rawCh] ? ',' : rawCh;
                     const mapped = phonemeMap[ch];
@@ -286,11 +337,129 @@ async function textToPiperSentencePhonemeChunks(
     return chunks;
 }
 
+function cancelLowPriorityJobs() {
+    activeGeneration += 1;
+    while (lowQueue.length > 0) {
+        const dropped = lowQueue.shift();
+        if (dropped) {
+            self.postMessage({ id: dropped.id, type: 'cancelled' });
+        }
+    }
+}
+
+async function runSynthesisJob(job: SynthJob) {
+    if (job.priority === 'low' && job.generation !== activeGeneration) {
+        self.postMessage({ id: job.id, type: 'cancelled' });
+        return;
+    }
+
+    const spec = PIPER_VOICE_REGISTRY[job.voiceId];
+    if (!spec) throw new Error(`Unknown Piper voice: ${job.voiceId}`);
+
+    const loaded = await loadPiperSession(job.voiceId);
+    if (job.priority === 'low' && job.generation !== activeGeneration) {
+        self.postMessage({ id: job.id, type: 'cancelled' });
+        return;
+    }
+
+    // Use config.espeak.voice (e.g. "en-gb-x-rp") when valid; fall back to validated spec.espeakLang
+    const rawVoice = String(loaded.config?.espeak?.voice || '').trim();
+    const espeakVoice = rawVoice && rawVoice !== 'en-gb' ? rawVoice : spec.espeakLang;
+    const sentenceChunks = await textToPiperSentencePhonemeChunks(job.text, loaded.config, espeakVoice);
+    if (sentenceChunks.length === 0) {
+        throw new Error('No synthesizable phonemes');
+    }
+
+    const inf = loaded.config.inference || {};
+    const noiseScale = typeof inf.noise_scale === 'number' ? inf.noise_scale : 0.667;
+    const baseLengthScale = typeof inf.length_scale === 'number' ? inf.length_scale : 1.0;
+    const noiseW = typeof inf.noise_w === 'number' ? inf.noise_w : 0.8;
+    const lengthScale = baseLengthScale / job.speed;
+    const sampleRate = loaded.config?.audio?.sample_rate || 22050;
+    const interSentenceGapSamples = Math.round(sampleRate * 0.22);
+
+    const pcmSegments: Float32Array[] = [];
+    let totalSamples = 0;
+
+    for (let i = 0; i < sentenceChunks.length; i++) {
+        if (job.priority === 'low' && job.generation !== activeGeneration) {
+            self.postMessage({ id: job.id, type: 'cancelled' });
+            return;
+        }
+        const phonemeIds = sentenceChunks[i];
+        const feeds: Record<string, any> = {
+            input: new loaded.ort.Tensor('int64', BigInt64Array.from(phonemeIds), [1, phonemeIds.length]),
+            input_lengths: new loaded.ort.Tensor('int64', BigInt64Array.from([BigInt(phonemeIds.length)]), [1]),
+            scales: new loaded.ort.Tensor('float32', Float32Array.from([noiseScale, lengthScale, noiseW]), [3]),
+        };
+
+        if ((loaded.config.num_speakers || 1) > 1) {
+            feeds.sid = new loaded.ort.Tensor('int64', BigInt64Array.from([0n]), [1]);
+        }
+
+        const outputs = await loaded.session.run(feeds);
+        const outTensor = outputs.output || Object.values(outputs)[0];
+        const rawData = outTensor?.data;
+        const seg = rawData instanceof Float32Array ? new Float32Array(rawData) : new Float32Array(rawData || []);
+        pcmSegments.push(seg);
+        totalSamples += seg.length;
+        if (i < sentenceChunks.length - 1) {
+            totalSamples += interSentenceGapSamples;
+        }
+    }
+
+    const pcm = new Float32Array(totalSamples);
+    let writeOffset = 0;
+    for (let i = 0; i < pcmSegments.length; i++) {
+        pcm.set(pcmSegments[i], writeOffset);
+        writeOffset += pcmSegments[i].length;
+        if (i < pcmSegments.length - 1) {
+            writeOffset += interSentenceGapSamples;
+        }
+    }
+
+    (self as any).postMessage(
+        {
+            id: job.id,
+            type: 'synthesize-result',
+            pcm: pcm.buffer,
+            sampleRate,
+        },
+        [pcm.buffer]
+    );
+}
+
+async function pumpQueue() {
+    if (isProcessingQueue) return;
+    isProcessingQueue = true;
+    try {
+        while (highQueue.length > 0 || lowQueue.length > 0) {
+            const job = highQueue.length > 0 ? highQueue.shift()! : lowQueue.shift()!;
+            try {
+                await runSynthesisJob(job);
+            } catch (err: any) {
+                self.postMessage({
+                    id: job.id,
+                    type: 'error',
+                    error: err?.message || String(err),
+                });
+            }
+        }
+    } finally {
+        isProcessingQueue = false;
+    }
+}
+
 self.addEventListener('message', async (event: MessageEvent) => {
     const msg = event.data || {};
     const { id, type } = msg;
 
     try {
+        if (type === 'cancel-prefetches') {
+            cancelLowPriorityJobs();
+            return;
+        }
+
         if (type === 'check-cache') {
             const info = await inspectPiperCache();
             self.postMessage({ id, type: 'check-cache-result', ...info });
@@ -316,73 +485,21 @@ self.addEventListener('message', async (event: MessageEvent) => {
         }
 
         if (type === 'synthesize') {
-            const voiceId = String(msg.voiceId || 'en_US-lessac-medium');
-            const text = String(msg.text || '').trim();
-            const speed = typeof msg.speed === 'number' ? Math.max(0.65, Math.min(1.8, msg.speed)) : 0.95;
-
-            const spec = PIPER_VOICE_REGISTRY[voiceId];
-            if (!spec) throw new Error(`Unknown Piper voice: ${voiceId}`);
-
-            const loaded = await loadPiperSession(voiceId);
-            const espeakVoice = loaded.config?.espeak?.voice || spec.espeakLang;
-            const sentenceChunks = await textToPiperSentencePhonemeChunks(text, loaded.config, espeakVoice);
-            if (sentenceChunks.length === 0) {
-                throw new Error('No synthesizable phonemes');
+            const priority: 'high' | 'low' = msg.priority === 'low' ? 'low' : 'high';
+            const job: SynthJob = {
+                id,
+                voiceId: String(msg.voiceId || 'en_US-lessac-medium'),
+                text: String(msg.text || '').trim(),
+                speed: typeof msg.speed === 'number' ? Math.max(0.65, Math.min(1.8, msg.speed)) : 0.95,
+                priority,
+                generation: activeGeneration,
+            };
+            if (priority === 'high') {
+                highQueue.push(job);
+            } else {
+                lowQueue.push(job);
             }
-
-            const inf = loaded.config.inference || {};
-            const noiseScale = typeof inf.noise_scale === 'number' ? inf.noise_scale : 0.667;
-            const baseLengthScale = typeof inf.length_scale === 'number' ? inf.length_scale : 1.0;
-            const noiseW = typeof inf.noise_w === 'number' ? inf.noise_w : 0.8;
-            const lengthScale = baseLengthScale / speed;
-            const sampleRate = loaded.config?.audio?.sample_rate || 22050;
-            const interSentenceGapSamples = Math.round(sampleRate * 0.22);
-
-            const pcmSegments: Float32Array[] = [];
-            let totalSamples = 0;
-
-            for (let i = 0; i < sentenceChunks.length; i++) {
-                const phonemeIds = sentenceChunks[i];
-                const feeds: Record<string, any> = {
-                    input: new loaded.ort.Tensor('int64', BigInt64Array.from(phonemeIds), [1, phonemeIds.length]),
-                    input_lengths: new loaded.ort.Tensor('int64', BigInt64Array.from([BigInt(phonemeIds.length)]), [1]),
-                    scales: new loaded.ort.Tensor('float32', Float32Array.from([noiseScale, lengthScale, noiseW]), [3]),
-                };
-
-                if ((loaded.config.num_speakers || 1) > 1) {
-                    feeds.sid = new loaded.ort.Tensor('int64', BigInt64Array.from([0n]), [1]);
-                }
-
-                const outputs = await loaded.session.run(feeds);
-                const outTensor = outputs.output || Object.values(outputs)[0];
-                const rawData = outTensor?.data;
-                const seg = rawData instanceof Float32Array ? new Float32Array(rawData) : new Float32Array(rawData || []);
-                pcmSegments.push(seg);
-                totalSamples += seg.length;
-                if (i < sentenceChunks.length - 1) {
-                    totalSamples += interSentenceGapSamples;
-                }
-            }
-
-            const pcm = new Float32Array(totalSamples);
-            let writeOffset = 0;
-            for (let i = 0; i < pcmSegments.length; i++) {
-                pcm.set(pcmSegments[i], writeOffset);
-                writeOffset += pcmSegments[i].length;
-                if (i < pcmSegments.length - 1) {
-                    writeOffset += interSentenceGapSamples;
-                }
-            }
-
-            (self as any).postMessage(
-                {
-                    id,
-                    type: 'synthesize-result',
-                    pcm: pcm.buffer,
-                    sampleRate,
-                },
-                [pcm.buffer]
-            );
+            void pumpQueue();
             return;
         }
     } catch (err: any) {

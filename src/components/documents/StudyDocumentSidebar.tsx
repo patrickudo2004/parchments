@@ -28,13 +28,13 @@ import {
 } from 'lucide-react';
 import { useUIStore } from '@/stores/uiStore';
 import { useNoteStore } from '@/stores/noteStore';
+import { useStudyDocumentStore } from '@/stores/studyDocumentStore';
 import {
     STUDY_DOC_ACCEPT,
     STUDY_DOC_EXTENSIONS,
+    detectStudyDocumentFormat,
     getFormatBadgeLabel,
     parseStudyDocumentBuffer,
-    revokeDocumentUrls,
-    type ParsedStudyDocument,
     type StudyDocumentMeta,
 } from '@/lib/documents/studyDocumentParsers';
 import { allowLocalMediaFile, isTauriDesktop } from '@/lib/window/miniWindowService';
@@ -65,33 +65,41 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
     } = useUIStore();
     const { currentNote, updateCurrentNoteMetadata } = useNoteStore();
 
-    const [doc, setDoc] = useState<ParsedStudyDocument | null>(null);
+    // Lifted into non-persisted store so switching between Study Docs & Bible Reader NEVER loses your open file!
+    const {
+        doc,
+        ownerNoteId,
+        pdfDoc,
+        pdfNumPages,
+        pdfPage,
+        pdfZoom,
+        pdfInvertDark,
+        slideIndex,
+        chapterIndex,
+        activeSheetIdx,
+        setLoadedDocument,
+        setPdfPage,
+        setPdfZoom,
+        setPdfInvertDark,
+        setSlideIndex,
+        setChapterIndex,
+        setActiveSheetIdx,
+        clearDocument,
+    } = useStudyDocumentStore();
+
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [isDragOver, setIsDragOver] = useState(false);
 
-    // PDF state
-    const [pdfNumPages, setPdfNumPages] = useState(0);
-    const [pdfPage, setPdfPage] = useState(1);
-    const [pdfZoom, setPdfZoom] = useState(1.1);
-    const [pdfInvertDark, setPdfInvertDark] = useState(false);
+    // Local transient viewport state
     const [pdfPageText, setPdfPageText] = useState('');
-    const pdfDocRef = useRef<any>(null);
     const pdfCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const pdfRenderTaskRef = useRef<any>(null);
 
-    // Slide deck state (.pptx / .odp)
-    const [slideIndex, setSlideIndex] = useState(0);
     const [showSpeakerNotes, setShowSpeakerNotes] = useState(true);
-
-    // EPUB / FB2 state
-    const [chapterIndex, setChapterIndex] = useState(0);
     const [showToc, setShowToc] = useState(false);
     const [readerFontSize, setReaderFontSize] = useState(14);
     const [bookSearch, setBookSearch] = useState('');
-
-    // Spreadsheet / CSV state
-    const [activeSheetIdx, setActiveSheetIdx] = useState(0);
     const [tableFilter, setTableFilter] = useState('');
 
     // Image viewer state
@@ -109,18 +117,16 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
     const fileInputRef = useRef<HTMLInputElement | null>(null);
     const docScrollRef = useRef<HTMLDivElement | null>(null);
     const pdfScrollRef = useRef<HTMLDivElement | null>(null);
-    const docUrlsRef = useRef<string[]>([]);
+    const imageCanvasRef = useRef<HTMLDivElement | null>(null);
 
     const savedDocMeta = currentNote?.metadata?.studyDocument as StudyDocumentMeta | undefined;
 
-    // Cleanup object URLs & PDF document on unmount
+    // Cancel any in-flight PDF paint task cleanly on unmount (without destroying the shared store document!)
     useEffect(() => {
         return () => {
-            revokeDocumentUrls(docUrlsRef.current);
-            docUrlsRef.current = [];
-            if (pdfDocRef.current?.destroy) {
+            if (pdfRenderTaskRef.current?.cancel) {
                 try {
-                    pdfDocRef.current.destroy();
+                    pdfRenderTaskRef.current.cancel();
                 } catch {
                     // ignore
                 }
@@ -128,14 +134,34 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
         };
     }, []);
 
+    // Native non-passive wheel listener for smooth image zoom without React 19 passive warning
+    useEffect(() => {
+        const el = imageCanvasRef.current;
+        if (!el || doc?.format !== 'image') return;
+        const onWheel = (e: WheelEvent) => {
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 0.15 : -0.15;
+            setImgZoom((z) => Math.max(0.25, Math.min(4, +(z + delta).toFixed(2))));
+        };
+        el.addEventListener('wheel', onWheel, { passive: false });
+        return () => el.removeEventListener('wheel', onWheel);
+    }, [doc?.format]);
+
     const persistDocPosition = useCallback(
-        (updates: Partial<StudyDocumentMeta>) => {
+        (updates: Partial<StudyDocumentMeta>, expectedOwnerNoteId?: string | null) => {
             const note = useNoteStore.getState().currentNote;
             if (!note) return;
+            const targetOwner = expectedOwnerNoteId !== undefined ? expectedOwnerNoteId : useStudyDocumentStore.getState().ownerNoteId;
+            // Prevent cross-note metadata corruption when switching notes while another note's doc stays open!
+            if (targetOwner && note.id !== targetOwner) return;
+
+            const activeDoc = useStudyDocumentStore.getState().doc;
             const prev = (note.metadata?.studyDocument || {}) as Partial<StudyDocumentMeta>;
-            const nextFileName = updates.fileName !== undefined ? updates.fileName : prev.fileName;
-            const nextFormat = updates.format !== undefined ? updates.format : prev.format;
-            const nextLocalPath = updates.localPath !== undefined ? updates.localPath : prev.localPath;
+            const nextFileName = updates.fileName ?? activeDoc?.fileName ?? prev.fileName;
+            const nextFormat = updates.format ?? activeDoc?.format ?? prev.format;
+            if (!nextFileName || !nextFormat) return;
+
+            const nextLocalPath = updates.localPath !== undefined ? updates.localPath : (activeDoc?.localPath ?? prev.localPath);
             const nextLastPage = updates.lastPage !== undefined ? updates.lastPage : prev.lastPage;
             const nextLastSlide = updates.lastSlide !== undefined ? updates.lastSlide : prev.lastSlide;
             const nextLastChapter = updates.lastChapter !== undefined ? updates.lastChapter : prev.lastChapter;
@@ -155,7 +181,12 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
             updateCurrentNoteMetadata({
                 studyDocument: {
                     ...prev,
-                    ...updates,
+                    fileName: nextFileName,
+                    format: nextFormat,
+                    localPath: nextLocalPath,
+                    lastPage: nextLastPage,
+                    lastSlide: nextLastSlide,
+                    lastChapter: nextLastChapter,
                     updatedAt: Date.now(),
                 },
             });
@@ -168,9 +199,6 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
             setLoading(true);
             setError(null);
             try {
-                // Clean up previous document resources
-                revokeDocumentUrls(docUrlsRef.current);
-                docUrlsRef.current = [];
                 if (pdfRenderTaskRef.current?.cancel) {
                     try {
                         pdfRenderTaskRef.current.cancel();
@@ -178,17 +206,14 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
                         // ignore
                     }
                 }
-                if (pdfDocRef.current?.destroy) {
-                    try {
-                        await pdfDocRef.current.destroy();
-                    } catch {
-                        // ignore
-                    }
-                    pdfDocRef.current = null;
-                }
 
                 const parsed = await parseStudyDocumentBuffer(buffer, fileName, localPath);
-                docUrlsRef.current = parsed.objectUrls;
+                const noteIdAtLoad = useNoteStore.getState().currentNote?.id || null;
+
+                let loadedPdfDoc: any = null;
+                let numPages = 0;
+                let startPage = 1;
+                let initialZoom = compact ? 0.65 : 0.75;
 
                 if (parsed.format === 'pdf' && parsed.pdfData) {
                     const pdfjs = await import('pdfjs-dist');
@@ -197,56 +222,58 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
                     const dataCopy = new Uint8Array(parsed.pdfData.byteLength);
                     dataCopy.set(parsed.pdfData);
                     const loadingTask = pdfjs.getDocument({ data: dataCopy });
-                    const pdfDoc = await loadingTask.promise;
-                    pdfDocRef.current = pdfDoc;
-                    setPdfNumPages(pdfDoc.numPages);
-                    const startPage = Math.max(1, Math.min(pdfDoc.numPages, restorePos?.lastPage || 1));
-                    setPdfPage(startPage);
+                    loadedPdfDoc = await loadingTask.promise;
+                    numPages = loadedPdfDoc.numPages;
+                    startPage = Math.max(1, Math.min(numPages, restorePos?.lastPage || 1));
                     try {
-                        const firstPage = await pdfDoc.getPage(startPage);
+                        const firstPage = await loadedPdfDoc.getPage(startPage);
                         const unscaled = firstPage.getViewport({ scale: 1 });
                         const availW = Math.max(260, (pdfScrollRef.current?.clientWidth || (compact ? 380 : 340)) - 28);
-                        const fitScale = Math.max(0.5, Math.min(1.25, +(availW / Math.max(1, unscaled.width)).toFixed(2)));
-                        setPdfZoom(fitScale);
+                        initialZoom = Math.max(0.5, Math.min(1.25, +(availW / Math.max(1, unscaled.width)).toFixed(2)));
                     } catch {
-                        setPdfZoom(compact ? 0.65 : 0.75);
+                        initialZoom = compact ? 0.65 : 0.75;
                     }
-                } else {
-                    setPdfNumPages(0);
-                    setPdfPage(1);
                 }
 
-                if (parsed.slides) {
-                    const startSlide = Math.max(0, Math.min(parsed.slides.length - 1, (restorePos?.lastSlide || 1) - 1));
-                    setSlideIndex(startSlide);
-                } else {
-                    setSlideIndex(0);
-                }
+                const startSlide = parsed.slides
+                    ? Math.max(0, Math.min(parsed.slides.length - 1, (restorePos?.lastSlide || 1) - 1))
+                    : 0;
+                const startCh = parsed.chapters
+                    ? Math.max(0, Math.min(parsed.chapters.length - 1, restorePos?.lastChapter || 0))
+                    : 0;
 
                 if (parsed.chapters) {
-                    const startCh = Math.max(0, Math.min(parsed.chapters.length - 1, restorePos?.lastChapter || 0));
-                    setChapterIndex(startCh);
                     setShowToc(false);
                     setBookSearch('');
-                } else {
-                    setChapterIndex(0);
                 }
 
-                setActiveSheetIdx(0);
                 setTableFilter('');
                 setImgZoom(1);
                 setImgRotation(0);
                 setImgPan({ x: 0, y: 0 });
-                setDoc(parsed);
 
-                persistDocPosition({
-                    fileName: parsed.fileName,
-                    format: parsed.format,
-                    localPath: parsed.localPath,
-                    lastPage: parsed.format === 'pdf' ? (restorePos?.lastPage || 1) : undefined,
-                    lastSlide: parsed.slides ? (restorePos?.lastSlide || 1) : undefined,
-                    lastChapter: parsed.chapters ? (restorePos?.lastChapter || 0) : undefined,
+                setLoadedDocument({
+                    doc: parsed,
+                    ownerNoteId: noteIdAtLoad,
+                    pdfDoc: loadedPdfDoc,
+                    pdfNumPages: numPages,
+                    pdfPage: startPage,
+                    pdfZoom: initialZoom,
+                    slideIndex: startSlide,
+                    chapterIndex: startCh,
                 });
+
+                persistDocPosition(
+                    {
+                        fileName: parsed.fileName,
+                        format: parsed.format,
+                        localPath: parsed.localPath,
+                        lastPage: parsed.format === 'pdf' ? startPage : undefined,
+                        lastSlide: parsed.slides ? startSlide + 1 : undefined,
+                        lastChapter: parsed.chapters ? startCh : undefined,
+                    },
+                    noteIdAtLoad
+                );
             } catch (err: any) {
                 console.error('[StudyDocumentSidebar] Parse error:', err);
                 setError(err?.message || 'Could not open this document.');
@@ -254,7 +281,7 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
                 setLoading(false);
             }
         },
-        [compact, persistDocPosition]
+        [compact, persistDocPosition, setLoadedDocument]
     );
 
     const handleFilePicked = useCallback(
@@ -315,7 +342,7 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
 
     // Render active PDF page to canvas + extract selectable text
     useEffect(() => {
-        if (!doc || doc.format !== 'pdf' || !pdfDocRef.current || !pdfCanvasRef.current) return;
+        if (!doc || doc.format !== 'pdf' || !pdfDoc || !pdfCanvasRef.current) return;
         let cancelled = false;
 
         const renderPage = async () => {
@@ -327,7 +354,7 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
                         // ignore
                     }
                 }
-                const page = await pdfDocRef.current.getPage(pdfPage);
+                const page = await pdfDoc.getPage(pdfPage);
                 if (cancelled) return;
 
                 const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -364,19 +391,19 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
         };
 
         void renderPage();
-        persistDocPosition({ lastPage: pdfPage });
+        persistDocPosition({ lastPage: pdfPage }, ownerNoteId);
 
         return () => {
             cancelled = true;
         };
-    }, [doc, pdfPage, pdfZoom, persistDocPosition]);
+    }, [doc, pdfDoc, pdfPage, pdfZoom, ownerNoteId, persistDocPosition]);
 
     // Persist slide / chapter changes
     useEffect(() => {
         if (!doc) return;
-        if (doc.slides) persistDocPosition({ lastSlide: slideIndex + 1 });
-        if (doc.chapters) persistDocPosition({ lastChapter: chapterIndex });
-    }, [doc, slideIndex, chapterIndex, persistDocPosition]);
+        if (doc.slides) persistDocPosition({ lastSlide: slideIndex + 1 }, ownerNoteId);
+        if (doc.chapters) persistDocPosition({ lastChapter: chapterIndex }, ownerNoteId);
+    }, [doc, slideIndex, chapterIndex, ownerNoteId, persistDocPosition]);
 
     // Respond to clickable citation chips (📄 p. 42, 🎞 Slide 5, 📖 Ch. 3, 📑 Section)
     useEffect(() => {
@@ -557,27 +584,26 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
     const currentChapter = doc?.chapters?.[chapterIndex] || null;
 
     const handleDrop = (e: React.DragEvent) => {
+        if (!e.dataTransfer?.types || !Array.from(e.dataTransfer.types).includes('Files')) {
+            return;
+        }
         e.preventDefault();
         e.stopPropagation();
         setIsDragOver(false);
         const file = e.dataTransfer?.files?.[0];
-        if (file) {
-            void handleFilePicked(file);
+        if (!file) return;
+        if (!detectStudyDocumentFormat(file.name)) {
+            setError(
+                `Unsupported file type (${file.name}). Drop a PDF, EPUB, PPTX, ODP, DOCX, ODT, RTF, XLSX, CSV, MD, TXT, HTML, or Image.`
+            );
+            showToast('Unsupported study document format', 'error');
+            return;
         }
+        void handleFilePicked(file);
     };
 
     const handleCloseDocument = () => {
-        revokeDocumentUrls(docUrlsRef.current);
-        docUrlsRef.current = [];
-        if (pdfDocRef.current?.destroy) {
-            try {
-                pdfDocRef.current.destroy();
-            } catch {
-                // ignore
-            }
-            pdfDocRef.current = null;
-        }
-        setDoc(null);
+        clearDocument();
         setError(null);
     };
 
@@ -585,10 +611,16 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
         <div
             data-testid="study-document-sidebar"
             onDragOver={(e) => {
+                if (!e.dataTransfer?.types || !Array.from(e.dataTransfer.types).includes('Files')) return;
                 e.preventDefault();
-                setIsDragOver(true);
+                e.dataTransfer.dropEffect = 'copy';
+                if (!isDragOver) setIsDragOver(true);
             }}
-            onDragLeave={() => setIsDragOver(false)}
+            onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                    setIsDragOver(false);
+                }
+            }}
             onDrop={handleDrop}
             className={`h-full w-full flex flex-col bg-light-surface dark:bg-dark-surface text-light-text-primary dark:text-dark-text-primary overflow-hidden relative ${
                 isDragOver ? 'ring-2 ring-inset ring-primary bg-primary/5' : ''
@@ -1453,12 +1485,8 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
                     </div>
 
                     <div
+                        ref={imageCanvasRef}
                         data-testid="study-doc-image-canvas"
-                        onWheel={(e) => {
-                            e.preventDefault();
-                            const delta = e.deltaY < 0 ? 0.15 : -0.15;
-                            setImgZoom((z) => Math.max(0.25, Math.min(4, +(z + delta).toFixed(2))));
-                        }}
                         onPointerDown={(e) => {
                             imgDragRef.current = {
                                 active: true,

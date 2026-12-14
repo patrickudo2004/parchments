@@ -1,18 +1,41 @@
 /**
  * streamingTranscriptionService.ts
- * Manages a persistent singleton Web Worker running Hugging Face Whisper for live on-device speech transcription.
+ * Manages a persistent singleton Web Worker running Offline Speech-to-Text
+ * (Bundled Whisper Tiny + Prompt, Moonshine Base Fast, or Whisper Small Multilingual)
+ * with sequential promise queuing (never dropping trailing Stop flushes!) and
+ * Settings cache/download/delete management.
  */
 
 import { isTauri } from '@/lib/bridge/runtimeBridge';
+import type { TranscriptionTier } from '@/workers/transcribeWorker';
+
+export type { TranscriptionTier };
+
+export interface TranscriptionModelCacheMap {
+    'bundled-tiny': { installed: boolean; cachedBytes: number };
+    'moonshine-fast': { installed: boolean; cachedBytes: number };
+    'whisper-small-global': { installed: boolean; cachedBytes: number };
+}
 
 class StreamingTranscriptionManager {
     private worker: Worker | null = null;
     private isBusy = false;
-    private isPrewarmed = false;
+    private prewarmedTier: TranscriptionTier | null = null;
+    private reqCounter = 0;
+
     private activeResolve: ((text: string) => void) | null = null;
     private activeReject: ((err: any) => void) | null = null;
     private activeJobId: number | null = null;
     private jobTimeout: ReturnType<typeof setTimeout> | null = null;
+
+    // Separate pending map for Settings cache/download/delete RPCs
+    private controlPending = new Map<
+        number,
+        { resolve: (val: any) => void; reject: (err: Error) => void; onProgress?: (pct: number, label: string) => void }
+    >();
+
+    // Sequential queue so trailing utterances on Stop are ALWAYS awaited instead of silently dropped!
+    private chunkQueue: Promise<any> = Promise.resolve();
 
     private getWorker(): Worker {
         if (!this.worker) {
@@ -26,7 +49,23 @@ class StreamingTranscriptionManager {
                 if (!data) return;
 
                 if (data.type === 'ready') {
-                    this.isPrewarmed = true;
+                    this.prewarmedTier = (data.tier as TranscriptionTier) || 'bundled-tiny';
+                    return;
+                }
+
+                // Control RPCs (cache check, download, delete)
+                if (typeof data.id === 'number' && this.controlPending.has(data.id)) {
+                    const ctl = this.controlPending.get(data.id)!;
+                    if (data.type === 'download-progress') {
+                        ctl.onProgress?.(data.progress ?? 0, data.label ?? 'Downloading...');
+                        return;
+                    }
+                    this.controlPending.delete(data.id);
+                    if (data.type === 'error') {
+                        ctl.reject(new Error(data.error || 'Model operation failed'));
+                    } else {
+                        ctl.resolve(data);
+                    }
                     return;
                 }
 
@@ -60,7 +99,10 @@ class StreamingTranscriptionManager {
                 this.activeResolve = null;
                 this.activeReject = null;
                 this.activeJobId = null;
-                // Tear down the crashed worker so the next chunk spawns a fresh instance
+                for (const [, ctl] of this.controlPending) {
+                    ctl.reject(new Error(err.message || 'Worker crashed'));
+                }
+                this.controlPending.clear();
                 this.dispose();
                 reject?.(err);
             };
@@ -68,11 +110,45 @@ class StreamingTranscriptionManager {
         return this.worker;
     }
 
-    public prewarm(highAccuracy = false) {
-        if (this.isPrewarmed) return;
+    private callControl<T = any>(
+        payload: Record<string, any>,
+        onProgress?: (pct: number, label: string) => void
+    ): Promise<T> {
+        const id = ++this.reqCounter;
+        return new Promise((resolve, reject) => {
+            this.controlPending.set(id, { resolve, reject, onProgress });
+            this.getWorker().postMessage({ id, ...payload });
+        });
+    }
+
+    public async checkModelsCache(): Promise<TranscriptionModelCacheMap> {
+        const res = await this.callControl<{ models: TranscriptionModelCacheMap }>({ type: 'check-model-cache' });
+        return res.models;
+    }
+
+    public async downloadModelTier(
+        tier: TranscriptionTier,
+        onProgress?: (pct: number, label: string) => void
+    ): Promise<TranscriptionModelCacheMap> {
+        const res = await this.callControl<{ models: TranscriptionModelCacheMap }>(
+            { type: 'download-model', tier },
+            onProgress
+        );
+        this.prewarmedTier = tier;
+        return res.models;
+    }
+
+    public async deleteModelTier(tier: TranscriptionTier): Promise<TranscriptionModelCacheMap> {
+        const res = await this.callControl<{ models: TranscriptionModelCacheMap }>({ type: 'delete-model', tier });
+        if (this.prewarmedTier === tier) this.prewarmedTier = null;
+        return res.models;
+    }
+
+    public prewarm(tier: TranscriptionTier = 'bundled-tiny') {
+        if (this.prewarmedTier === tier) return;
         try {
             const worker = this.getWorker();
-            worker.postMessage({ type: 'prewarm', highAccuracy, localRuntime: isTauri });
+            worker.postMessage({ type: 'prewarm', tier, localRuntime: isTauri });
         } catch (e) {
             console.warn('[StreamingTranscriber] Prewarm error:', e);
         }
@@ -83,25 +159,25 @@ class StreamingTranscriptionManager {
     }
 
     /**
-     * Transcribes a 16kHz mono Float32Array slice.
+     * Sequentially transcribes a 16kHz mono Float32Array utterance on the selected offline tier.
+     * Queues cleanly behind any in-flight utterance so final phrases on Stop are NEVER lost!
      */
-    public async transcribeChunk(audio16k: Float32Array, highAccuracy = false): Promise<string> {
-        if (this.isBusy) {
-            // Drop stale intermediate slice if still busy with previous chunk
-            return Promise.resolve('');
-        }
+    public transcribeChunk(audio16k: Float32Array, tier: TranscriptionTier = 'bundled-tiny'): Promise<string> {
+        const task = this.chunkQueue.then(() => this.runSingleChunk(audio16k, tier));
+        this.chunkQueue = task.catch(() => {});
+        return task;
+    }
 
-        // Desktop and web both run Whisper in the dedicated worker. On desktop the worker loads the
-        // ONNX Runtime from the app bundle (localRuntime) so transcription works offline and under CSP.
+    private runSingleChunk(audio16k: Float32Array, tier: TranscriptionTier): Promise<string> {
         this.isBusy = true;
-        const jobId = Date.now() + Math.floor(Math.random() * 1000);
+        const jobId = ++this.reqCounter;
         this.activeJobId = jobId;
 
         return new Promise<string>((resolve, reject) => {
             this.activeResolve = resolve;
             this.activeReject = reject;
 
-            // Timeout after 45 seconds to prevent hung state on cold CPU WASM graph compilation
+            // Allow up to 60s for cold WASM graph compile on larger Whisper Small models
             this.jobTimeout = setTimeout(() => {
                 if (this.activeJobId === jobId) {
                     console.warn('[StreamingTranscriber] Chunk transcription timed out');
@@ -111,20 +187,20 @@ class StreamingTranscriptionManager {
                     this.activeJobId = null;
                     resolve('');
                 }
-            }, 45000);
+            }, 60000);
 
             try {
                 const worker = this.getWorker();
-                // Transfer the buffer for zero-copy high performance
+                const transferable = new Float32Array(audio16k);
                 worker.postMessage(
                     {
                         type: 'transcribe_chunk',
                         id: jobId,
-                        audioData: audio16k,
-                        highAccuracy,
-                        localRuntime: isTauri
+                        audioData: transferable,
+                        tier,
+                        localRuntime: isTauri,
                     },
-                    [audio16k.buffer]
+                    [transferable.buffer]
                 );
             } catch {
                 this.isBusy = false;
@@ -142,7 +218,7 @@ class StreamingTranscriptionManager {
             this.worker.terminate();
             this.worker = null;
             this.isBusy = false;
-            this.isPrewarmed = false;
+            this.prewarmedTier = null;
         }
     }
 }
@@ -150,18 +226,16 @@ class StreamingTranscriptionManager {
 export const streamingTranscriber = new StreamingTranscriptionManager();
 
 /**
- * Anti-aliased resampler from audioContext sampleRate (e.g. 44.1k/48k) to 16kHz.
- * Averages every source sample falling within each output window (box filter) so
- * high-frequency energy doesn't fold back into the speech band and confuse Whisper.
+ * Clean fractional-window anti-aliased resampler from AudioContext sampleRate (e.g. 44.1k/48k) to 16kHz.
+ * Uses exact fractional boundaries instead of integer truncation so 44.1kHz -> 16kHz has zero 2/3-sample jitter!
  */
 export function downsampleTo16k(input: Float32Array, inputSampleRate: number): Float32Array {
     if (inputSampleRate === 16000) return new Float32Array(input);
     const ratio = inputSampleRate / 16000;
-    const newLength = Math.round(input.length / ratio);
+    const newLength = Math.max(1, Math.round(input.length / ratio));
     const result = new Float32Array(newLength);
 
     if (ratio < 1) {
-        // Upsampling (rare): linear interpolation
         for (let i = 0; i < newLength; i++) {
             const index = i * ratio;
             const low = Math.floor(index);
@@ -173,15 +247,23 @@ export function downsampleTo16k(input: Float32Array, inputSampleRate: number): F
     }
 
     for (let i = 0; i < newLength; i++) {
-        const start = Math.floor(i * ratio);
-        const end = Math.min(input.length, Math.floor((i + 1) * ratio));
+        const startF = i * ratio;
+        const endF = Math.min(input.length, (i + 1) * ratio);
+        const startIdx = Math.floor(startF);
+        const endIdx = Math.min(input.length - 1, Math.floor(endF));
+
         let sum = 0;
-        let count = 0;
-        for (let j = start; j < end; j++) {
-            sum += input[j];
-            count++;
+        let weightSum = 0;
+        for (let j = startIdx; j <= endIdx; j++) {
+            const left = Math.max(j, startF);
+            const right = Math.min(j + 1, endF);
+            const w = Math.max(0, right - left);
+            if (w > 0) {
+                sum += input[j] * w;
+                weightSum += w;
+            }
         }
-        result[i] = count > 0 ? sum / count : input[Math.min(start, input.length - 1)];
+        result[i] = weightSum > 0 ? sum / weightSum : input[Math.min(startIdx, input.length - 1)];
     }
     return result;
 }

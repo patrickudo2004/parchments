@@ -8,6 +8,8 @@ Take sermon notes, inspect cross-references, and follow live streams, videos, or
 
 Click the **Mini Mode** button in the TopBar (or press `Ctrl+Shift+M` / `Cmd+Shift+M`) to collapse the full three-pane study desk into a streamlined, focused companion containing just your **Note Editor**, **Quick-Scripture Omnibar**, **Bible Reader**, optional **Watch & Study Media Dock**, and **Study Docs** dock.
 
+![Mini Companion Mode with Quick-Scripture Peek Card and Auto-Collected Passages](/screenshots/features-v030/feat_mini_companion_peek.webp)
+
 ### Three Adaptive Postures
 Switch layouts anytime from the Mini header:
 * **Notes-First + Quick-Peek Card**: Gives maximum space to your note. Type any reference (e.g., `rom 8 28` or `Psalm 23:1-3`) in the omnibar and press `Enter` to slide down a temporary **Scripture Peek Card** with 1-click **Insert**, **Listen**, **Park**, and **Compare** controls.
@@ -23,9 +25,9 @@ Switch layouts anytime from the Mini header:
 ### Platform Behavior: Desktop vs. Web vs. Mobile
 * **Desktop App (Windows, macOS, Linux)**:
   * **Always on Top (Pin)**: Keeps Parchments floating cleanly above YouTube, Zoom, church livestreams, or browsers.
-  * **True Native OS See-Through Opacity**: Open the Window Options slider (`Sliders` icon) to set unfocused transparency (`45%–100%`). When you click back to your sermon video, the window genuinely turns translucent so you can see right through it, snapping instantly back to `100%` opacity when your mouse hovers over it or you click inside.
+  * **True Native OS See-Through Opacity (Windows)**: Open the Window Options slider (`Sliders` icon) to set unfocused transparency (`45%–100%`). When you click back to your sermon video, the window genuinely turns translucent so you can see right through it—and unconditionally snaps back to `100%` opacity on mouse hover, click, keypress, window focus, or PC wake.
   * **4-Corner Snap & Shade Pill**: Snap the window to **Dock Left**, **Dock Right**, **Top-Left**, **Top-Right**, or **Bottom-Right**, or click **Shade** (`Minimize` icon) to collapse Parchments into a sleek floating search pill.
-  * **Desktop Layout Protection**: Narrowing Mini Mode on Desktop **never** morphs Parchments into the mobile phone navigation shell, and exiting Mini Mode (`Full` or `Ctrl+Shift+M`) cleanly restores your full desktop workspace and sidebars.
+  * **Sleep/Wake Survival & Desktop Responsive Behavior**: When **Mini Mode is active**, Parchments stays faithfully in Mini Mode across PC sleep/wake cycles and narrow widths (never reverting to Desktop or morphing into Mobile), and exits cleanly back to your full desktop workspace with `Full` or `Ctrl+Shift+M`. When **Mini Mode is inactive** (normal Desktop Mode), shrinking the desktop window width `< 768px` cleanly pops up the **Mobile layout** so you can inspect or use the compact mobile view anytime.
 * **Web App (Chrome, Edge, Firefox, Safari)**:
   * **Always-on-Top Popout**: On Chrome and Edge, clicking the **Pop Out** icon launches an official **Document Picture-in-Picture** floating window above other tabs and desktop apps. On Firefox and Safari, it opens a compact companion window.
 * **Mobile & Tablet (Android / iOS)**:
@@ -36,6 +38,8 @@ Switch layouts anytime from the Mini header:
 ## ▶️ Watch & Study Multi-Platform Media Studio
 
 Click the **Play (`▶`)** button in the Mini Mode header or editor header to open the **Watch & Study** dock directly above your sermon note.
+
+![Watch & Study Multi-Platform Media Dock and Auto-Collected Passages](/screenshots/features-v030/feat_watch_study_dock.webp)
 
 ### Supported Platforms & Sources
 Paste any link and Parchments automatically picks the optimal player:
@@ -51,12 +55,12 @@ Paste any link and Parchments automatically picks the optimal player:
 ### Clickable Timestamps & Keyboard Control
 * **`Alt + T`**: Drops a clickable **`⏱ 14:32`** timestamp chip straight at your cursor without interrupting playback. Clicking any timestamp chip later automatically opens the media dock and jumps straight back to that exact second!
 * **`Alt + P`** (or **`Ctrl + Shift + Space`**): Play / Pause the docked sermon without leaving your note editor.
-* **`Alt + Left` / `Alt + Right`**: Rewind or skip forward 10 seconds to catch a fast Scripture citation.
+* **`Alt + Left` / `Alt + Right`**: Rewind or skip forward 5 seconds to catch a fast Scripture citation.
 
 ---
 
 ## 📋 1-Click Sermon Starter & Auto-Collected Passages
 
 * **1-Click New Sermon Note (`+` in Mini Header)**: Creates a fresh note from the **Sermon Watch** template with structured **Date, Speaker, Series, Source URL, and Primary Text** frontmatter.
-* **Auto-Collected Passages Footer**: Every verse you type in your note—plus every reference you **Park** from the omnibar—automatically rolls up into a tidy footer bar.
+* **Auto-Collected Passages Footer (Scrollable Strip + `Show All` Drawer)**: Every verse you type in your note—plus every reference you **Park** from the omnibar—automatically rolls up into a tidy footer bar. When your sermon has 10–30+ scriptures, scroll horizontally with your **mouse wheel** or the **`<` / `>` scroll arrows**, or click **`Show All`** to open a wrapped, vertically scrollable multi-row grid with quick search and **`All / In Note / Parked`** filter pills.
 * **Selective Open in Atlas**: Click any passage chip in the footer to select it (highlighted with a border), then click **`Atlas · <Passage>`** to launch **Scripture Atlas** focused specifically on that chosen passage!

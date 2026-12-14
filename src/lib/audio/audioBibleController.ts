@@ -1,11 +1,16 @@
 /**
  * audioBibleController.ts
- * Unified Verse-by-Verse Audio Bible & Sermon Proof-Listening Engine.
+ * Unified Verse-by-Verse Audio Bible & Gapless Sermon Proof-Listening Engine.
  *
- * - Tier 1 (0 MB Instant): Native OS SpeechSynthesis (verse-by-verse, works offline everywhere)
- * - Tier 2A (Fast Neural, ~60 MB/voice): Pure Offline Piper VITS ONNX Worker (3–5× real-time on any CPU/Android/Web!)
- * - Tier 2B (Studio Neural, ~88 MB q8 / ~156 MB fp16): Kokoro-82M WASM Multi-Threaded Worker with mandatory PCM sanity guard
- * - AES-GCM Decryption Compliant: Always reads verses via fetchChapterVerses() (with KJV fallback)
+ * Key architecture guarantees:
+ * - High-Priority Playhead First: Selected verse / active sermon sentence is ALWAYS synthesized
+ *   at `priority: 'high'` BEFORE background prefetches (`priority: 'low'`) are scheduled.
+ * - Cancellable Prefetch Queue: Stop, Pause, Next, Prev, or switching Bible <-> Sermon immediately
+ *   flushes stale low-priority worker jobs so orphaned prefetches never stall playback.
+ * - Synchronous AudioContext Warmup: Unlocks Web Audio right inside the user click gesture.
+ * - Gapless Sermon Proof-Listening: Splits long paragraphs into sentence chunks, shares unified
+ *   voice+rate cache keys (100% quote cache hit), and pre-buffers up to 12 chunks ahead on Piper.
+ * - AES-GCM Decryption Compliant: Always reads verses via fetchChapterVerses() (with KJV fallback).
  */
 
 import { BIBLE_BOOKS } from '@/lib/bible/BibleData';
@@ -33,6 +38,77 @@ interface CachedAudioPCM {
     sampleRate: number;
 }
 
+interface SermonPlayChunk {
+    chunkIndex: number;
+    parentIndex: number;
+    kind: SpokenNoteSegment['kind'];
+    displayText: string;
+    spokenText: string;
+    isLastInParent: boolean;
+}
+
+class PrefetchCancelledError extends Error {
+    constructor() {
+        super('Prefetch cancelled');
+        this.name = 'PrefetchCancelledError';
+    }
+}
+
+/**
+ * Breaks long sermon paragraphs/blockquotes into natural 1-2 sentence synthesis chunks
+ * while keeping the UI highlight mapped to the parent section (instant startup + zero truncation).
+ */
+function buildSermonPlayChunks(segments: SpokenNoteSegment[]): SermonPlayChunk[] {
+    const chunks: SermonPlayChunk[] = [];
+    for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+        const seg = segments[sIdx];
+        const words = seg.spokenText.split(/\s+/).filter(Boolean);
+        if (words.length <= 24) {
+            chunks.push({
+                chunkIndex: chunks.length,
+                parentIndex: sIdx,
+                kind: seg.kind,
+                displayText: seg.displayText,
+                spokenText: seg.spokenText,
+                isLastInParent: true,
+            });
+            continue;
+        }
+
+        const sentences = seg.spokenText
+            .split(/(?<=[.!?])\s+/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+
+        const grouped: string[] = [];
+        let buf = '';
+        for (const sent of sentences) {
+            const bufWords = buf ? buf.split(/\s+/).length : 0;
+            const sentWords = sent.split(/\s+/).length;
+            if (buf && bufWords + sentWords > 24) {
+                grouped.push(buf);
+                buf = sent;
+            } else {
+                buf = buf ? `${buf} ${sent}` : sent;
+            }
+        }
+        if (buf) grouped.push(buf);
+
+        const finalParts = grouped.length > 0 ? grouped : [seg.spokenText];
+        for (let i = 0; i < finalParts.length; i++) {
+            chunks.push({
+                chunkIndex: chunks.length,
+                parentIndex: sIdx,
+                kind: seg.kind,
+                displayText: seg.displayText,
+                spokenText: finalParts[i],
+                isLastInParent: i === finalParts.length - 1,
+            });
+        }
+    }
+    return chunks;
+}
+
 class AudioBibleController {
     private kokoroWorker: Worker | null = null;
     private piperWorker: Worker | null = null;
@@ -48,18 +124,20 @@ class AudioBibleController {
 
     private audioCtx: AudioContext | null = null;
     private activeSourceNode: AudioBufferSourceNode | null = null;
+    private activeUtterance: SpeechSynthesisUtterance | null = null;
     private pauseTimerId: number | null = null;
 
-    // LRU synthesis cache (up to 60 verses/segments in RAM for instant replays & loops)
+    // LRU synthesis cache (up to 96 verses/chunks in RAM for instant loops, proof-listening & replay)
     private pcmCache = new Map<string, CachedAudioPCM>();
-    private inflightSynth = new Map<string, Promise<CachedAudioPCM>>();
+    private inflightSynth = new Map<string, { promise: Promise<CachedAudioPCM>; priority: 'high' | 'low' }>();
 
     // Playback queue state
     private sessionToken = 0;
     private chapterVerses: BibleVerse[] = [];
     private currentVerseIndex = 0;
     private sermonSegments: SpokenNoteSegment[] = [];
-    private currentSermonIndex = 0;
+    private sermonChunks: SermonPlayChunk[] = [];
+    private currentSermonChunkIndex = 0;
     private pendingAnnouncement: string | null = null;
     private isListeningMutualExclusion = false;
     private cachesChecked = false;
@@ -97,7 +175,9 @@ class AudioBibleController {
                     return;
                 }
                 this.pendingKokoro.delete(msg.id);
-                if (msg.type === 'error') {
+                if (msg.type === 'cancelled') {
+                    pending.reject(new PrefetchCancelledError());
+                } else if (msg.type === 'error') {
                     pending.reject(new Error(msg.error || 'Kokoro worker error'));
                 } else {
                     pending.resolve(msg);
@@ -125,7 +205,9 @@ class AudioBibleController {
                     return;
                 }
                 this.pendingPiper.delete(msg.id);
-                if (msg.type === 'error') {
+                if (msg.type === 'cancelled') {
+                    pending.reject(new PrefetchCancelledError());
+                } else if (msg.type === 'error') {
                     pending.reject(new Error(msg.error || 'Piper worker error'));
                 } else {
                     pending.resolve(msg);
@@ -137,6 +219,22 @@ class AudioBibleController {
             });
         }
         return this.piperWorker;
+    }
+
+    private cancelWorkerPrefetches() {
+        // Evict doomed 'low'-priority prefetch entries from inflightSynth BEFORE cancelling in workers,
+        // so a synchronous Next()/Prev() high-priority request NEVER attaches to a cancelled prefetch promise!
+        for (const [key, entry] of this.inflightSynth.entries()) {
+            if (entry.priority === 'low') {
+                this.inflightSynth.delete(key);
+            }
+        }
+        try {
+            this.piperWorker?.postMessage({ type: 'cancel-prefetches' });
+        } catch {}
+        try {
+            this.kokoroWorker?.postMessage({ type: 'cancel-prefetches' });
+        } catch {}
     }
 
     private callKokoro<T = any>(
@@ -162,6 +260,9 @@ class AudioBibleController {
     }
 
     async checkAllPacksStatus(force = false): Promise<void> {
+        if (!force && useAudioBibleStore.getState().enginePreference === 'os') {
+            return;
+        }
         if (this.cachesChecked && !force) return;
         this.cachesChecked = true;
         await Promise.all([this.checkPiperPackStatus(true), this.checkKokoroPackStatus(true)]);
@@ -205,9 +306,13 @@ class AudioBibleController {
                     });
                 }
             );
-            useAudioBibleStore.getState().patchPlaybackState({
-                piperInstalledVoices: res.installedVoices || [voiceId],
-                piperVoiceId: voiceId,
+            const cur = useAudioBibleStore.getState();
+            const installedList = res.installedVoices || [voiceId];
+            // Only switch primary narrator if user didn't already have an active installed Piper voice
+            const keepExistingPrimary = cur.piperInstalledVoices.includes(cur.piperVoiceId);
+            cur.patchPlaybackState({
+                piperInstalledVoices: installedList,
+                piperVoiceId: keepExistingPrimary ? cur.piperVoiceId : voiceId,
                 piperDownloadingVoiceId: null,
                 piperDownloadProgress: 100,
                 piperDownloadLabel: 'Offline Ready',
@@ -345,7 +450,6 @@ class AudioBibleController {
         if (st.enginePreference === 'piper') return hasPiper ? 'piper' : hasKokoro ? 'kokoro' : 'os';
         if (st.enginePreference === 'kokoro') return hasKokoro ? 'kokoro' : hasPiper ? 'piper' : 'os';
 
-        // Auto: Prefer Piper (3-5× real-time on every CPU & Android!) if installed, else Kokoro WASM, else OS
         if (hasPiper) return 'piper';
         if (hasKokoro) return 'kokoro';
         return 'os';
@@ -360,13 +464,34 @@ class AudioBibleController {
         return installed[0] || 'en_GB-alan-medium';
     }
 
+    /**
+     * Single source of truth for Sermon Proof-Listening voice + rate (guarantees 100% cache hit on quotes!).
+     */
+    private resolveSermonVoiceAndRate(
+        engine: 'piper' | 'kokoro' | 'os',
+        isQuote: boolean
+    ): { voice: string; rate: number } {
+        const st = useAudioBibleStore.getState();
+        const voice =
+            engine === 'piper'
+                ? this.resolveActivePiperVoice(isQuote)
+                : isQuote
+                    ? st.kokoroQuoteVoiceId
+                    : st.kokoroVoiceId;
+        const rate = isQuote ? Math.max(0.75, +(st.playbackRate - 0.05).toFixed(2)) : st.playbackRate;
+        return { voice, rate };
+    }
+
+    /**
+     * Must be called synchronously inside user click gestures so Web Audio never stalls in 'suspended' state.
+     */
     private ensureAudioContext(): AudioContext {
         if (!this.audioCtx || this.audioCtx.state === 'closed') {
             const Ctx = window.AudioContext || (window as any).webkitAudioContext;
             this.audioCtx = new Ctx();
         }
         if (this.audioCtx.state === 'suspended') {
-            void this.audioCtx.resume();
+            void this.audioCtx.resume().catch(() => {});
         }
         return this.audioCtx;
     }
@@ -375,7 +500,8 @@ class AudioBibleController {
         engine: 'piper' | 'kokoro',
         text: string,
         voice: string,
-        speed: number
+        speed: number,
+        priority: 'high' | 'low' = 'high'
     ): Promise<CachedAudioPCM> {
         const key = `${engine}|${voice}|${speed.toFixed(2)}|${text}`;
         const cached = this.pcmCache.get(key);
@@ -386,7 +512,10 @@ class AudioBibleController {
         }
 
         const existing = this.inflightSynth.get(key);
-        if (existing) return existing;
+        // Only reuse an inflight promise if its priority is >= ours (never attach 'high' to a cancellable 'low' prefetch!)
+        if (existing && (existing.priority === 'high' || priority === 'low')) {
+            return existing.promise;
+        }
 
         const st = useAudioBibleStore.getState();
         const promise = (
@@ -396,6 +525,7 @@ class AudioBibleController {
                     text,
                     voiceId: voice,
                     speed,
+                    priority,
                 })
                 : this.callKokoro<{ pcm: ArrayBuffer; sampleRate: number; device: string }>({
                     type: 'synthesize',
@@ -403,6 +533,7 @@ class AudioBibleController {
                     voice,
                     speed,
                     dtype: st.kokoroInstalledDtype || st.kokoroDtype || 'q8',
+                    priority,
                 })
         )
             .then((res) => {
@@ -410,7 +541,7 @@ class AudioBibleController {
                     pcm: new Float32Array(res.pcm),
                     sampleRate: res.sampleRate || (engine === 'piper' ? 22050 : 24000),
                 };
-                if (this.pcmCache.size >= 60) {
+                if (this.pcmCache.size >= 96) {
                     const oldest = this.pcmCache.keys().next().value;
                     if (oldest) this.pcmCache.delete(oldest);
                 }
@@ -421,17 +552,28 @@ class AudioBibleController {
                 return entry;
             })
             .finally(() => {
-                this.inflightSynth.delete(key);
+                // Only clear our own entry so a cancelled 'low' job finishing later never erases a fresh 'high' job!
+                if (this.inflightSynth.get(key)?.promise === promise) {
+                    this.inflightSynth.delete(key);
+                }
             });
 
-        this.inflightSynth.set(key, promise);
+        this.inflightSynth.set(key, { promise, priority });
         return promise;
     }
 
-    private playPcmBuffer(audio: CachedAudioPCM, token: number): Promise<void> {
+    private async playPcmBuffer(audio: CachedAudioPCM, token: number): Promise<void> {
+        if (token !== this.sessionToken) return;
+        const ctx = this.ensureAudioContext();
+        if (ctx.state === 'suspended') {
+            try {
+                await ctx.resume();
+            } catch {}
+        }
+        if (token !== this.sessionToken) return;
+
         return new Promise((resolve) => {
             if (token !== this.sessionToken) return resolve();
-            const ctx = this.ensureAudioContext();
             const buffer = ctx.createBuffer(1, audio.pcm.length, audio.sampleRate);
             buffer.copyToChannel(new Float32Array(audio.pcm), 0);
 
@@ -478,9 +620,11 @@ class AudioBibleController {
                 return resolve();
             }
 
-            try {
-                window.speechSynthesis.cancel();
-            } catch {}
+            if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+                try {
+                    window.speechSynthesis.cancel();
+                } catch {}
+            }
 
             const utterance = new SpeechSynthesisUtterance(text);
             utterance.rate = Math.max(0.7, Math.min(1.75, rate));
@@ -494,14 +638,23 @@ class AudioBibleController {
                 null;
             if (chosen) utterance.voice = chosen;
 
+            // Keep strong reference so Chromium/WebKit never GCs the utterance before onend fires
+            this.activeUtterance = utterance;
+
             let settled = false;
             const finish = () => {
                 if (settled) return;
                 settled = true;
+                if (this.activeUtterance === utterance) {
+                    this.activeUtterance = null;
+                }
                 resolve();
             };
 
-            const estimatedMs = Math.max(3500, Math.min(45000, Math.round((text.length / 10) * 1000 / Math.max(0.7, rate)) + 4000));
+            const estimatedMs = Math.max(
+                6000,
+                Math.min(180000, Math.round((text.length / 8) * 1000 / Math.max(0.7, rate)) + 6000)
+            );
             const watchdog = window.setTimeout(finish, estimatedMs);
 
             utterance.onend = () => {
@@ -544,9 +697,12 @@ class AudioBibleController {
             } catch {}
             this.activeSourceNode = null;
         }
+        this.activeUtterance = null;
         if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
             try {
-                window.speechSynthesis.cancel();
+                if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+                    window.speechSynthesis.cancel();
+                }
             } catch {}
         }
     }
@@ -574,11 +730,13 @@ class AudioBibleController {
         startVerse = 1,
         loopConfig: MemorizationLoopConfig | null = null
     ): Promise<void> {
-        await this.checkAllPacksStatus();
+        // Synchronously unlock Web Audio inside the click gesture before any awaits!
+        this.ensureAudioContext();
 
         this.sessionToken += 1;
         const token = this.sessionToken;
         this.stopCurrentSoundOnly();
+        this.cancelWorkerPrefetches();
         sermonMediaBus.notifyPlaybackStarted('audio-bible');
 
         const store = useAudioBibleStore.getState();
@@ -593,6 +751,9 @@ class AudioBibleController {
             loopConfig,
         });
 
+        await this.checkAllPacksStatus();
+        if (token !== this.sessionToken) return;
+
         const res = await fetchChapterVerses(versionId, book, chapter, { fallbackToKjv: true });
         if (token !== this.sessionToken) return;
 
@@ -602,15 +763,19 @@ class AudioBibleController {
             return;
         }
 
+        const latestStore = useAudioBibleStore.getState();
         this.chapterVerses = res.verses;
         const idx = Math.max(0, res.verses.findIndex((v) => v.verse >= startVerse));
         this.currentVerseIndex = idx === -1 ? 0 : idx;
         this.pendingAnnouncement =
-            startVerse === 1 && !loopConfig && store.announceChapterHeading
-                ? formatChapterAnnouncement(book, chapter)
+            startVerse === 1 && !loopConfig && latestStore.announceChapterHeading
+                ? formatChapterAnnouncement(book, chapter, {
+                      customPronunciations: latestStore.customPronunciations,
+                      selahMode: latestStore.selahMode,
+                  })
                 : null;
 
-        store.patchPlaybackState({
+        latestStore.patchPlaybackState({
             activeVersionId: res.resolvedVersionId,
             totalChapterVerses: res.verses.length,
         });
@@ -618,9 +783,17 @@ class AudioBibleController {
         void this.runBibleLoop(token);
     }
 
-    private prefetchNextVerses(engine: 'piper' | 'kokoro', startIdx: number, voice: string, speed: number) {
+    private prefetchNextVerses(
+        engine: 'piper' | 'kokoro',
+        startIdx: number,
+        voice: string,
+        speed: number,
+        token: number
+    ) {
+        if (token !== this.sessionToken) return;
         const st = useAudioBibleStore.getState();
-        for (let offset = 1; offset <= 2; offset++) {
+        const lookahead = engine === 'piper' ? 4 : 2;
+        for (let offset = 1; offset <= lookahead; offset++) {
             const nextIdx = startIdx + offset;
             if (nextIdx >= this.chapterVerses.length) break;
             const v = this.chapterVerses[nextIdx];
@@ -630,7 +803,7 @@ class AudioBibleController {
                 announceVerseNumber: st.announceVerseNumbers,
             });
             if (prep.spokenText) {
-                void this.synthesizeNeural(engine, prep.spokenText, voice, speed).catch(() => {});
+                void this.synthesizeNeural(engine, prep.spokenText, voice, speed, 'low').catch(() => {});
             }
         }
     }
@@ -677,14 +850,20 @@ class AudioBibleController {
 
             if (engine === 'piper' || engine === 'kokoro') {
                 try {
-                    this.prefetchNextVerses(engine, this.currentVerseIndex, voice, rate);
-                    const audio = await this.synthesizeNeural(engine, textToSpeak, voice, rate);
+                    // CRITICAL PRIORITY ORDER: Synthesize the selected verse FIRST (high priority),
+                    // THEN schedule background prefetches (low priority) so startup NEVER hangs behind V+1/V+2!
+                    const audio = await this.synthesizeNeural(engine, textToSpeak, voice, rate, 'high');
                     if (token !== this.sessionToken) return;
                     useAudioBibleStore.getState().patchPlaybackState({ status: 'playing' });
+                    this.prefetchNextVerses(engine, this.currentVerseIndex, voice, rate, token);
                     await this.playPcmBuffer(audio, token);
                 } catch (err) {
-                    console.warn(`[AudioBible] ${engine} synth failed, falling back seamlessly to OS voice:`, err);
                     if (token !== this.sessionToken) return;
+                    if (err instanceof PrefetchCancelledError) {
+                        // A cancelled background prefetch raced with our active playhead — retry cleanly at high priority!
+                        continue;
+                    }
+                    console.warn(`[AudioBible] ${engine} synth failed, falling back seamlessly to OS voice:`, err);
                     useAudioBibleStore.getState().patchPlaybackState({ activeEngineUsed: 'os', status: 'playing' });
                     await this.speakWithOsTts(textToSpeak, rate, token);
                 }
@@ -744,7 +923,14 @@ class AudioBibleController {
     }
 
     async playSermonNote(noteId: string, title: string, html: string, startSegmentIdx = 0): Promise<void> {
-        await this.checkAllPacksStatus();
+        // Synchronously unlock Web Audio inside user click gesture!
+        this.ensureAudioContext();
+
+        this.sessionToken += 1;
+        const token = this.sessionToken;
+        this.stopCurrentSoundOnly();
+        this.cancelWorkerPrefetches();
+        sermonMediaBus.notifyPlaybackStarted('audio-bible');
 
         const st = useAudioBibleStore.getState();
         const prepared = prepareSermonNoteForTTS(title, html, {
@@ -757,13 +943,11 @@ class AudioBibleController {
             return;
         }
 
-        this.sessionToken += 1;
-        const token = this.sessionToken;
-        this.stopCurrentSoundOnly();
-        sermonMediaBus.notifyPlaybackStarted('audio-bible');
-
+        const clampedParent = Math.max(0, Math.min(startSegmentIdx, prepared.segments.length - 1));
         this.sermonSegments = prepared.segments;
-        this.currentSermonIndex = Math.max(0, Math.min(startSegmentIdx, prepared.segments.length - 1));
+        this.sermonChunks = buildSermonPlayChunks(prepared.segments);
+        const startChunkIdx = Math.max(0, this.sermonChunks.findIndex((c) => c.parentIndex >= clampedParent));
+        this.currentSermonChunkIndex = startChunkIdx;
 
         st.patchPlaybackState({
             mode: 'sermon-note',
@@ -771,78 +955,93 @@ class AudioBibleController {
             isPlayerBarVisible: true,
             activeSermonNoteId: noteId,
             activeSermonTitle: title || 'Untitled Note',
-            activeSermonSegmentIndex: this.currentSermonIndex,
+            activeSermonSegmentIndex: clampedParent,
             totalSermonSegments: prepared.segments.length,
-            activeSermonSegmentText: prepared.segments[this.currentSermonIndex].displayText,
-            activeSermonSegmentKind: prepared.segments[this.currentSermonIndex].kind,
+            activeSermonSegmentText: prepared.segments[clampedParent].displayText,
+            activeSermonSegmentKind: prepared.segments[clampedParent].kind,
             estimatedPreachMinutes: prepared.estimatedPreachMinutes,
         });
+
+        await this.checkAllPacksStatus();
+        if (token !== this.sessionToken) return;
 
         void this.runSermonNoteLoop(token);
     }
 
+    /**
+     * Continuously pre-renders upcoming sermon sentences in the background low-priority queue
+     * (up to 12 chunks ahead on Piper @ 14x RT; up to 3 chunks ahead on Kokoro) using the exact
+     * same voice + rate key as playback for zero pauses between lines!
+     */
+    private prefetchUpcomingSermonChunks(engine: 'piper' | 'kokoro', startChunkIdx: number, token: number) {
+        if (token !== this.sessionToken) return;
+        const lookahead = engine === 'piper' ? 12 : 3;
+        for (let offset = 1; offset <= lookahead; offset++) {
+            const idx = startChunkIdx + offset;
+            if (idx >= this.sermonChunks.length) break;
+            const ch = this.sermonChunks[idx];
+            const isQuote = ch.kind === 'scripture-quote';
+            const { voice, rate } = this.resolveSermonVoiceAndRate(engine, isQuote);
+            void this.synthesizeNeural(engine, ch.spokenText, voice, rate, 'low').catch(() => {});
+        }
+    }
+
     private async runSermonNoteLoop(token: number): Promise<void> {
         while (token === this.sessionToken) {
-            const seg = this.sermonSegments[this.currentSermonIndex];
-            if (!seg) break;
+            const chunk = this.sermonChunks[this.currentSermonChunkIndex];
+            if (!chunk) break;
 
             const st = useAudioBibleStore.getState();
             const engine = this.resolveEffectiveEngine();
-            const isQuote = seg.kind === 'scripture-quote';
-            const voice =
-                engine === 'piper'
-                    ? this.resolveActivePiperVoice(isQuote)
-                    : isQuote
-                        ? st.kokoroQuoteVoiceId
-                        : st.kokoroVoiceId;
-            const rate = isQuote ? Math.max(0.75, st.playbackRate - 0.05) : st.playbackRate;
+            const isQuote = chunk.kind === 'scripture-quote';
+            const { voice, rate } = this.resolveSermonVoiceAndRate(engine, isQuote);
 
             st.patchPlaybackState({
                 status: engine === 'os' ? 'playing' : 'loading',
                 activeEngineUsed: engine,
-                activeSermonSegmentIndex: this.currentSermonIndex,
-                activeSermonSegmentText: seg.displayText,
-                activeSermonSegmentKind: seg.kind,
+                activeSermonSegmentIndex: chunk.parentIndex,
+                activeSermonSegmentText: chunk.displayText,
+                activeSermonSegmentKind: chunk.kind,
             });
 
             this.updateMediaSession(
                 st.activeSermonTitle || 'Sermon Proof-Listen',
-                `Section ${this.currentSermonIndex + 1} of ${this.sermonSegments.length}`
+                `Section ${chunk.parentIndex + 1} of ${this.sermonSegments.length}`
             );
 
             if (engine === 'piper' || engine === 'kokoro') {
                 try {
-                    const nextSeg = this.sermonSegments[this.currentSermonIndex + 1];
-                    if (nextSeg) {
-                        const nextIsQuote = nextSeg.kind === 'scripture-quote';
-                        const nextVoice =
-                            engine === 'piper'
-                                ? this.resolveActivePiperVoice(nextIsQuote)
-                                : nextIsQuote
-                                    ? st.kokoroQuoteVoiceId
-                                    : st.kokoroVoiceId;
-                        void this.synthesizeNeural(engine, nextSeg.spokenText, nextVoice, st.playbackRate).catch(() => {});
-                    }
-                    const audio = await this.synthesizeNeural(engine, seg.spokenText, voice, rate);
+                    // Synthesize active sentence chunk FIRST (high priority), THEN pre-buffer upcoming note chunks in background!
+                    const audio = await this.synthesizeNeural(engine, chunk.spokenText, voice, rate, 'high');
                     if (token !== this.sessionToken) return;
                     useAudioBibleStore.getState().patchPlaybackState({ status: 'playing' });
+                    this.prefetchUpcomingSermonChunks(engine, this.currentSermonChunkIndex, token);
                     await this.playPcmBuffer(audio, token);
-                } catch {
+                } catch (err) {
                     if (token !== this.sessionToken) return;
+                    if (err instanceof PrefetchCancelledError) {
+                        continue;
+                    }
                     useAudioBibleStore.getState().patchPlaybackState({ activeEngineUsed: 'os', status: 'playing' });
-                    await this.speakWithOsTts(seg.spokenText, rate, token);
+                    await this.speakWithOsTts(chunk.spokenText, rate, token);
                 }
             } else {
-                await this.speakWithOsTts(seg.spokenText, rate, token);
+                await this.speakWithOsTts(chunk.spokenText, rate, token);
             }
 
             if (token !== this.sessionToken) return;
-            const pauseMs = seg.kind === 'heading' || seg.kind === 'title' ? 520 : isQuote ? 600 : 340;
+            const pauseMs = !chunk.isLastInParent
+                ? 140
+                : chunk.kind === 'heading' || chunk.kind === 'title'
+                    ? 480
+                    : isQuote
+                        ? 560
+                        : 320;
             await this.waitPauseMs(pauseMs, token);
             if (token !== this.sessionToken) return;
 
-            if (this.currentSermonIndex + 1 < this.sermonSegments.length) {
-                this.currentSermonIndex += 1;
+            if (this.currentSermonChunkIndex + 1 < this.sermonChunks.length) {
+                this.currentSermonChunkIndex += 1;
             } else {
                 useAudioBibleStore.getState().patchPlaybackState({ status: 'idle' });
                 return;
@@ -854,9 +1053,11 @@ class AudioBibleController {
         rawText: string,
         opts: { voiceId?: KokoroVoiceId | PiperVoiceId; forceEngine?: 'piper' | 'kokoro' | 'os' } = {}
     ): Promise<void> {
+        this.ensureAudioContext();
         this.sessionToken += 1;
         const token = this.sessionToken;
         this.stopCurrentSoundOnly();
+        this.cancelWorkerPrefetches();
 
         const st = useAudioBibleStore.getState();
         const spoken = normalizeTextForBiblicalTTS(rawText, {
@@ -873,7 +1074,7 @@ class AudioBibleController {
                     useUIStore.getState().showToast('Download this Piper voice (~60 MB) first to audition its offline neural voice.', 'info');
                     return;
                 }
-                const audio = await this.synthesizeNeural('piper', spoken, pVoice, st.playbackRate);
+                const audio = await this.synthesizeNeural('piper', spoken, pVoice, st.playbackRate, 'high');
                 if (token !== this.sessionToken) return;
                 await this.playPcmBuffer(audio, token);
                 return;
@@ -884,13 +1085,14 @@ class AudioBibleController {
                     await this.speakWithOsTts(spoken, st.playbackRate, token);
                     return;
                 }
-                const audio = await this.synthesizeNeural('kokoro', spoken, opts.voiceId || st.kokoroVoiceId, st.playbackRate);
+                const audio = await this.synthesizeNeural('kokoro', spoken, opts.voiceId || st.kokoroVoiceId, st.playbackRate, 'high');
                 if (token !== this.sessionToken) return;
                 await this.playPcmBuffer(audio, token);
                 return;
             }
             await this.speakWithOsTts(spoken, st.playbackRate, token);
         } catch (err: any) {
+            if (err instanceof PrefetchCancelledError) return;
             console.warn('[AudioBible] Audition error:', err);
             useUIStore.getState().showToast(
                 `Audio preview failed: ${err?.message || 'Falling back to system voice.'}`,
@@ -902,21 +1104,23 @@ class AudioBibleController {
     pause(): void {
         this.sessionToken += 1;
         this.stopCurrentSoundOnly();
+        this.cancelWorkerPrefetches();
         const st = useAudioBibleStore.getState();
         if (st.status === 'playing' || st.status === 'loading') {
             st.patchPlaybackState({ status: 'paused' });
         }
     }
 
-    resume(): void {
-        const st = useAudioBibleStore.getState();
-        if (st.status === 'playing') return;
-
+    private restartLoopAtCurrentPosition(): void {
+        this.ensureAudioContext();
         this.sessionToken += 1;
         const token = this.sessionToken;
+        this.stopCurrentSoundOnly();
+        this.cancelWorkerPrefetches();
         sermonMediaBus.notifyPlaybackStarted('audio-bible');
 
-        if (st.mode === 'sermon-note' && this.sermonSegments.length > 0) {
+        const st = useAudioBibleStore.getState();
+        if (st.mode === 'sermon-note' && this.sermonChunks.length > 0) {
             void this.runSermonNoteLoop(token);
         } else if (this.chapterVerses.length > 0) {
             void this.runBibleLoop(token);
@@ -931,6 +1135,12 @@ class AudioBibleController {
         }
     }
 
+    resume(): void {
+        const st = useAudioBibleStore.getState();
+        if (st.status === 'playing') return;
+        this.restartLoopAtCurrentPosition();
+    }
+
     togglePlayPause(): void {
         const st = useAudioBibleStore.getState();
         if (st.status === 'playing' || st.status === 'loading') {
@@ -943,8 +1153,11 @@ class AudioBibleController {
     stop(): void {
         this.sessionToken += 1;
         this.stopCurrentSoundOnly();
+        this.cancelWorkerPrefetches();
+        this.pendingAnnouncement = null;
         useAudioBibleStore.getState().patchPlaybackState({
             status: 'idle',
+            activeVerse: null,
             loopConfig: null,
         });
     }
@@ -952,30 +1165,38 @@ class AudioBibleController {
     next(): void {
         const st = useAudioBibleStore.getState();
         if (st.mode === 'sermon-note') {
-            if (this.currentSermonIndex + 1 < this.sermonSegments.length) {
-                this.currentSermonIndex += 1;
-                this.resume();
+            const curChunk = this.sermonChunks[this.currentSermonChunkIndex];
+            const nextParent = (curChunk?.parentIndex ?? st.activeSermonSegmentIndex) + 1;
+            const nextIdx = this.sermonChunks.findIndex((c) => c.parentIndex >= nextParent);
+            if (nextIdx >= 0) {
+                this.currentSermonChunkIndex = nextIdx;
+                this.restartLoopAtCurrentPosition();
             }
             return;
         }
         if (this.currentVerseIndex + 1 < this.chapterVerses.length) {
             this.currentVerseIndex += 1;
-            this.resume();
+            this.pendingAnnouncement = null;
+            this.restartLoopAtCurrentPosition();
         }
     }
 
     prev(): void {
         const st = useAudioBibleStore.getState();
         if (st.mode === 'sermon-note') {
-            if (this.currentSermonIndex > 0) {
-                this.currentSermonIndex -= 1;
-                this.resume();
+            const curChunk = this.sermonChunks[this.currentSermonChunkIndex];
+            const prevParent = Math.max(0, (curChunk?.parentIndex ?? st.activeSermonSegmentIndex) - 1);
+            const prevIdx = this.sermonChunks.findIndex((c) => c.parentIndex === prevParent);
+            if (prevIdx >= 0 && prevIdx !== this.currentSermonChunkIndex) {
+                this.currentSermonChunkIndex = prevIdx;
+                this.restartLoopAtCurrentPosition();
             }
             return;
         }
         if (this.currentVerseIndex > 0) {
             this.currentVerseIndex -= 1;
-            this.resume();
+            this.pendingAnnouncement = null;
+            this.restartLoopAtCurrentPosition();
         }
     }
 

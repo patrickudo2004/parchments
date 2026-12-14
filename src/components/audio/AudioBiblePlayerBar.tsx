@@ -101,6 +101,14 @@ export const AudioBiblePlayerBar: React.FC<AudioBiblePlayerBarProps> = ({
         };
     }, [showLoopMenu, showSleepMenu]);
 
+    const [nowMs, setNowMs] = useState<number>(() => Date.now());
+    useEffect(() => {
+        if (!sleepTimerEndsAt) return;
+        setNowMs(Date.now());
+        const id = window.setInterval(() => setNowMs(Date.now()), 30000);
+        return () => window.clearInterval(id);
+    }, [sleepTimerEndsAt]);
+
     if (!isPlayerBarVisible || mode !== 'bible') return null;
 
     const isPlayingOrLoading = status === 'playing' || status === 'loading';
@@ -152,7 +160,7 @@ export const AudioBiblePlayerBar: React.FC<AudioBiblePlayerBarProps> = ({
         setPlayerBarVisible(false);
     };
 
-    const sleepRemainingMin = sleepTimerEndsAt ? Math.max(1, Math.ceil((sleepTimerEndsAt - Date.now()) / 60000)) : null;
+    const sleepRemainingMin = sleepTimerEndsAt ? Math.max(1, Math.ceil((sleepTimerEndsAt - nowMs) / 60000)) : null;
 
     return (
         <div

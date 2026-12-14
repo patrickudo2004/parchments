@@ -143,11 +143,11 @@ export const resolveBookName = (bookStr: string, prefix?: string): string | null
  * (\d+(?:[-–—]\d+)?(?:\s*,\s*\d+(?:[-–—]\d+)?)*) : Full verse specification with optional commas/ranges
  * \b : Word boundary end
  */
-export const SCRIPTURE_REGEX = /\b((?:(?:1|2|3)\s*)|(?:(?:I|II|III)\s+))?((?:Song\s+of\s+Solomon)|(?:[a-zA-Z]+))\.?\s+(\d+):(\d+[a-zA-Z]?(?:[-–—]\d+[a-zA-Z]?)?(?:\s*,\s*\d+[a-zA-Z]?(?:[-–—]\d+[a-zA-Z]?)?)*)\b/i;
+export const SCRIPTURE_REGEX = /(?<![:,\-–—\d])\b((?:(?:1|2|3)\s*)|(?:(?:I|II|III)\s+))?((?:Song\s+of\s+Solomon)|(?:[a-zA-Z]+))\.?\s+(\d+):(\d+[a-zA-Z]?(?:[-–—]\d+[a-zA-Z]?)?(?:\s*,\s*\d+[a-zA-Z]?(?:[-–—]\d+[a-zA-Z]?)?)*)\b/i;
 
-const CROSS_CHAPTER_REGEX = /\b((?:(?:1|2|3)\s*)|(?:(?:I|II|III)\s+))?((?:Song\s+of\s+Solomon)|(?:[a-zA-Z]+))\.?\s+(\d+):(\d+)\s*[-–—]\s*(\d+):(\d+)\b/i;
-const SINGLE_CHAPTER_NO_COLON_REGEX = /\b((?:(?:1|2|3)\s*)|(?:(?:I|II|III)\s+))?((?:Song\s+of\s+Solomon)|(?:[a-zA-Z]+))\.?\s+(\d+[a-zA-Z]?(?:[-–—]\d+[a-zA-Z]?)?(?:\s*,\s*\d+[a-zA-Z]?(?:[-–—]\d+[a-zA-Z]?)?)*)\b/i;
-const CHAPTER_ONLY_REGEX = /\b((?:(?:1|2|3)\s*)|(?:(?:I|II|III)\s+))?((?:Song\s+of\s+Solomon)|(?:[a-zA-Z]+))\.?\s+(\d+)\b/i;
+const CROSS_CHAPTER_REGEX = /(?<![:,\-–—\d])\b((?:(?:1|2|3)\s*)|(?:(?:I|II|III)\s+))?((?:Song\s+of\s+Solomon)|(?:[a-zA-Z]+))\.?\s+(\d+):(\d+)\s*[-–—]\s*(\d+):(\d+)\b/i;
+const SINGLE_CHAPTER_NO_COLON_REGEX = /(?<![:,\-–—\d])\b((?:(?:1|2|3)\s*)|(?:(?:I|II|III)\s+))?((?:Song\s+of\s+Solomon)|(?:[a-zA-Z]+))\.?\s+(\d+[a-zA-Z]?(?:[-–—]\d+[a-zA-Z]?)?(?:\s*,\s*\d+[a-zA-Z]?(?:[-–—]\d+[a-zA-Z]?)?)*)\b/i;
+const CHAPTER_ONLY_REGEX = /(?<![:,\-–—\d])\b((?:(?:1|2|3)\s*)|(?:(?:I|II|III)\s+))?((?:Song\s+of\s+Solomon)|(?:[a-zA-Z]+))\.?\s+(\d+)\b/i;
 
 export const parseScriptureReference = (text: string): BibleReference | null => {
     // 1. Cross-chapter span (e.g. Gen 1:1-2:3)

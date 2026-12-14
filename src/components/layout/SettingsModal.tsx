@@ -2515,19 +2515,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                                             </section>
 
                                             <section className="space-y-4 pt-6 border-t border-light-border dark:border-dark-border">
-                                                <div className="flex items-center justify-between p-4 bg-light-background dark:bg-dark-background rounded-xl border border-light-border dark:border-dark-border">
+                                                <div className="flex items-center justify-between gap-3 p-4 bg-light-background dark:bg-dark-background rounded-xl border border-light-border dark:border-dark-border">
                                                     <div className="text-light-text-primary dark:text-dark-text-primary">
-                                                        <div className="flex items-center gap-2">
-                                                            <p className="text-sm font-bold">Higher Accuracy Transcription</p>
-                                                            <span className="px-1.5 py-0.5 bg-primary/10 text-primary text-[10px] font-bold rounded uppercase">Beta</span>
+                                                        <div className="flex items-center gap-2 flex-wrap">
+                                                            <p className="text-sm font-bold">Offline Dictation &amp; Accents AI</p>
+                                                            <span className="px-1.5 py-0.5 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 text-[10px] font-bold rounded uppercase">
+                                                                {settings.transcriptionTier === 'whisper-small-global'
+                                                                    ? 'Whisper Small Multilingual'
+                                                                    : settings.transcriptionTier === 'moonshine-fast'
+                                                                        ? 'Moonshine Fast'
+                                                                        : 'Bundled Tiny + Prompt'}
+                                                            </span>
                                                         </div>
-                                                        <p className="text-xs text-light-text-secondary mt-1">Uses Whisper Base (~75MB) instead of Tiny (~40MB). Recommended for devices with modern GPUs.</p>
+                                                        <p className="text-xs text-light-text-secondary mt-1">
+                                                            Configure all 3 offline tiers (Bundled Tiny, Moonshine 25× Fast, and Whisper Small Multilingual for global accents) inside Audio &amp; Voices.
+                                                        </p>
                                                     </div>
                                                     <button
-                                                        onClick={() => updateSettings({ highAccuracyTranscription: !settings.highAccuracyTranscription })}
-                                                        className={`w-12 h-6 rounded-full p-1 transition-all flex items-center ${settings.highAccuracyTranscription ? 'bg-primary' : 'bg-gray-300 dark:bg-gray-700'}`}
+                                                        type="button"
+                                                        onClick={() => setActiveTab('audio')}
+                                                        className="px-3 py-1.5 rounded-lg bg-primary/15 text-primary hover:bg-primary/25 text-xs font-bold shrink-0 cursor-pointer"
                                                     >
-                                                        <div className={`w-4 h-4 bg-white rounded-full shadow-md transition-all ${settings.highAccuracyTranscription ? 'translate-x-6' : 'translate-x-0'}`} />
+                                                        Configure Models
                                                     </button>
                                                 </div>
                                             </section>

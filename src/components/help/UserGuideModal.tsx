@@ -21,6 +21,7 @@ import {
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { APP_VERSION } from '@/lib/version';
+import { isTauriDesktop, openExternalUrlSafe } from '@/lib/window/miniWindowService';
 
 // Import raw markdown guides
 // @ts-ignore
@@ -329,6 +330,12 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({
                                     href="/guide"
                                     target="_blank"
                                     rel="noreferrer"
+                                    onClick={(e) => {
+                                        if (isTauriDesktop()) {
+                                            e.preventDefault();
+                                            void openExternalUrlSafe('https://parchments.study/guide');
+                                        }
+                                    }}
                                     className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-primary hover:bg-primary/10 transition-colors"
                                 >
                                     <span>Web Guide / Full Docs</span>
@@ -360,24 +367,31 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({
                                             img: ({ src, alt }) => {
                                                 if (!src) return null;
                                                 const isPortrait = src.includes('feat_mobile_workspace');
+                                                const isCompactMini = src.includes('feat_mini_companion_peek');
                                                 return (
                                                     <span className="block my-5 not-prose">
                                                         <button
                                                             type="button"
                                                             onClick={() => setZoomImage({ src, alt: alt || 'Parchments guide screenshot' })}
                                                             className={`group relative block w-full text-left bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border hover:border-primary/60 rounded-lg overflow-hidden transition-colors cursor-zoom-in ${
-                                                                isPortrait ? 'max-w-[300px]' : ''
+                                                                isPortrait ? 'max-w-[300px]' : isCompactMini ? 'max-w-[380px]' : ''
                                                             }`}
                                                             aria-label={`Zoom screenshot: ${alt || 'Guide screenshot'}`}
                                                         >
                                                             <img
                                                                 src={src}
                                                                 alt={alt || ''}
-                                                                width={isPortrait ? 780 : 1600}
-                                                                height={isPortrait ? 1688 : 1000}
+                                                                width={isPortrait ? 780 : isCompactMini ? 880 : 1600}
+                                                                height={isPortrait ? 1688 : isCompactMini ? 1480 : 1000}
                                                                 loading="lazy"
                                                                 decoding="async"
-                                                                className={`w-full h-auto block ${isPortrait ? 'aspect-[390/844]' : 'aspect-[16/10]'} object-cover`}
+                                                                className={`w-full h-auto block ${
+                                                                    isPortrait
+                                                                        ? 'aspect-[390/844] object-cover'
+                                                                        : isCompactMini
+                                                                            ? 'aspect-[440/740] object-cover'
+                                                                            : 'aspect-[16/10] object-cover'
+                                                                }`}
                                                             />
                                                             <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-1 bg-black/80 text-white text-[10px] font-mono rounded opacity-85 group-hover:opacity-100">
                                                                 <Maximize2 size={11} aria-hidden="true" />

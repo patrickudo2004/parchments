@@ -144,6 +144,9 @@ export const ScriptureExtension = Mark.create({
             new InputRule({
                 find: new RegExp(`(${SCRIPTURE_REGEX.source})\\s*;\\s*(\\d+:[\\d\\s,–—-]+)\\s$`, 'i'),
                 handler: ({ state, range, match }) => {
+                    if (state.doc.rangeHasMark(range.from, range.to, state.schema.marks.scripture)) {
+                        return null;
+                    }
                     const fullMatch = match[0];
                     const ref1Text = match[1];
                     const continuationText = match[match.length - 1]?.trim();
@@ -201,6 +204,10 @@ export const ScriptureExtension = Mark.create({
             new InputRule({
                 find: new RegExp(`(${SCRIPTURE_REGEX.source})\\s$`, 'i'),
                 handler: ({ state, range, match }) => {
+                    // Never delete across an existing scripture mark boundary (e.g., "Psalms 23:1" + " John 10:11 ")
+                    if (state.doc.rangeHasMark(range.from, range.to, state.schema.marks.scripture)) {
+                        return null;
+                    }
                     const refText = match[1];   // e.g., "John 3:16" or "1 Cor 14:4, 14-15"
                     const { tr } = state;
 

@@ -10,6 +10,7 @@ import {
 import {
     enterMiniModeWindow,
     exitMiniModeWindow,
+    isMiniSessionActive,
     setMiniAlwaysOnTopWindow,
     setMiniShadedWindow,
 } from '@/lib/window/miniWindowService';
@@ -40,6 +41,8 @@ interface UIStore {
     enableAutoSave: boolean;
     markdownSupport: boolean;
     highAccuracyTranscription: boolean;
+    transcriptionTier: 'bundled-tiny' | 'moonshine-fast' | 'whisper-small-global';
+    useBrowserSpeechDictation: boolean;
 
     leftSidebarWidth: number;
     isLeftSidebarOpen: boolean;
@@ -203,6 +206,8 @@ export const useUIStore = create<UIStore>()(
             enableAutoSave: true,
             markdownSupport: true,
             highAccuracyTranscription: false,
+            transcriptionTier: 'bundled-tiny',
+            useBrowserSpeechDictation: false,
 
             leftSidebarWidth: 280,
             isLeftSidebarOpen: false,
@@ -252,7 +257,7 @@ export const useUIStore = create<UIStore>()(
             isScriptureAtlasOpen: false,
             atlasInitialPassage: null,
 
-            isMiniMode: false,
+            isMiniMode: isMiniSessionActive(),
             miniPosture: 'peek',
             miniAlwaysOnTop: true,
             miniOpacity: 1,
@@ -610,14 +615,17 @@ export const useUIStore = create<UIStore>()(
             setLeftSidebarPosition: (pos) => set({ leftSidebarPosition: pos }),
             setRightSidebarPosition: (pos) => set({ rightSidebarPosition: pos }),
             setIsMobile: (isMobile) => set((state) => {
-                // Never flip into Phone Shell while inside Mini Mode (and never wipe desktop sidebar state!)
+                // Never flip into Phone Shell while inside Mini Mode!
                 if (state.isMiniMode) {
                     return { isMobile: false };
                 }
+                if (state.isMobile === isMobile) {
+                    return state;
+                }
                 return {
                     isMobile,
+                    // Close drawer transiently when entering mobile width, without erasing saved leftSidebarContent
                     isLeftSidebarOpen: isMobile ? false : state.isLeftSidebarOpen,
-                    leftSidebarContent: isMobile ? null : state.leftSidebarContent,
                 };
             }),
             setVersionStatus: (status, info) => set({ versionStatus: status, updateInfo: info || null }),
@@ -678,6 +686,8 @@ export const useUIStore = create<UIStore>()(
                 enableAutoSave: state.enableAutoSave,
                 markdownSupport: state.markdownSupport,
                 highAccuracyTranscription: state.highAccuracyTranscription,
+                transcriptionTier: state.transcriptionTier,
+                useBrowserSpeechDictation: state.useBrowserSpeechDictation,
                 leftSidebarWidth: state.leftSidebarWidth,
                 isLeftSidebarOpen: state.isLeftSidebarOpen,
                 leftSidebarContent: state.leftSidebarContent,

@@ -4,6 +4,7 @@ import { useUIStore } from '@/stores/uiStore';
 import { AlertModal } from '@/components/ui/AlertModal';
 import CircularProgress from '@mui/material/CircularProgress';
 import { transcribeAudioWithWhisper } from '@/lib/voice/transcriptionService';
+import { TheologicalSpeechProcessor } from '@/lib/voice/theologicalSpeechProcessor';
 
 interface VoiceNotePlayerProps {
     audioBlob?: Blob;
@@ -167,8 +168,9 @@ export const VoiceNotePlayer: React.FC<VoiceNotePlayerProps> = ({
         setProgressMessage('Preparing on-device AI engine...');
 
         try {
-            const text = await transcribeAudioWithWhisper(audioBlob, {
-                highAccuracy: settings.highAccuracyTranscription,
+            const rawText = await transcribeAudioWithWhisper(audioBlob, {
+                tier: settings.transcriptionTier,
+                highAccuracy: settings.transcriptionTier !== 'bundled-tiny',
                 onProgress: (p) => {
                     if (p.status === 'downloading') {
                         setTranscriptionStatus('loading');
@@ -183,6 +185,7 @@ export const VoiceNotePlayer: React.FC<VoiceNotePlayerProps> = ({
                 }
             });
 
+            const text = TheologicalSpeechProcessor.processTranscript(rawText);
             setTranscriptionStatus('complete');
             setTranscriptionText(text);
 
@@ -271,14 +274,15 @@ export const VoiceNotePlayer: React.FC<VoiceNotePlayerProps> = ({
                             <span>{copied ? 'Copied' : 'Copy'}</span>
                         </button>
                     )}
-                    {transcriptionStatus === 'idle' && (
+                    {transcriptionStatus !== 'loading' && transcriptionStatus !== 'transcribing' && (
                         <button
                             type="button"
+                            data-testid="voice-retranscribe-btn"
                             onClick={handleTranscribe}
-                            className="group flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-primary bg-primary/5 hover:bg-primary hover:text-white px-3 sm:px-4 py-1.5 sm:py-2 rounded-full transition-all border border-primary/20 whitespace-nowrap"
+                            className="group flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-primary bg-primary/5 hover:bg-primary hover:text-white px-3 sm:px-4 py-1.5 sm:py-2 rounded-full transition-all border border-primary/20 whitespace-nowrap cursor-pointer"
                         >
                             <Sparkles size={13} className="group-hover:animate-pulse shrink-0" />
-                            <span>{existingTranscript ? 'Re-transcribe' : 'Transcribe'}</span>
+                            <span>{existingTranscript || transcriptionText ? 'Re-transcribe' : 'Transcribe'}</span>
                         </button>
                     )}
                     <Volume2 size={18} className="text-light-text-disabled hidden sm:block shrink-0" />

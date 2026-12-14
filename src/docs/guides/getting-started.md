@@ -45,12 +45,18 @@ Parchments operates on three foundational principles:
 
 ---
 
-## 🎙️ Offline Theological Dictation & Voice Notes Studio
+## 🎙️ Offline Theological Dictation & Voice Notes Studio (3 AI Tiers)
 
 ![Live Inline Theological Dictation and On-Device Voice Studio](/screenshots/features-v030/feat_inline_dictation.webp)
 
-* **Live Inline Dictation (`DICTATE` or `Ctrl+Shift+R`)**: Speak sermon outlines directly at your cursor using pre-bundled on-device Whisper WebAssembly paired with Parchments' **Theological Speech Normalizer** (*Melchizedek*, *propitiation*, *Habakkuk*, and spoken Scripture citations like `"Hebrews chapter 7 verse 1 to 3"` → `Hebrews 7:1–3`).
-* **Voice Notes Studio**: Click the microphone icon in the left activity bar to record standalone offline voice memos with acoustic waveform playback and 1-click local transcription.
+* **Live Inline Dictation (`DICTATE` or `Ctrl+Shift+R`)**: Speak sermon outlines directly at your cursor using **Adaptive Voice Activity Detection (VAD)**—which splits cleanly on natural pauses instead of mid-word—paired with Parchments' **Theological Speech Normalizer** (*Melchizedek*, *propitiation*, *Habakkuk*, and spoken Scripture citations like `"Hebrews chapter 7 verse 1 to 3"` → `Hebrews 7:1–3`).
+* **3 Selectable Offline Speech AI Tiers (`Settings → Audio & Voices`)**:
+  1. **Bundled Instant (`Whisper Tiny.en + Biblical Prompt`, 0 MB)**: Works offline out of the box.
+  2. **Fast Live Dictation (`Moonshine Base q8`, ~64 MB)**: 25× real-time CPU transcription for instant live typing.
+  3. **Global Accents Studio (`Whisper Small Multilingual q4`, ~288 MB)**: Highest accuracy for West African, British, Indian, and global accents plus long sermons—with an optional **Online Browser/OS Speech** fallback toggle when connected.
+* **Voice Notes Studio (Zero 30-Second Cutoff)**: Click the microphone icon in the left activity bar to record standalone offline voice memos with acoustic waveform playback and full-length local transcription or Re-transcribe (long multi-minute sermons are automatically segmented at natural pauses so nothing is ever cut off).
+
+![Three-Tier Offline Dictation & Voice Notes AI Settings](/screenshots/features-v030/feat_dictation_ai_tiers.webp)
 
 ---
 
@@ -59,7 +65,7 @@ Parchments operates on three foundational principles:
 ![Parchments Responsive Mobile Workspace](/screenshots/features-v030/feat_mobile_workspace.webp)
 
 * On phones and tablets, tap **Bible** in the bottom dock to expand a half-screen or full-screen split view alongside your notes, tap **`+`** for quick creation, **Study Docs**, **Scripture Atlas**, **Voice Studio**, and share over Air-Gap QR or Wi-Fi without cloud accounts.
-* On Desktop (Windows, macOS, Linux) and Desktop Web, click **Mini Mode** (`Ctrl+Shift+M`) to switch into a compact floating companion with **Watch & Study** sermon media, **Study Docs**, and **Offline Neural Audio Bible** playback.
+* On Desktop (Windows, macOS, Linux) and Desktop Web, click **Mini Mode** (`Ctrl+Shift+M`) to switch into a compact floating companion with **Watch & Study** sermon media, **Study Docs**, and **Offline Neural Audio Bible** playback. While in normal Desktop Mode (Mini Mode off), shrinking your window width `< 768px` cleanly previews the responsive Mobile workspace.
 
 ---
 

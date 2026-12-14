@@ -3,7 +3,9 @@ import { Mic, Square, Trash2, Pause, Play, CheckCircle, X as CloseIcon, Sparkles
 import { AlertModal } from '@/components/ui/AlertModal';
 import { getSupportedAudioMimeType, type AudioMimeInfo } from '@/lib/voice/audioMime';
 import { streamingTranscriber, downsampleTo16k } from '@/lib/voice/streamingTranscriptionService';
+import { AdaptiveVadUtteranceBuffer, type VadFlushChunk } from '@/lib/voice/adaptiveVadBuffer';
 import { TheologicalSpeechProcessor } from '@/lib/voice/theologicalSpeechProcessor';
+import { useUIStore } from '@/stores/uiStore';
 
 interface VoiceRecorderProps {
     onSave: (audioBlob: Blob, duration: number, transcript: string) => void;
@@ -51,18 +53,18 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
     const selectedMimeRef = useRef<AudioMimeInfo>({ mimeType: 'audio/webm', extension: 'webm' });
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-    // Audio stream buffer for live Whisper slicing
-    const pcmChunksRef = useRef<Float32Array[]>([]);
-    const pcmSampleCountRef = useRef<number>(0);
+    // Adaptive VAD utterance buffer & pending promise tracker (zero mid-word slicing, zero lost tail!)
+    const vadBufferRef = useRef<AdaptiveVadUtteranceBuffer | null>(null);
+    const pendingJobsRef = useRef<Set<Promise<void>>>(new Set());
 
     // Desktop detection (Tauri on Windows/Mac/Linux)
     const isDesktop = typeof window !== 'undefined' &&
         Boolean((window as any).__TAURI_INTERNALS__ || (window as any).__TAURI__);
 
 
-    // Pre-warm on-device Whisper model on mount
+    // Pre-warm user's selected on-device transcription model on mount
     useEffect(() => {
-        streamingTranscriber.prewarm();
+        streamingTranscriber.prewarm(useUIStore.getState().transcriptionTier);
         return () => {
             if (stream) {
                 stream.getTracks().forEach(track => track.stop());
@@ -153,48 +155,34 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
         }
     }, [status]);
 
-    // Live on-device Whisper transcription loop for incoming PCM audio
-    const processPcmSlice = async (inputRate: number) => {
-        if (pcmChunksRef.current.length === 0 || streamingTranscriber.isTranscribing()) return;
-
-        const chunks = pcmChunksRef.current;
-        const totalSamples = pcmSampleCountRef.current;
-        pcmChunksRef.current = [];
-        pcmSampleCountRef.current = 0;
-
-        const merged = new Float32Array(totalSamples);
-        let offset = 0;
-        for (const chunk of chunks) {
-            merged.set(chunk, offset);
-            offset += chunk.length;
-        }
-
-        // Voice Activity Detection (VAD) energy check to eliminate silence hallucinations
-        let sumSquares = 0;
-        for (let i = 0; i < merged.length; i++) {
-            sumSquares += merged[i] * merged[i];
-        }
-        const rms = Math.sqrt(sumSquares / merged.length);
-        if (rms < 0.008) {
-            return;
-        }
-
-        const pcm16k = downsampleTo16k(merged, inputRate);
-        try {
-            const partial = await streamingTranscriber.transcribeChunk(pcm16k);
-            if (partial && partial.trim().length > 0) {
-                const cleanPartial = TheologicalSpeechProcessor.processTranscript(partial, transcriptRef.current);
-                if (cleanPartial.trim().length > 0) {
-                    transcriptRef.current = transcriptRef.current
-                        ? `${transcriptRef.current} ${cleanPartial.trim()}`
-                        : cleanPartial.trim();
-                    setTranscript(transcriptRef.current);
-                    setInterimTranscript('');
+    // Live on-device transcription dispatch for complete VAD utterances
+    const dispatchVadChunk = (chunk: VadFlushChunk, inputRate: number): Promise<void> => {
+        const pcm16k = downsampleTo16k(chunk.samples, inputRate);
+        const tier = useUIStore.getState().transcriptionTier;
+        const job = streamingTranscriber
+            .transcribeChunk(pcm16k, tier)
+            .then((partial) => {
+                if (partial && partial.trim().length > 0) {
+                    const cleanPartial = TheologicalSpeechProcessor.processTranscript(partial, transcriptRef.current, {
+                        allowOverlapDedupe: chunk.isOverlapSplit,
+                    });
+                    if (cleanPartial.trim().length > 0) {
+                        transcriptRef.current = transcriptRef.current
+                            ? `${transcriptRef.current} ${cleanPartial.trim()}`
+                            : cleanPartial.trim();
+                        setTranscript(transcriptRef.current);
+                        setInterimTranscript('');
+                    }
                 }
-            }
-        } catch (e) {
-            console.warn('[VoiceRecorder] Streaming Whisper chunk error:', e);
-        }
+            })
+            .catch((e) => {
+                console.warn('[VoiceRecorder] Streaming transcription utterance error:', e);
+            })
+            .finally(() => {
+                pendingJobsRef.current.delete(job);
+            });
+        pendingJobsRef.current.add(job);
+        return job;
     };
 
     const startRecording = async () => {
@@ -202,7 +190,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
             const audioStream = await navigator.mediaDevices.getUserMedia({
                 audio: {
                     echoCancellation: true,
-                    noiseSuppression: true,
+                    noiseSuppression: false,
                     autoGainControl: true,
                 }
             });
@@ -224,22 +212,17 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
             audioContextRef.current = audioContext;
             analyserRef.current = analyser;
 
-            // Setup real-time PCM audio tap for Live On-Device Whisper Streaming
+            // Setup Adaptive VAD PCM tap (flushes cleanly on natural pauses, zero mid-word slicing!)
             const scriptProcessor = audioContext.createScriptProcessor(4096, 1, 1);
             scriptProcessorRef.current = scriptProcessor;
-            pcmChunksRef.current = [];
-            pcmSampleCountRef.current = 0;
-
-            const sliceSampleThreshold = Math.round(audioContext.sampleRate * 2.8); // 2.8s cadence for natural phrasing
+            vadBufferRef.current = new AdaptiveVadUtteranceBuffer(audioContext.sampleRate);
 
             scriptProcessor.onaudioprocess = (e) => {
-                if (!isRecordingRef.current) return;
+                if (!isRecordingRef.current || !vadBufferRef.current) return;
                 const channelData = e.inputBuffer.getChannelData(0);
-                pcmChunksRef.current.push(new Float32Array(channelData));
-                pcmSampleCountRef.current += channelData.length;
-
-                if (pcmSampleCountRef.current >= sliceSampleThreshold) {
-                    processPcmSlice(audioContext.sampleRate);
+                const { readyChunk } = vadBufferRef.current.pushFrame(channelData);
+                if (readyChunk) {
+                    void dispatchVadChunk(readyChunk, audioContext.sampleRate);
                 }
             };
 
@@ -374,17 +357,20 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
                 recognitionRef.current = null;
             }
 
-            // Flush trailing speech slice if any
-            if (audioContextRef.current && pcmSampleCountRef.current > 0) {
-                try {
-                    processPcmSlice(audioContextRef.current.sampleRate);
-                } catch {}
+            // Flush & AWAIT trailing speech utterance so final words on Stop/Save are NEVER chopped off!
+            const inputRate = audioContextRef.current?.sampleRate || 16000;
+            const trailing = vadBufferRef.current?.flushRemaining() || null;
+            if (trailing) {
+                void dispatchVadChunk(trailing, inputRate);
             }
 
             const recorder = mediaRecorderRef.current;
             const mimeType = selectedMimeRef.current?.mimeType || 'audio/webm';
 
-            const finish = () => {
+            const finish = async () => {
+                if (pendingJobsRef.current.size > 0) {
+                    await Promise.allSettled(Array.from(pendingJobsRef.current));
+                }
                 if (audioContextRef.current) {
                     audioContextRef.current.close().catch(() => {});
                     audioContextRef.current = null;
@@ -399,15 +385,15 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
 
             if (recorder && recorder.state !== 'inactive') {
                 recorder.onstop = () => {
-                    finish();
+                    void finish();
                 };
                 try {
                     recorder.stop();
                 } catch {
-                    finish();
+                    void finish();
                 }
             } else {
-                finish();
+                void finish();
             }
         });
     };
@@ -437,8 +423,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
         setInterimTranscript('');
         transcriptRef.current = '';
         chunksRef.current = [];
-        pcmChunksRef.current = [];
-        pcmSampleCountRef.current = 0;
+        vadBufferRef.current?.reset();
         startTimeRef.current = 0;
         pausedTimeRef.current = 0;
     };

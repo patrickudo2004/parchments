@@ -12,7 +12,15 @@ import {
     Cpu,
     Sliders,
     Zap,
+    Mic,
+    Globe,
 } from 'lucide-react';
+import { useUIStore } from '@/stores/uiStore';
+import {
+    streamingTranscriber,
+    type TranscriptionModelCacheMap,
+    type TranscriptionTier,
+} from '@/lib/voice/streamingTranscriptionService';
 import {
     CURATED_KOKORO_VOICES,
     CURATED_PIPER_VOICES,
@@ -84,8 +92,25 @@ export const AudioSettingsTab: React.FC = () => {
     const [auditioningId, setAuditioningId] = useState<string | null>(null);
     const [showBuiltinPreview, setShowBuiltinPreview] = useState(false);
 
+    // 3-Tier Offline Dictation & Voice Notes AI state
+    const {
+        transcriptionTier,
+        useBrowserSpeechDictation,
+        updateSettings,
+        showToast,
+    } = useUIStore();
+    const [sttCache, setSttCache] = useState<TranscriptionModelCacheMap>({
+        'bundled-tiny': { installed: true, cachedBytes: 43 * 1024 * 1024 },
+        'moonshine-fast': { installed: false, cachedBytes: 0 },
+        'whisper-small-global': { installed: false, cachedBytes: 0 },
+    });
+    const [downloadingSttTier, setDownloadingSttTier] = useState<TranscriptionTier | null>(null);
+    const [sttDownloadPct, setSttDownloadPct] = useState(0);
+    const [sttDownloadLabel, setSttDownloadLabel] = useState('');
+
     useEffect(() => {
         void audioBibleController.checkAllPacksStatus(true);
+        void streamingTranscriber.checkModelsCache().then(setSttCache).catch(() => {});
         const refreshVoices = () => setOsVoices(audioBibleController.getAvailableOsVoices());
         refreshVoices();
         if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -93,6 +118,39 @@ export const AudioSettingsTab: React.FC = () => {
             return () => window.speechSynthesis.removeEventListener?.('voiceschanged', refreshVoices);
         }
     }, []);
+
+    const handleDownloadSttTier = async (tier: TranscriptionTier) => {
+        if (downloadingSttTier) return;
+        setDownloadingSttTier(tier);
+        setSttDownloadPct(2);
+        setSttDownloadLabel('Connecting...');
+        try {
+            const updated = await streamingTranscriber.downloadModelTier(tier, (pct, label) => {
+                setSttDownloadPct(pct);
+                setSttDownloadLabel(label);
+            });
+            setSttCache(updated);
+            updateSettings({ transcriptionTier: tier, highAccuracyTranscription: tier !== 'bundled-tiny' });
+            showToast('Offline dictation AI model downloaded and activated!', 'success');
+        } catch (err: any) {
+            showToast(`Model download failed: ${err?.message || 'Check internet connection.'}`, 'error');
+        } finally {
+            setDownloadingSttTier(null);
+            setSttDownloadPct(0);
+            setSttDownloadLabel('');
+        }
+    };
+
+    const handleDeleteSttTier = async (tier: TranscriptionTier) => {
+        try {
+            const updated = await streamingTranscriber.deleteModelTier(tier);
+            setSttCache(updated);
+            if (transcriptionTier === tier) {
+                updateSettings({ transcriptionTier: 'bundled-tiny', highAccuracyTranscription: false });
+            }
+            showToast('Removed cached transcription model', 'info');
+        } catch {}
+    };
 
     const handleAddCustomPronunciation = (e: React.FormEvent) => {
         e.preventDefault();
@@ -417,7 +475,14 @@ export const AudioSettingsTab: React.FC = () => {
                     <label className="p-3 rounded-xl border border-light-border dark:border-dark-border bg-light-surface/60 dark:bg-dark-surface/60 space-y-1.5">
                         <span className="block text-[11px] font-extrabold">Scripture Quote Voice (Sermon Proof-Listening)</span>
                         <select
-                            value={piperInstalledVoices.length > 1 ? piperQuoteVoiceId : kokoroQuoteVoiceId}
+                            data-testid="audio-quote-voice-select"
+                            value={
+                                enginePreference === 'kokoro' || (enginePreference === 'auto' && piperInstalledVoices.length === 0)
+                                    ? kokoroQuoteVoiceId
+                                    : piperInstalledVoices.length > 0
+                                        ? piperQuoteVoiceId
+                                        : kokoroQuoteVoiceId
+                            }
                             onChange={(e) => {
                                 const val = e.target.value;
                                 if (val.startsWith('en_')) setPiperQuoteVoiceId(val as PiperVoiceId);
@@ -656,6 +721,172 @@ export const AudioSettingsTab: React.FC = () => {
                             </div>
                         );
                     })}
+                </div>
+            </section>
+
+            {/* 6. Offline Dictation & Voice Notes AI (3 Selectable Offline Tiers + Optional Online Browser Speech) */}
+            <section data-testid="transcription-tiers-section" className="p-4 rounded-2xl border border-indigo-500/30 bg-indigo-500/[0.04] space-y-3">
+                <div className="flex items-start justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-xl bg-indigo-500/15 text-indigo-500 flex items-center justify-center shrink-0">
+                            <Mic size={17} />
+                        </div>
+                        <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <h3 className="text-sm font-extrabold">Dictation &amp; Voice Notes AI (3 Offline Tiers)</h3>
+                                <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">
+                                    Adaptive VAD · Zero 30s Cutoff
+                                </span>
+                            </div>
+                            <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary">
+                                Choose your offline speech-to-text engine for EditorToolbar Dictation and Voice Notes Re-Transcribe.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                {downloadingSttTier && (
+                    <div className="p-2.5 rounded-xl bg-light-surface dark:bg-dark-surface border border-indigo-500/30 space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] font-bold">
+                            <span className="truncate">{sttDownloadLabel || 'Downloading model...'}</span>
+                            <span className="font-mono text-indigo-500">{sttDownloadPct}%</span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-light-border dark:bg-dark-border overflow-hidden">
+                            <div className="h-full bg-indigo-500 transition-all duration-200" style={{ width: `${sttDownloadPct}%` }} />
+                        </div>
+                    </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {([
+                        {
+                            tier: 'bundled-tiny' as TranscriptionTier,
+                            title: 'Bundled Instant',
+                            subtitle: 'Whisper Tiny.en + Biblical Prompt',
+                            size: 'Pre-bundled (0 MB)',
+                            badge: 'Always Ready',
+                            desc: 'Works immediately offline with theological prompt conditioning.',
+                        },
+                        {
+                            tier: 'moonshine-fast' as TranscriptionTier,
+                            title: 'Fast Live Dictation',
+                            subtitle: 'Moonshine Base (q8)',
+                            size: '~64 MB download',
+                            badge: '25× Real-Time',
+                            desc: 'Ultra-snappy CPU live dictation with clean theological spelling.',
+                        },
+                        {
+                            tier: 'whisper-small-global' as TranscriptionTier,
+                            title: 'Global Accents Studio',
+                            subtitle: 'Whisper Small Multilingual (q4)',
+                            size: '~288 MB download',
+                            badge: 'Best Accuracy',
+                            desc: 'Strongest accuracy for West African, British, Indian & global accents + long sermons.',
+                        },
+                    ]).map((item) => {
+                        const info = sttCache[item.tier];
+                        const isInstalled = item.tier === 'bundled-tiny' || Boolean(info?.installed);
+                        const isSelected = transcriptionTier === item.tier;
+                        const isDownloading = downloadingSttTier === item.tier;
+                        const mbStr = info?.cachedBytes > 0 ? `${(info.cachedBytes / (1024 * 1024)).toFixed(0)} MB` : item.size;
+
+                        return (
+                            <div
+                                key={item.tier}
+                                data-testid={`stt-tier-card-${item.tier}`}
+                                className={`p-3 rounded-xl border flex flex-col justify-between gap-2.5 transition-all ${
+                                    isSelected
+                                        ? 'border-indigo-500 bg-indigo-500/10 ring-1 ring-indigo-500/30'
+                                        : 'border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface'
+                                }`}
+                            >
+                                <div className="space-y-1">
+                                    <div className="flex items-center justify-between gap-1">
+                                        <span className="text-xs font-extrabold">{item.title}</span>
+                                        <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-indigo-500/12 text-indigo-600 dark:text-indigo-300 shrink-0">
+                                            {item.badge}
+                                        </span>
+                                    </div>
+                                    <p className="text-[10px] font-mono opacity-70">{item.subtitle} · {mbStr}</p>
+                                    <p className="text-[11px] opacity-80 leading-snug">{item.desc}</p>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 pt-1">
+                                    {isInstalled ? (
+                                        <>
+                                            <button
+                                                type="button"
+                                                data-testid={`stt-select-${item.tier}`}
+                                                onClick={() => {
+                                                    updateSettings({
+                                                        transcriptionTier: item.tier,
+                                                        highAccuracyTranscription: item.tier !== 'bundled-tiny',
+                                                    });
+                                                    streamingTranscriber.prewarm(item.tier);
+                                                    showToast(`Active Dictation AI: ${item.title}`, 'success');
+                                                }}
+                                                className={`flex-1 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider cursor-pointer ${
+                                                    isSelected
+                                                        ? 'bg-indigo-600 text-white'
+                                                        : 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-500/25'
+                                                }`}
+                                            >
+                                                {isSelected ? 'Active' : 'Use Model'}
+                                            </button>
+                                            {item.tier !== 'bundled-tiny' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => void handleDeleteSttTier(item.tier)}
+                                                    className="p-1.5 rounded-lg border border-light-border dark:border-dark-border text-light-text-secondary hover:text-red-500 cursor-pointer"
+                                                    title={`Delete cached ${item.title}`}
+                                                >
+                                                    <Trash2 size={12} />
+                                                </button>
+                                            )}
+                                        </>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            data-testid={`stt-download-${item.tier}`}
+                                            disabled={Boolean(downloadingSttTier)}
+                                            onClick={() => void handleDownloadSttTier(item.tier)}
+                                            className="w-full py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-1 disabled:opacity-50 cursor-pointer"
+                                        >
+                                            {isDownloading ? <Loader2 size={11} className="animate-spin" /> : <Download size={11} />}
+                                            <span>{isDownloading ? `${sttDownloadPct}%` : `Download (${item.size.replace(' download', '')})`}</span>
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+
+                {/* Optional Online Browser/OS Speech Fallback Toggle */}
+                <div className="flex items-center justify-between gap-3 pt-2 border-t border-indigo-500/20">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <Globe size={14} className="text-indigo-500 shrink-0" />
+                        <div className="min-w-0">
+                            <p className="text-xs font-bold">Online Browser/OS Speech for Live Dictation (Optional)</p>
+                            <p className="text-[11px] opacity-70">
+                                Uses your OS/browser speech recognition (0 MB) when connected, automatically falling back to your offline AI tier when offline.
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        data-testid="stt-browser-speech-toggle"
+                        onClick={() => updateSettings({ useBrowserSpeechDictation: !useBrowserSpeechDictation })}
+                        className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 cursor-pointer flex items-center ${
+                            useBrowserSpeechDictation ? 'bg-indigo-600' : 'bg-gray-300 dark:bg-gray-700'
+                        }`}
+                    >
+                        <span
+                            className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                                useBrowserSpeechDictation ? 'translate-x-5' : 'translate-x-0'
+                            }`}
+                        />
+                    </button>
                 </div>
             </section>
         </div>

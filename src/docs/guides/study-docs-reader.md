@@ -9,9 +9,12 @@ Read theological books, commentaries, seminary PDFs, class slide decks, study sp
 * **Desktop & Web**: Click the **Study Docs** icon (`FileStack`) in the Right Activity Bar.
 * **Mini Mode**: Click the **Study Docs** icon (`FileStack`) next to the Watch & Study button in the Mini header to open a compact reader dock.
 * **Mobile & Tablet**: Tap the center **`+`** menu button in the bottom bar and choose **Study Docs** under *Bible Exegesis & Study Panels*.
-* **Drag & Drop**: Drag any supported file from your desktop directly onto the Study Docs panel, or click **Open** to browse.
+* **Drag & Drop**: Drag any supported file directly from Windows Explorer, macOS Finder, or Linux onto the Study Docs dropzone (no browsing dialog needed), or click **Open** to pick a file.
+* **Tab-Switch Persistence**: Switching between **Study Docs** and **Bible Reader** (or toggling the Mini Mode dock) keeps your open PDF, book, or slide deck loaded right on the exact page, slide, or chapter you were reading.
 * **100% Local Privacy**: All parsing and rendering happens strictly on your device—your PDFs, books, and slides are never uploaded to any server.
 * **Desktop Auto-Resume**: On Windows, macOS, and Linux, Parchments remembers the last document path and exact page, slide, or chapter attached to each note so you can resume right where you left off in one click.
+
+![Study Docs Presentation Slide Deck with Embedded Visual, Speaker Notes, and Slide Citations](/screenshots/features-v030/feat_study_docs_slides.webp)
 
 ---
 
@@ -29,6 +32,8 @@ Read theological books, commentaries, seminary PDFs, class slide decks, study sp
 ---
 
 ## 🔖 Clickable Citation Chips (`📄 p. 42`, `📖 Ch. 4`, `🎞 Slide 5`)
+
+![Study Docs PDF Seminary Handout with Clickable Page Citations](/screenshots/features-v030/feat_study_docs_pdf.webp)
 
 Whenever you click **Cite** or **Quote** inside Study Docs, Parchments drops a rich inline citation pill directly into your note editor:
 * **`📄 p. 42`** jumps straight back to page 42 of your PDF.

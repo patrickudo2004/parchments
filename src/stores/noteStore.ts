@@ -741,8 +741,12 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                         updated = updated.replace('Transcribing audio...', transcript);
                     } else if (updated.includes('<p>No transcript available.</p>')) {
                         updated = updated.replace('<p>No transcript available.</p>', `<p>${transcript}</p>`);
+                    } else if (/^#\s+Voice Transcript\s*\r?\n/m.test(updated)) {
+                        updated = updated.replace(/(^#\s+Voice Transcript\s*\r?\n+)[\s\S]*$/m, `$1${transcript}\n`);
                     } else if (updated.includes('<h1>Voice Transcript</h1>')) {
-                        updated = updated.replace(/<h1>Voice Transcript<\/h1><p>.*?<\/p>/, `<h1>Voice Transcript</h1><p>${transcript}</p>`);
+                        updated = updated.replace(/<h1>Voice Transcript<\/h1><p>[\s\S]*?<\/p>/, `<h1>Voice Transcript</h1><p>${transcript}</p>`);
+                    } else {
+                        updated = `${updated.trimEnd()}\n\n# Voice Transcript\n\n${transcript}\n`;
                     }
                     await fileSystem.writeFile(item.handle as FileSystemFileHandle, updated);
                 } catch (err) {
@@ -771,7 +775,11 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
             const { transcribeAudioWithWhisper } = await import('@/lib/voice/transcriptionService');
             const { TheologicalSpeechProcessor } = await import('@/lib/voice/theologicalSpeechProcessor');
             useUIStore.getState().showToast('Transcribing audio in background...', 'info');
-            const rawTranscript = await transcribeAudioWithWhisper(audioBlob, { highAccuracy: false });
+            const tier = useUIStore.getState().transcriptionTier || 'bundled-tiny';
+            const rawTranscript = await transcribeAudioWithWhisper(audioBlob, {
+                tier,
+                highAccuracy: tier !== 'bundled-tiny',
+            });
             if (rawTranscript) {
                 const transcript = TheologicalSpeechProcessor.processTranscript(rawTranscript);
                 await get().updateNoteTranscript(noteId, transcript);

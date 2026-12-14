@@ -155,8 +155,11 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
     useEffect(() => () => revokePreviousBlob(), [revokePreviousBlob]);
 
     const persistPosition = useCallback(
-        (seconds: number) => {
-            if (!sermonMedia) return;
+        (seconds: number, expectedNoteId?: string) => {
+            const activeId = useNoteStore.getState().currentNote?.id;
+            if (!sermonMedia || !activeId) return;
+            // Prevent writing Note A's video timestamp into Note B when switching notes!
+            if (expectedNoteId && activeId !== expectedNoteId) return;
             const rounded = Math.max(0, Math.floor(seconds));
             if (Math.abs(rounded - lastSavedPosRef.current) < 3) return;
             lastSavedPosRef.current = rounded;
@@ -229,6 +232,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
         }
 
         let cancelled = false;
+        const ownerNoteId = currentNote?.id;
         setMediaError(null);
 
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -285,7 +289,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                                 setIsPlaying(false);
                                 const t = ev.target.getCurrentTime?.() || 0;
                                 setCurrentTime(t);
-                                persistPosition(t);
+                                persistPosition(t, ownerNoteId);
                             }
                         },
                         onError: (ev: any) => {
@@ -310,7 +314,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
             if (ytPlayerRef.current) {
                 try {
                     const t = ytPlayerRef.current.getCurrentTime?.();
-                    if (typeof t === 'number' && t > 0) persistPosition(t);
+                    if (typeof t === 'number' && t > 0) persistPosition(t, ownerNoteId);
                     ytPlayerRef.current.destroy();
                 } catch {}
                 ytPlayerRef.current = null;
@@ -330,6 +334,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
             return;
         }
         let cancelled = false;
+        const ownerNoteId = currentNote?.id;
         setMediaError(null);
 
         import('@vimeo/player')
@@ -356,7 +361,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                     if (cancelled) return;
                     setCurrentTime(data.seconds || 0);
                     if (data.duration) setDuration(data.duration);
-                    persistPosition(data.seconds || 0);
+                    persistPosition(data.seconds || 0, ownerNoteId);
                 });
                 player.on('error', () => {
                     if (!cancelled) {

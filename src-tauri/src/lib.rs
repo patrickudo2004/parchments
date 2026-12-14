@@ -241,16 +241,52 @@ fn get_sync_document_state(
 // Tauri commands — Native Window Opacity, Local Media/Book Scope & RSS Fetch
 // --------------------------------------------------------------------------
 
+struct MiniWindowNativeState {
+    is_mini_mode: std::sync::atomic::AtomicBool,
+}
+
+impl Default for MiniWindowNativeState {
+    fn default() -> Self {
+        Self {
+            is_mini_mode: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+}
+
 #[cfg(target_os = "windows")]
 mod win_opacity {
     const GWL_EXSTYLE: i32 = -20;
     const WS_EX_LAYERED: isize = 0x0008_0000;
     const LWA_ALPHA: u32 = 0x0000_0002;
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOZORDER: u32 = 0x0004;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    const SWP_FRAMECHANGED: u32 = 0x0020;
+    const RDW_INVALIDATE: u32 = 0x0001;
+    const RDW_ERASE: u32 = 0x0004;
+    const RDW_ALLCHILDREN: u32 = 0x0080;
+    const RDW_FRAME: u32 = 0x0400;
 
     extern "system" {
         fn GetWindowLongPtrW(hwnd: isize, n_index: i32) -> isize;
         fn SetWindowLongPtrW(hwnd: isize, n_index: i32, dw_new_long: isize) -> isize;
         fn SetLayeredWindowAttributes(hwnd: isize, cr_key: u32, b_alpha: u8, dw_flags: u32) -> i32;
+        fn SetWindowPos(
+            hwnd: isize,
+            hwnd_insert_after: isize,
+            x: i32,
+            y: i32,
+            cx: i32,
+            cy: i32,
+            u_flags: u32,
+        ) -> i32;
+        fn RedrawWindow(
+            hwnd: isize,
+            lprc_update: *const u8,
+            hrgn_update: isize,
+            flags: u32,
+        ) -> i32;
     }
 
     pub fn apply(hwnd: isize, opacity: f64) {
@@ -261,6 +297,22 @@ mod win_opacity {
                 if (ex_style & WS_EX_LAYERED) != 0 {
                     SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
                     SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style & !WS_EX_LAYERED);
+                    // Force Windows DWM to drop the layered alpha surface cleanly (prevents post-sleep ghost transparency)
+                    SetWindowPos(
+                        hwnd,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                    );
+                    RedrawWindow(
+                        hwnd,
+                        std::ptr::null(),
+                        0,
+                        RDW_ERASE | RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN,
+                    );
                 }
             } else {
                 if (ex_style & WS_EX_LAYERED) == 0 {
@@ -273,17 +325,91 @@ mod win_opacity {
     }
 }
 
-#[tauri::command]
-fn set_window_opacity(window: tauri::WebviewWindow, opacity: f64) -> Result<bool, String> {
+fn force_window_opaque_native(window: &tauri::Window) {
     #[cfg(target_os = "windows")]
     {
+        if let Ok(hwnd) = window.hwnd() {
+            win_opacity::apply(hwnd.0 as isize, 1.0);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = window;
+    }
+}
+
+fn force_webview_opaque_native(window: &tauri::WebviewWindow) {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(hwnd) = window.hwnd() {
+            win_opacity::apply(hwnd.0 as isize, 1.0);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = window;
+    }
+}
+
+#[tauri::command]
+fn is_native_opacity_supported() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        true
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+#[tauri::command]
+fn set_mini_mode_native_state(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, MiniWindowNativeState>,
+    active: bool,
+) -> Result<bool, String> {
+    state
+        .is_mini_mode
+        .store(active, std::sync::atomic::Ordering::SeqCst);
+    // Always restore 100% opacity on mode transitions; exiting Mini Mode also clears Always-on-Top
+    force_webview_opaque_native(&window);
+    if !active {
+        let _ = window.set_always_on_top(false);
+    }
+    Ok(true)
+}
+
+#[tauri::command]
+fn set_window_opacity(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, MiniWindowNativeState>,
+    opacity: f64,
+    allow_preview: Option<bool>,
+) -> Result<bool, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let preview = allow_preview.unwrap_or(false);
+        let in_mini = state
+            .is_mini_mode
+            .load(std::sync::atomic::Ordering::SeqCst);
+        let is_focused = window.is_focused().unwrap_or(true);
+
+        // Kernel-level safety guard: NEVER allow transparency outside Mini Mode,
+        // and NEVER dim a focused window unless user is actively dragging the preview slider!
+        let effective = if opacity < 0.995 && (!in_mini || (!preview && is_focused)) {
+            1.0
+        } else {
+            opacity
+        };
+
         let hwnd = window.hwnd().map_err(|e| e.to_string())?;
-        win_opacity::apply(hwnd.0 as isize, opacity);
+        win_opacity::apply(hwnd.0 as isize, effective);
         return Ok(true);
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (window, opacity);
+        let _ = (window, state, opacity, allow_preview);
         Ok(false)
     }
 }
@@ -317,8 +443,9 @@ fn open_local_file_externally(path: String) -> Result<(), String> {
     const ALLOWED_EXTS: &[&str] = &[
         "mp4", "m4v", "webm", "mov", "mkv", "avi", "wmv",
         "mp3", "m4a", "aac", "wav", "ogg", "opus", "flac",
-        "pdf", "epub", "docx", "pptx", "odp", "txt", "md", "rtf",
-        "png", "jpg", "jpeg", "webp", "svg", "gif",
+        "pdf", "epub", "fb2", "docx", "odt", "pptx", "odp", "txt", "md", "rtf", "html", "htm",
+        "xlsx", "csv", "tsv",
+        "png", "jpg", "jpeg", "webp", "svg", "gif", "bmp", "avif",
     ];
     if !ALLOWED_EXTS.contains(&ext.as_str()) {
         return Err("Unsupported file extension for external open".into());
@@ -396,8 +523,24 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(sync_state)
+        .manage(MiniWindowNativeState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        .on_window_event(|window, event| {
+            // Native OS focus guard: clicking or focusing the window ALWAYS restores 100% opacity synchronously,
+            // even after PC sleep/wake or if JS was temporarily suspended/reloading.
+            if let tauri::WindowEvent::Focused(true) = event {
+                force_window_opaque_native(window);
+            }
+        })
+        .on_page_load(|webview, payload| {
+            // Page reload guard (Vite HMR / WebView2 recovery): clear any stale WS_EX_LAYERED alpha immediately
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                if let Some(win) = webview.app_handle().get_webview_window(webview.label()) {
+                    force_webview_opaque_native(&win);
+                }
+            }
+        })
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -425,6 +568,8 @@ pub fn run() {
             native_transcribe_chunk,
             get_sync_document_state,
             open_external_url,
+            is_native_opacity_supported,
+            set_mini_mode_native_state,
             set_window_opacity,
             allow_media_file,
             open_local_file_externally,

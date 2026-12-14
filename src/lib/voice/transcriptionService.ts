@@ -1,3 +1,6 @@
+import { useUIStore } from '@/stores/uiStore';
+import type { TranscriptionTier } from '@/workers/transcribeWorker';
+
 export interface TranscriptionProgress {
     status: 'loading' | 'downloading' | 'transcribing' | 'complete' | 'error';
     message?: string;
@@ -6,13 +9,15 @@ export interface TranscriptionProgress {
 }
 
 export interface TranscribeOptions {
+    tier?: TranscriptionTier;
     highAccuracy?: boolean;
     onProgress?: (progress: TranscriptionProgress) => void;
 }
 
 /**
- * Converts any audio Blob into a 16kHz mono Float32Array expected by HuggingFace Whisper,
- * then dispatches it to the background Web Worker with WebGPU / WASM execution.
+ * Converts any audio Blob into a 16kHz mono Float32Array expected by Whisper / Moonshine,
+ * then dispatches it to the background Web Worker using Adaptive VAD Speech-Region Segmentation
+ * (eliminating the 30-second cut-off bug on long voice notes!).
  */
 export async function transcribeAudioWithWhisper(
     audioBlob: Blob,
@@ -26,7 +31,12 @@ export async function transcribeAudioWithWhisper(
         throw new Error('Web Workers are not supported in this browser environment.');
     }
 
-    const { highAccuracy = false, onProgress } = options;
+    const uiState = useUIStore.getState();
+    const tier: TranscriptionTier =
+        options.tier ||
+        uiState.transcriptionTier ||
+        (options.highAccuracy ? 'whisper-small-global' : 'bundled-tiny');
+    const { onProgress } = options;
 
     onProgress?.({ status: 'loading', message: 'Decoding audio stream...' });
 
@@ -49,7 +59,7 @@ export async function transcribeAudioWithWhisper(
         await audioCtx.close().catch(() => {});
     }
 
-    // 2. Resample to 16,000 Hz single-channel (Whisper standard)
+    // 2. Resample to 16,000 Hz single-channel (standard Whisper / Moonshine sample rate)
     onProgress?.({ status: 'loading', message: 'Resampling audio to 16kHz...' });
     const offlineCtx = new OfflineAudioContext(
         1,
@@ -63,7 +73,7 @@ export async function transcribeAudioWithWhisper(
     source.start();
 
     const renderedBuffer = await offlineCtx.startRendering();
-    const audioData = renderedBuffer.getChannelData(0);
+    const audioData = new Float32Array(renderedBuffer.getChannelData(0));
 
     // 3. Dispatch to transcribeWorker
     return new Promise<string>((resolve, reject) => {
@@ -113,11 +123,14 @@ export async function transcribeAudioWithWhisper(
             }
         };
 
-        worker.postMessage({
-            audioBlob: audioData,
-            highAccuracy,
-            // Desktop: load ONNX Runtime from the bundled /ort/ folder (offline + CSP safe)
-            localRuntime: true
-        });
+        worker.postMessage(
+            {
+                audioBlob: audioData,
+                tier,
+                highAccuracy: tier !== 'bundled-tiny',
+                localRuntime: true,
+            },
+            [audioData.buffer]
+        );
     });
 }

@@ -3,7 +3,7 @@ import { Play, Pause, SkipBack, SkipForward, X, Headphones, Loader2, Quote } fro
 import { useAudioBibleStore } from '@/stores/audioBibleStore';
 import { audioBibleController } from '@/lib/audio/audioBibleController';
 
-const SPEEDS = [0.85, 0.95, 1.0, 1.15, 1.3];
+const SPEEDS = [0.75, 0.85, 0.95, 1.0, 1.15, 1.35, 1.5];
 
 /**
  * Compact proof-listening bar displayed at the bottom of the Editor when
@@ -18,6 +18,7 @@ export const SermonProofListenBar: React.FC = () => {
         activeSermonSegmentText,
         activeSermonSegmentKind,
         estimatedPreachMinutes,
+        activeEngineUsed,
         playbackRate,
         setPlaybackRate,
     } = useAudioBibleStore();
@@ -44,6 +45,9 @@ export const SermonProofListenBar: React.FC = () => {
                     <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-primary">
                         <span>
                             Proof-Listening · {activeSermonSegmentIndex + 1}/{totalSermonSegments}
+                        </span>
+                        <span className="px-1.5 py-0.2 rounded bg-primary/12 text-primary font-bold">
+                            {activeEngineUsed === 'piper' ? 'Piper' : activeEngineUsed === 'kokoro' ? 'Kokoro' : 'OS Voice'}
                         </span>
                         {activeSermonSegmentKind === 'scripture-quote' && (
                             <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300">

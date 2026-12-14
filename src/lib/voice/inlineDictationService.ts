@@ -1,27 +1,40 @@
 import { Editor } from '@tiptap/react';
-import { streamingTranscriber, downsampleTo16k } from '@/lib/voice/streamingTranscriptionService';
+import { streamingTranscriber, downsampleTo16k, type TranscriptionTier } from '@/lib/voice/streamingTranscriptionService';
+import { AdaptiveVadUtteranceBuffer, type VadFlushChunk } from '@/lib/voice/adaptiveVadBuffer';
 import { TheologicalSpeechProcessor } from '@/lib/voice/theologicalSpeechProcessor';
+import { useUIStore } from '@/stores/uiStore';
 
 type DictationStatusListener = (isDictating: boolean, error?: string) => void;
 type AudioLevelListener = (level: number) => void;
 
+/**
+ * Inline Editor Dictation Service:
+ * - Uses Adaptive Noise-Floor VAD Utterance Buffering (flushes cleanly on natural pauses
+ *   instead of chopping words mid-syllable every 2.2s, and never silently drops quiet mics!).
+ * - Respects the user's selected 3-Tier Offline AI Engine (Bundled Tiny + Prompt, Moonshine Fast,
+ *   or Whisper Small Multilingual) — plus optional Browser/OS Online Speech when enabled & online.
+ * - Awaits all pending utterances + trailing speech on Stop so final words are NEVER cut off!
+ */
 class InlineDictationService {
-    private isDictating: boolean = false;
+    private isDictating = false;
     private listeners: Set<DictationStatusListener> = new Set();
     private audioLevelListeners: Set<AudioLevelListener> = new Set();
     private activeEditor: Editor | null = null;
     private mediaStream: MediaStream | null = null;
     private audioContext: AudioContext | null = null;
     private scriptProcessor: ScriptProcessorNode | null = null;
-    private pcmChunks: Float32Array[] = [];
-    private pcmSampleCount: number = 0;
-    private isProcessingChunk: boolean = false;
-    private lastTranscribedText: string = '';
+    private vadBuffer: AdaptiveVadUtteranceBuffer | null = null;
+    private speechRecognition: any = null;
+    private pendingTranscriptions: Set<Promise<void>> = new Set();
+    private lastTranscribedText = '';
+    private activeTier: TranscriptionTier = 'bundled-tiny';
 
     public isSupported(): boolean {
-        return typeof window !== 'undefined' &&
+        return (
+            typeof window !== 'undefined' &&
             Boolean(navigator?.mediaDevices?.getUserMedia) &&
-            Boolean(window.AudioContext || (window as any).webkitAudioContext);
+            Boolean(window.AudioContext || (window as any).webkitAudioContext)
+        );
     }
 
     public subscribe(listener: DictationStatusListener): () => void {
@@ -37,14 +50,72 @@ class InlineDictationService {
 
     private notify(isDictating: boolean, error?: string): void {
         this.isDictating = isDictating;
-        this.listeners.forEach(cb => cb(isDictating, error));
+        this.listeners.forEach((cb) => cb(isDictating, error));
         if (!isDictating) {
             this.notifyAudioLevel(0);
         }
     }
 
     private notifyAudioLevel(level: number): void {
-        this.audioLevelListeners.forEach(cb => cb(level));
+        this.audioLevelListeners.forEach((cb) => cb(level));
+    }
+
+    private insertProcessedText(rawText: string, isOverlapSplit: boolean) {
+        if (!rawText || !rawText.trim() || !this.activeEditor || this.activeEditor.isDestroyed) return;
+        const processed = TheologicalSpeechProcessor.processTranscript(rawText, this.lastTranscribedText, {
+            allowOverlapDedupe: isOverlapSplit,
+        });
+        if (processed.trim().length > 0) {
+            this.lastTranscribedText = `${this.lastTranscribedText} ${processed}`.slice(-240);
+            this.activeEditor.commands.insertContent(`${processed.trim()} `);
+        }
+    }
+
+    private startBrowserSpeechMode(editor: Editor): boolean {
+        const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+        if (!SpeechRec) return false;
+
+        try {
+            const rec = new SpeechRec();
+            rec.continuous = true;
+            rec.interimResults = false;
+            rec.lang = navigator.language || 'en-US';
+
+            this.activeEditor = editor;
+            this.lastTranscribedText = '';
+            this.speechRecognition = rec;
+
+            rec.onresult = (event: any) => {
+                for (let i = event.resultIndex; i < event.results.length; i++) {
+                    if (event.results[i].isFinal) {
+                        const transcript = String(event.results[i][0]?.transcript || '');
+                        this.insertProcessedText(transcript, false);
+                    }
+                }
+            };
+            rec.onerror = (ev: any) => {
+                if (ev?.error === 'no-speech' || ev?.error === 'aborted') return;
+                console.warn('[InlineDictation] Browser Speech error:', ev?.error);
+            };
+            rec.onend = () => {
+                // Auto-restart continuous session if user hasn't clicked Stop
+                if (this.isDictating && this.speechRecognition === rec) {
+                    try {
+                        rec.start();
+                    } catch {
+                        this.cleanup();
+                        this.notify(false);
+                    }
+                }
+            };
+
+            rec.start();
+            this.notify(true);
+            return true;
+        } catch {
+            this.speechRecognition = null;
+            return false;
+        }
     }
 
     public async start(editor: Editor): Promise<boolean> {
@@ -54,7 +125,7 @@ class InlineDictationService {
         }
 
         if (this.isDictating) {
-            this.stop();
+            await this.stop();
             return false;
         }
 
@@ -63,23 +134,29 @@ class InlineDictationService {
             window.dispatchEvent(new CustomEvent('parchments:media-playback-started', { detail: { source: 'dictation' } }));
         }
 
-        // Optimistically activate listening state for instant UI responsiveness
+        const ui = useUIStore.getState();
+        this.activeTier = ui.transcriptionTier || 'bundled-tiny';
+
+        // Optional Browser/OS Online Speech mode when user opted in AND online
+        if (ui.useBrowserSpeechDictation && typeof navigator !== 'undefined' && navigator.onLine) {
+            if (this.startBrowserSpeechMode(editor)) {
+                return true;
+            }
+        }
+
         this.notify(true);
 
         try {
-            // 1. Prewarm on-device Whisper model
-            streamingTranscriber.prewarm();
+            streamingTranscriber.prewarm(this.activeTier);
 
-            // 2. Request microphone stream
             const stream = await navigator.mediaDevices.getUserMedia({
                 audio: {
                     echoCancellation: true,
-                    noiseSuppression: true,
+                    noiseSuppression: false, // Preserve crisp consonant onsets for Whisper/Moonshine
                     autoGainControl: true,
-                }
+                },
             });
 
-            // 3. Setup Web Audio pipeline
             const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
             const audioContext = new AudioContextClass();
             if (audioContext.state === 'suspended') {
@@ -88,42 +165,27 @@ class InlineDictationService {
 
             const source = audioContext.createMediaStreamSource(stream);
             const scriptProcessor = audioContext.createScriptProcessor(4096, 1, 1);
+            const vad = new AdaptiveVadUtteranceBuffer(audioContext.sampleRate);
 
             this.mediaStream = stream;
             this.audioContext = audioContext;
             this.scriptProcessor = scriptProcessor;
+            this.vadBuffer = vad;
             this.activeEditor = editor;
-            this.pcmChunks = [];
-            this.pcmSampleCount = 0;
-            this.isProcessingChunk = false;
             this.lastTranscribedText = '';
 
-            // 2.2 second audio slice cadence for natural, fluid phrase insertion
-            const sliceSampleThreshold = Math.round(audioContext.sampleRate * 2.2);
-
             scriptProcessor.onaudioprocess = (e) => {
-                if (!this.isDictating) return;
+                if (!this.isDictating || !this.vadBuffer) return;
                 const channelData = e.inputBuffer.getChannelData(0);
-                this.pcmChunks.push(new Float32Array(channelData));
-                this.pcmSampleCount += channelData.length;
-
-                // Real-time acoustic energy level for responsive mic pulsing
-                let sumSquares = 0;
-                for (let i = 0; i < channelData.length; i += 8) {
-                    sumSquares += channelData[i] * channelData[i];
-                }
-                const rms = Math.sqrt(sumSquares / (channelData.length / 8));
-                const level = Math.min(1, Math.max(0, (rms - 0.005) * 6));
+                const { level, readyChunk } = this.vadBuffer.pushFrame(channelData);
                 this.notifyAudioLevel(level);
 
-                if (this.pcmSampleCount >= sliceSampleThreshold && !this.isProcessingChunk) {
-                    this.processCurrentPcmSlice(audioContext.sampleRate);
+                if (readyChunk) {
+                    this.dispatchChunk(readyChunk, audioContext.sampleRate);
                 }
             };
 
             source.connect(scriptProcessor);
-
-            // Muted gain node to keep audio processing alive without microphone loopback
             const muteGain = audioContext.createGain();
             muteGain.gain.setValueAtTime(0, audioContext.currentTime);
             scriptProcessor.connect(muteGain);
@@ -133,89 +195,84 @@ class InlineDictationService {
             return true;
         } catch (err: any) {
             console.error('[InlineDictation] Failed to access microphone:', err);
-            const message = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError'
-                ? 'Microphone permission denied.'
-                : err?.message || 'Could not access microphone.';
+            const message =
+                err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError'
+                    ? 'Microphone permission denied.'
+                    : err?.message || 'Could not access microphone.';
             this.notify(false, message);
             this.cleanup();
             return false;
         }
     }
 
-    private async processCurrentPcmSlice(inputRate: number): Promise<void> {
-        if (this.pcmChunks.length === 0 || this.isProcessingChunk) return;
-        if (streamingTranscriber.isTranscribing()) return;
+    private dispatchChunk(chunk: VadFlushChunk, inputRate: number): Promise<void> {
+        const pcm16k = downsampleTo16k(chunk.samples, inputRate);
+        const tier = this.activeTier;
 
-        this.isProcessingChunk = true;
-        const chunks = this.pcmChunks;
-        const totalSamples = this.pcmSampleCount;
-        this.pcmChunks = [];
-        this.pcmSampleCount = 0;
+        const job = streamingTranscriber
+            .transcribeChunk(pcm16k, tier)
+            .then((rawText) => {
+                this.insertProcessedText(rawText, chunk.isOverlapSplit);
+            })
+            .catch((e) => {
+                console.warn('[InlineDictation] On-device transcription utterance error:', e);
+            })
+            .finally(() => {
+                this.pendingTranscriptions.delete(job);
+            });
 
-        const merged = new Float32Array(totalSamples);
-        let offset = 0;
-        for (const chunk of chunks) {
-            merged.set(chunk, offset);
-            offset += chunk.length;
-        }
-
-        // Voice Activity Detection (VAD) energy check to eliminate silence hallucinations
-        let sumSquares = 0;
-        for (let i = 0; i < merged.length; i++) {
-            sumSquares += merged[i] * merged[i];
-        }
-        const rms = Math.sqrt(sumSquares / merged.length);
-
-        if (rms < 0.008) {
-            this.isProcessingChunk = false;
-            return;
-        }
-
-        try {
-            const pcm16k = downsampleTo16k(merged, inputRate);
-            const rawText = await streamingTranscriber.transcribeChunk(pcm16k);
-            if (rawText && rawText.trim().length > 0 && this.activeEditor && !this.activeEditor.isDestroyed) {
-                const processed = TheologicalSpeechProcessor.processTranscript(rawText, this.lastTranscribedText);
-                if (processed.trim().length > 0) {
-                    this.lastTranscribedText = `${this.lastTranscribedText} ${processed}`.slice(-200);
-                    this.activeEditor.commands.insertContent(`${processed.trim()} `);
-                }
-            }
-        } catch (e) {
-            console.warn('[InlineDictation] On-device transcription slice error:', e);
-        } finally {
-            this.isProcessingChunk = false;
-        }
+        this.pendingTranscriptions.add(job);
+        return job;
     }
 
-    private cleanup(): void {
+    private stopAudioCaptureOnly(): void {
         this.isDictating = false;
+        if (this.speechRecognition) {
+            const rec = this.speechRecognition;
+            this.speechRecognition = null;
+            try {
+                rec.stop();
+            } catch {}
+        }
         if (this.scriptProcessor) {
             this.scriptProcessor.disconnect();
             this.scriptProcessor = null;
         }
+        if (this.mediaStream) {
+            this.mediaStream.getTracks().forEach((track) => track.stop());
+            this.mediaStream = null;
+        }
+        this.notifyAudioLevel(0);
+    }
+
+    private cleanup(): void {
+        this.stopAudioCaptureOnly();
         if (this.audioContext) {
             this.audioContext.close().catch(() => {});
             this.audioContext = null;
         }
-        if (this.mediaStream) {
-            this.mediaStream.getTracks().forEach(track => track.stop());
-            this.mediaStream = null;
-        }
-        this.pcmChunks = [];
-        this.pcmSampleCount = 0;
-        this.isProcessingChunk = false;
+        this.vadBuffer?.reset();
+        this.vadBuffer = null;
         this.lastTranscribedText = '';
         this.activeEditor = null;
-        this.notifyAudioLevel(0);
     }
 
     public async stop(): Promise<void> {
         if (!this.isDictating) return;
 
-        // Flush trailing speech slice if active
-        if (this.audioContext && this.pcmSampleCount > 0 && !this.isProcessingChunk) {
-            await this.processCurrentPcmSlice(this.audioContext.sampleRate);
+        const inputRate = this.audioContext?.sampleRate || 16000;
+        const trailing = this.vadBuffer?.flushRemaining() || null;
+
+        // Stop mic capture immediately so UI feels responsive, while keeping activeEditor alive for pending flush!
+        this.stopAudioCaptureOnly();
+
+        if (trailing) {
+            this.dispatchChunk(trailing, inputRate);
+        }
+
+        // Wait cleanly for ALL in-flight & trailing utterances to land in the editor (NEVER drops final words!)
+        if (this.pendingTranscriptions.size > 0) {
+            await Promise.allSettled(Array.from(this.pendingTranscriptions));
         }
 
         this.cleanup();
@@ -224,10 +281,10 @@ class InlineDictationService {
 
     public toggle(editor: Editor): boolean {
         if (this.isDictating) {
-            this.stop();
+            void this.stop();
             return false;
         } else {
-            this.start(editor);
+            void this.start(editor);
             return true;
         }
     }

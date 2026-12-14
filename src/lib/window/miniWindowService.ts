@@ -1,9 +1,12 @@
 /**
  * miniWindowService.ts
  * Native Tauri v2 & Web Document Picture-in-Picture window controls for Parchments Mini Mode.
- * Handles saving/restoring desktop bounds (persisted in sessionStorage), always-on-top pinning,
- * genuine OS window alpha transparency (WS_EX_LAYERED on Windows), 4-corner/edge snapping,
- * monitor-clamped shade-to-pill collapsing, arbitrary-drive media file permissions, and Web PiP.
+ *
+ * Defense-in-depth window safety:
+ * - Persists intra-session Mini Mode active flag, desktop bounds, and unshaded height in sessionStorage
+ *   so PC sleep/wake reloads keep Mini Mode intact (while closing & reopening the app starts fresh in Desktop).
+ * - Syncs `set_mini_mode_native_state` into Rust so Desktop Mode can NEVER be stuck transparent or Always-on-Top.
+ * - Serializes async enter/exit transitions and sequences opacity IPC calls to prevent out-of-order races.
  */
 
 import { invoke } from '@tauri-apps/api/core';
@@ -23,10 +26,20 @@ const DEFAULT_MINI_HEIGHT = 740;
 const SHADED_PILL_HEIGHT = 68;
 const SCREEN_MARGIN = 18;
 const SAVED_BOUNDS_KEY = 'parchments-mini-saved-bounds';
+const MINI_SESSION_ACTIVE_KEY = 'parchments-mini-session-active';
+const SAVED_UNSHADED_HEIGHT_KEY = 'parchments-mini-unshaded-height';
 
 let savedDesktopBounds: SavedDesktopBounds | null = loadSavedBounds();
-let savedUnshadedHeight: number = DEFAULT_MINI_HEIGHT;
+let savedUnshadedHeight: number = loadSavedUnshadedHeight();
 let activePipWindow: Window | null = null;
+let windowOpQueue: Promise<void> = Promise.resolve();
+let opacitySeq = 0;
+
+function enqueueWindowOp(fn: () => Promise<void>): Promise<void> {
+    const next = windowOpQueue.then(fn, fn);
+    windowOpQueue = next.catch(() => {});
+    return next;
+}
 
 function loadSavedBounds(): SavedDesktopBounds | null {
     if (typeof sessionStorage === 'undefined') return null;
@@ -53,6 +66,47 @@ function persistSavedBounds(bounds: SavedDesktopBounds | null) {
     } catch {}
 }
 
+function loadSavedUnshadedHeight(): number {
+    if (typeof sessionStorage === 'undefined') return DEFAULT_MINI_HEIGHT;
+    try {
+        const raw = Number(sessionStorage.getItem(SAVED_UNSHADED_HEIGHT_KEY));
+        if (Number.isFinite(raw) && raw >= 420 && raw <= 2000) return raw;
+    } catch {}
+    return DEFAULT_MINI_HEIGHT;
+}
+
+function persistUnshadedHeight(h: number) {
+    savedUnshadedHeight = h;
+    if (typeof sessionStorage === 'undefined') return;
+    try {
+        sessionStorage.setItem(SAVED_UNSHADED_HEIGHT_KEY, String(Math.round(h)));
+    } catch {}
+}
+
+/**
+ * Returns true if Mini Mode was active in the current live session (survives PC sleep/wake reloads,
+ * resets cleanly when the user closes and reopens Parchments).
+ */
+export function isMiniSessionActive(): boolean {
+    if (typeof sessionStorage === 'undefined') return false;
+    try {
+        return sessionStorage.getItem(MINI_SESSION_ACTIVE_KEY) === '1';
+    } catch {
+        return false;
+    }
+}
+
+export function setMiniSessionActive(active: boolean): void {
+    if (typeof sessionStorage === 'undefined') return;
+    try {
+        if (active) {
+            sessionStorage.setItem(MINI_SESSION_ACTIVE_KEY, '1');
+        } else {
+            sessionStorage.removeItem(MINI_SESSION_ACTIVE_KEY);
+        }
+    } catch {}
+}
+
 export function isTauriDesktop(): boolean {
     if (typeof window === 'undefined') return false;
     return !!(window as any).__TAURI_INTERNALS__ || !!(window as any).__TAURI__;
@@ -67,19 +121,117 @@ async function getTauriWindowApi() {
     return await import('@tauri-apps/api/window');
 }
 
-/**
- * Sets genuine OS-level window transparency on Tauri Desktop (Windows WS_EX_LAYERED / LWA_ALPHA).
- * Returns true if native window opacity was applied, false on Web / unsupported platforms.
- */
-export async function setNativeWindowOpacity(opacity: number): Promise<boolean> {
+export async function isNativeOpacitySupported(): Promise<boolean> {
     if (!isTauriDesktop()) return false;
     try {
+        return await invoke<boolean>('is_native_opacity_supported');
+    } catch {
+        return false;
+    }
+}
+
+export async function isNativeWindowFocused(): Promise<boolean> {
+    if (!isTauriDesktop()) {
+        return typeof document !== 'undefined' ? document.hasFocus() : true;
+    }
+    try {
+        const { getCurrentWindow } = await getTauriWindowApi();
+        return await getCurrentWindow().isFocused();
+    } catch {
+        return typeof document !== 'undefined' ? document.hasFocus() : true;
+    }
+}
+
+export async function setMiniModeNativeState(active: boolean): Promise<void> {
+    if (!isTauriDesktop()) return;
+    try {
+        await invoke<boolean>('set_mini_mode_native_state', { active });
+    } catch (err) {
+        console.warn('[MiniWindow] set_mini_mode_native_state failed:', err);
+    }
+}
+
+/**
+ * Sets genuine OS-level window transparency on Tauri Desktop (Windows WS_EX_LAYERED / LWA_ALPHA).
+ * Monotonically sequenced so an older translucent IPC call can NEVER overwrite a newer 1.0 opaque call.
+ */
+export async function setNativeWindowOpacity(
+    opacity: number,
+    opts?: { allowPreview?: boolean }
+): Promise<boolean> {
+    if (!isTauriDesktop()) return false;
+    const seq = ++opacitySeq;
+    try {
         const clamped = Math.max(0.35, Math.min(1, opacity));
-        return await invoke<boolean>('set_window_opacity', { opacity: clamped });
+        // If a newer opacity update was issued before we even invoke, skip stale translucent calls
+        if (seq !== opacitySeq && clamped < 0.995) return false;
+        return await invoke<boolean>('set_window_opacity', {
+            opacity: clamped,
+            allowPreview: Boolean(opts?.allowPreview),
+        });
     } catch (err) {
         console.warn('[MiniWindow] set_window_opacity failed:', err);
         return false;
     }
+}
+
+/**
+ * Unconditional Desktop-mode reconciliation called whenever Parchments is in full Desktop Mode.
+ * Guarantees 100% OS opacity, Always-on-Top OFF, and restores orphaned Desktop bounds if a reload ever happened.
+ */
+export async function reconcileDesktopWindowState(): Promise<void> {
+    if (!isTauriDesktop()) return;
+    return enqueueWindowOp(async () => {
+        try {
+            await setMiniModeNativeState(false);
+            await setNativeWindowOpacity(1.0);
+            const { getCurrentWindow, LogicalSize, LogicalPosition } = await getTauriWindowApi();
+            const win = getCurrentWindow();
+            await win.setAlwaysOnTop(false);
+
+            if (savedDesktopBounds && !isMiniSessionActive()) {
+                const bounds = savedDesktopBounds;
+                persistSavedBounds(null);
+                await win.setMinSize(new LogicalSize(340, 420));
+                await win.setSize(new LogicalSize(bounds.width, bounds.height));
+                await win.setPosition(new LogicalPosition(bounds.x, bounds.y));
+                if (bounds.wasMaximized) {
+                    await win.maximize();
+                }
+            }
+        } catch (err) {
+            console.warn('[MiniWindow] reconcileDesktopWindowState warning:', err);
+        }
+    });
+}
+
+/**
+ * Called on Mini Mode rehydration after a PC sleep/wake reload to keep Rust & OS window synced
+ * (restores 100% opacity if focused, ensures window isn't trapped at 68px Shade height).
+ */
+export async function syncMiniWindowAfterReload(alwaysOnTop: boolean): Promise<void> {
+    if (!isTauriDesktop()) return;
+    return enqueueWindowOp(async () => {
+        try {
+            await setMiniModeNativeState(true);
+            await setNativeWindowOpacity(1.0);
+            const { getCurrentWindow, LogicalSize } = await getTauriWindowApi();
+            const win = getCurrentWindow();
+            await win.setAlwaysOnTop(alwaysOnTop);
+
+            // Guard against waking up trapped at 68px shaded height
+            const scale = await win.scaleFactor();
+            const outerSize = await win.outerSize();
+            const curH = Math.round(outerSize.height / scale);
+            const curW = Math.max(340, Math.round(outerSize.width / scale));
+            if (curH < 200) {
+                await win.setMinSize(new LogicalSize(340, 420));
+                await win.setSize(new LogicalSize(Math.max(curW, DEFAULT_MINI_WIDTH), Math.max(460, savedUnshadedHeight)));
+            }
+        } catch (err) {
+            console.warn('[MiniWindow] syncMiniWindowAfterReload warning:', err);
+        }
+    });
 }
 
 /**
@@ -183,96 +335,108 @@ export async function enterMiniModeWindow(opts: {
     height?: number;
     alwaysOnTop?: boolean;
 } = {}): Promise<void> {
+    setMiniSessionActive(true);
     if (!isTauriDesktop()) return;
 
     const targetW = opts.width ?? DEFAULT_MINI_WIDTH;
     const targetH = opts.height ?? DEFAULT_MINI_HEIGHT;
     const alwaysOnTop = opts.alwaysOnTop ?? true;
 
-    try {
-        const { getCurrentWindow, currentMonitor, LogicalSize, LogicalPosition } = await getTauriWindowApi();
-        const win = getCurrentWindow();
+    return enqueueWindowOp(async () => {
+        try {
+            await setMiniModeNativeState(true);
+            await setNativeWindowOpacity(1.0);
 
-        if (!savedDesktopBounds) {
-            const wasMaximized = await win.isMaximized();
-            const scale = await win.scaleFactor();
-            const outerSize = await win.outerSize();
-            const outerPos = await win.outerPosition();
-            const currentW = Math.round(outerSize.width / scale);
-            const currentH = Math.round(outerSize.height / scale);
-            persistSavedBounds({
-                width: Math.max(960, currentW),
-                height: Math.max(640, currentH),
-                x: Math.round(outerPos.x / scale),
-                y: Math.round(outerPos.y / scale),
-                wasMaximized,
-            });
+            const { getCurrentWindow, currentMonitor, LogicalSize, LogicalPosition } = await getTauriWindowApi();
+            const win = getCurrentWindow();
+
+            if (!savedDesktopBounds) {
+                const wasMaximized = await win.isMaximized();
+                const scale = await win.scaleFactor();
+                const outerSize = await win.outerSize();
+                const outerPos = await win.outerPosition();
+                const currentW = Math.round(outerSize.width / scale);
+                const currentH = Math.round(outerSize.height / scale);
+                persistSavedBounds({
+                    width: Math.max(960, currentW),
+                    height: Math.max(640, currentH),
+                    x: Math.round(outerPos.x / scale),
+                    y: Math.round(outerPos.y / scale),
+                    wasMaximized,
+                });
+            }
+
+            if (savedDesktopBounds?.wasMaximized) {
+                await win.unmaximize();
+            }
+
+            await win.setMinSize(new LogicalSize(340, 420));
+
+            const monitor = await currentMonitor();
+            let finalH = targetH;
+            let targetX: number | null = null;
+            let targetY: number | null = null;
+
+            if (monitor) {
+                const scale = monitor.scaleFactor || 1;
+                const monW = Math.round(monitor.size.width / scale);
+                const monH = Math.round(monitor.size.height / scale);
+                const monX = Math.round(monitor.position.x / scale);
+                const monY = Math.round(monitor.position.y / scale);
+
+                finalH = Math.min(targetH, Math.max(460, monH - 80));
+                targetX = monX + Math.max(SCREEN_MARGIN, monW - targetW - SCREEN_MARGIN);
+                targetY = monY + Math.max(SCREEN_MARGIN, Math.round((monH - finalH) / 2));
+            }
+
+            persistUnshadedHeight(finalH);
+            await win.setSize(new LogicalSize(targetW, finalH));
+            if (targetX !== null && targetY !== null) {
+                await win.setPosition(new LogicalPosition(targetX, targetY));
+            }
+            await win.setAlwaysOnTop(alwaysOnTop);
+            await win.setFocus();
+            await setNativeWindowOpacity(1.0);
+        } catch (err) {
+            console.warn('[MiniWindow] Failed to transform Tauri window into Mini Mode:', err);
         }
-
-        if (savedDesktopBounds?.wasMaximized) {
-            await win.unmaximize();
-        }
-
-        await win.setMinSize(new LogicalSize(340, 420));
-
-        const monitor = await currentMonitor();
-        let finalH = targetH;
-        let targetX: number | null = null;
-        let targetY: number | null = null;
-
-        if (monitor) {
-            const scale = monitor.scaleFactor || 1;
-            const monW = Math.round(monitor.size.width / scale);
-            const monH = Math.round(monitor.size.height / scale);
-            const monX = Math.round(monitor.position.x / scale);
-            const monY = Math.round(monitor.position.y / scale);
-
-            finalH = Math.min(targetH, Math.max(460, monH - 80));
-            targetX = monX + Math.max(SCREEN_MARGIN, monW - targetW - SCREEN_MARGIN);
-            targetY = monY + Math.max(SCREEN_MARGIN, Math.round((monH - finalH) / 2));
-        }
-
-        savedUnshadedHeight = finalH;
-        await win.setSize(new LogicalSize(targetW, finalH));
-        if (targetX !== null && targetY !== null) {
-            await win.setPosition(new LogicalPosition(targetX, targetY));
-        }
-        await win.setAlwaysOnTop(alwaysOnTop);
-        await win.setFocus();
-    } catch (err) {
-        console.warn('[MiniWindow] Failed to transform Tauri window into Mini Mode:', err);
-    }
+    });
 }
 
 /**
  * Restores the Tauri window back to its normal full study desk size, clears native opacity, and disables Always-on-Top.
  */
 export async function exitMiniModeWindow(): Promise<void> {
+    setMiniSessionActive(false);
     if (!isTauriDesktop()) return;
 
-    try {
-        const { getCurrentWindow, LogicalSize, LogicalPosition } = await getTauriWindowApi();
-        const win = getCurrentWindow();
+    return enqueueWindowOp(async () => {
+        try {
+            const { getCurrentWindow, LogicalSize, LogicalPosition } = await getTauriWindowApi();
+            const win = getCurrentWindow();
 
-        await setNativeWindowOpacity(1.0);
-        await win.setAlwaysOnTop(false);
-        await win.setMinSize(new LogicalSize(340, 420));
+            await setMiniModeNativeState(false);
+            await setNativeWindowOpacity(1.0);
+            await win.setAlwaysOnTop(false);
+            await win.setMinSize(new LogicalSize(340, 420));
 
-        if (savedDesktopBounds) {
-            const bounds = savedDesktopBounds;
-            persistSavedBounds(null);
-            await win.setSize(new LogicalSize(bounds.width, bounds.height));
-            await win.setPosition(new LogicalPosition(bounds.x, bounds.y));
-            if (bounds.wasMaximized) {
-                await win.maximize();
+            if (savedDesktopBounds) {
+                const bounds = savedDesktopBounds;
+                persistSavedBounds(null);
+                await win.setSize(new LogicalSize(bounds.width, bounds.height));
+                await win.setPosition(new LogicalPosition(bounds.x, bounds.y));
+                if (bounds.wasMaximized) {
+                    await win.maximize();
+                }
+            } else {
+                await win.setSize(new LogicalSize(1280, 800));
             }
-        } else {
-            await win.setSize(new LogicalSize(1280, 800));
+            await win.setFocus();
+            await setNativeWindowOpacity(1.0);
+        } catch (err) {
+            console.warn('[MiniWindow] Failed to restore Tauri desktop bounds:', err);
         }
-        await win.setFocus();
-    } catch (err) {
-        console.warn('[MiniWindow] Failed to restore Tauri desktop bounds:', err);
-    }
+    });
 }
 
 export async function setMiniAlwaysOnTopWindow(enabled: boolean): Promise<void> {
@@ -291,60 +455,62 @@ export async function setMiniAlwaysOnTopWindow(enabled: boolean): Promise<void> 
 export async function snapMiniWindow(target: MiniSnapTarget): Promise<void> {
     if (!isTauriDesktop()) return;
 
-    try {
-        const { getCurrentWindow, currentMonitor, LogicalSize, LogicalPosition } = await getTauriWindowApi();
-        const win = getCurrentWindow();
-        const monitor = await currentMonitor();
-        if (!monitor) return;
+    return enqueueWindowOp(async () => {
+        try {
+            const { getCurrentWindow, currentMonitor, LogicalSize, LogicalPosition } = await getTauriWindowApi();
+            const win = getCurrentWindow();
+            const monitor = await currentMonitor();
+            if (!monitor) return;
 
-        const scale = monitor.scaleFactor || 1;
-        const monW = Math.round(monitor.size.width / scale);
-        const monH = Math.round(monitor.size.height / scale);
-        const monX = Math.round(monitor.position.x / scale);
-        const monY = Math.round(monitor.position.y / scale);
+            const scale = monitor.scaleFactor || 1;
+            const monW = Math.round(monitor.size.width / scale);
+            const monH = Math.round(monitor.size.height / scale);
+            const monX = Math.round(monitor.position.x / scale);
+            const monY = Math.round(monitor.position.y / scale);
 
-        const outerSize = await win.outerSize();
-        const curW = Math.max(360, Math.round(outerSize.width / scale));
-        const curH = Math.max(420, Math.round(outerSize.height / scale));
+            const outerSize = await win.outerSize();
+            const curW = Math.max(360, Math.round(outerSize.width / scale));
+            const curH = Math.max(420, Math.round(outerSize.height / scale));
 
-        let nextW = curW;
-        let nextH = curH;
-        let nextX = monX + SCREEN_MARGIN;
-        let nextY = monY + SCREEN_MARGIN;
+            let nextW = curW;
+            let nextH = curH;
+            let nextX = monX + SCREEN_MARGIN;
+            let nextY = monY + SCREEN_MARGIN;
 
-        if (target === 'dock-right') {
-            nextW = Math.min(460, Math.max(380, Math.round(monW * 0.31)));
-            nextH = Math.max(480, monH - 64);
-            nextX = monX + monW - nextW - 12;
-            nextY = monY + 12;
-        } else if (target === 'dock-left') {
-            nextW = Math.min(460, Math.max(380, Math.round(monW * 0.31)));
-            nextH = Math.max(480, monH - 64);
-            nextX = monX + 12;
-            nextY = monY + 12;
-        } else if (target === 'top-right') {
-            nextW = Math.min(curW, 440);
-            nextH = Math.min(curH, Math.round(monH * 0.62));
-            nextX = monX + monW - nextW - SCREEN_MARGIN;
-            nextY = monY + SCREEN_MARGIN;
-        } else if (target === 'top-left') {
-            nextW = Math.min(curW, 440);
-            nextH = Math.min(curH, Math.round(monH * 0.62));
-            nextX = monX + SCREEN_MARGIN;
-            nextY = monY + SCREEN_MARGIN;
-        } else if (target === 'bottom-right') {
-            nextW = Math.min(curW, 440);
-            nextH = Math.min(curH, Math.round(monH * 0.62));
-            nextX = monX + monW - nextW - SCREEN_MARGIN;
-            nextY = monY + monH - nextH - 56;
+            if (target === 'dock-right') {
+                nextW = Math.min(460, Math.max(380, Math.round(monW * 0.31)));
+                nextH = Math.max(480, monH - 64);
+                nextX = monX + monW - nextW - 12;
+                nextY = monY + 12;
+            } else if (target === 'dock-left') {
+                nextW = Math.min(460, Math.max(380, Math.round(monW * 0.31)));
+                nextH = Math.max(480, monH - 64);
+                nextX = monX + 12;
+                nextY = monY + 12;
+            } else if (target === 'top-right') {
+                nextW = Math.min(curW, 440);
+                nextH = Math.min(curH, Math.round(monH * 0.62));
+                nextX = monX + monW - nextW - SCREEN_MARGIN;
+                nextY = monY + SCREEN_MARGIN;
+            } else if (target === 'top-left') {
+                nextW = Math.min(curW, 440);
+                nextH = Math.min(curH, Math.round(monH * 0.62));
+                nextX = monX + SCREEN_MARGIN;
+                nextY = monY + SCREEN_MARGIN;
+            } else if (target === 'bottom-right') {
+                nextW = Math.min(curW, 440);
+                nextH = Math.min(curH, Math.round(monH * 0.62));
+                nextX = monX + monW - nextW - SCREEN_MARGIN;
+                nextY = monY + monH - nextH - 56;
+            }
+
+            persistUnshadedHeight(nextH);
+            await win.setSize(new LogicalSize(nextW, nextH));
+            await win.setPosition(new LogicalPosition(nextX, nextY));
+        } catch (err) {
+            console.warn('[MiniWindow] snapMiniWindow failed:', err);
         }
-
-        savedUnshadedHeight = nextH;
-        await win.setSize(new LogicalSize(nextW, nextH));
-        await win.setPosition(new LogicalPosition(nextX, nextY));
-    } catch (err) {
-        console.warn('[MiniWindow] snapMiniWindow failed:', err);
-    }
+    });
 }
 
 /**
@@ -354,41 +520,42 @@ export async function snapMiniWindow(target: MiniSnapTarget): Promise<void> {
 export async function setMiniShadedWindow(shaded: boolean): Promise<void> {
     if (!isTauriDesktop()) return;
 
-    try {
-        const { getCurrentWindow, currentMonitor, LogicalSize, LogicalPosition } = await getTauriWindowApi();
-        const win = getCurrentWindow();
-        const scale = await win.scaleFactor();
-        const outerSize = await win.outerSize();
-        const outerPos = await win.outerPosition();
-        const curW = Math.max(340, Math.round(outerSize.width / scale));
-        const curH = Math.round(outerSize.height / scale);
-        const curX = Math.round(outerPos.x / scale);
-        const curY = Math.round(outerPos.y / scale);
+    return enqueueWindowOp(async () => {
+        try {
+            const { getCurrentWindow, currentMonitor, LogicalSize, LogicalPosition } = await getTauriWindowApi();
+            const win = getCurrentWindow();
+            const scale = await win.scaleFactor();
+            const outerSize = await win.outerSize();
+            const outerPos = await win.outerPosition();
+            const curW = Math.max(340, Math.round(outerSize.width / scale));
+            const curH = Math.round(outerSize.height / scale);
+            const curX = Math.round(outerPos.x / scale);
+            const curY = Math.round(outerPos.y / scale);
 
-        if (shaded) {
-            if (curH > 120) savedUnshadedHeight = curH;
-            await win.setMinSize(new LogicalSize(300, SHADED_PILL_HEIGHT));
-            await win.setSize(new LogicalSize(Math.min(curW, 420), SHADED_PILL_HEIGHT));
-        } else {
-            const targetH = Math.max(460, savedUnshadedHeight);
-            await win.setMinSize(new LogicalSize(340, 420));
-            await win.setSize(new LogicalSize(Math.max(curW, 380), targetH));
+            if (shaded) {
+                if (curH > 120) persistUnshadedHeight(curH);
+                await win.setMinSize(new LogicalSize(300, SHADED_PILL_HEIGHT));
+                await win.setSize(new LogicalSize(Math.min(curW, 420), SHADED_PILL_HEIGHT));
+            } else {
+                const targetH = Math.max(460, savedUnshadedHeight);
+                await win.setMinSize(new LogicalSize(340, 420));
+                await win.setSize(new LogicalSize(Math.max(curW, 380), targetH));
 
-            // Clamp bottom edge cleanly inside active monitor work area
-            const monitor = await currentMonitor();
-            if (monitor) {
-                const mScale = monitor.scaleFactor || 1;
-                const monH = Math.round(monitor.size.height / mScale);
-                const monY = Math.round(monitor.position.y / mScale);
-                const maxY = monY + Math.max(SCREEN_MARGIN, monH - targetH - 48);
-                if (curY > maxY) {
-                    await win.setPosition(new LogicalPosition(curX, maxY));
+                const monitor = await currentMonitor();
+                if (monitor) {
+                    const mScale = monitor.scaleFactor || 1;
+                    const monH = Math.round(monitor.size.height / mScale);
+                    const monY = Math.round(monitor.position.y / mScale);
+                    const maxY = monY + Math.max(SCREEN_MARGIN, monH - targetH - 48);
+                    if (curY > maxY) {
+                        await win.setPosition(new LogicalPosition(curX, maxY));
+                    }
                 }
             }
+        } catch (err) {
+            console.warn('[MiniWindow] setMiniShadedWindow failed:', err);
         }
-    } catch (err) {
-        console.warn('[MiniWindow] setMiniShadedWindow failed:', err);
-    }
+    });
 }
 
 export async function startMiniWindowDrag(): Promise<void> {

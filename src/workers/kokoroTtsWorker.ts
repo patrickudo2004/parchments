@@ -3,13 +3,12 @@
  * Dedicated lazy-loaded Web Worker running Kokoro-82M-v1.0-ONNX (Apache 2.0) completely offline
  * after opt-in download.
  *
- * CRITICAL QUALITY GUARD:
- * - Always runs on crisp `device: 'wasm'` (NEVER unguarded WebGPU, which silently corrupts
- *   Kokoro's ConvTranspose ISTFTNet vocoder into muffled groaning on AMD RDNA-3 GPUs!).
- * - Automatically enables Multi-Threaded WASM (up to 4 threads) whenever crossOriginIsolated
- *   (COOP: same-origin + COEP: credentialless) for near-real-time / faster-than-real-time synthesis.
- * - Supports both `q8` (~88 MB compact) and `fp16` (~156 MB studio, 0.71 dB LSD vs fp32).
- * - Validates every generated PCM buffer for NaNs, clipping spikes, or silent corruption.
+ * Upgraded architecture:
+ * - Strictly runs on crisp `device: 'wasm'` (multi-threaded 4T under COOP/COEP) + PCM sanity guard.
+ * - Priority + Cancellable Serialized Synthesis Queue: active playhead (`high`) always jumps ahead
+ *   of background prefetches (`low`), and `cancel-prefetches` instantly drops stale prefetches!
+ * - Sentence-level chunking for inputs > 280 chars: prevents Kokoro's silent 510-phoneme truncation!
+ * - Skips redundant Cache Storage scans once `ttsInstance` is warm in RAM.
  */
 
 if (typeof self !== 'undefined') {
@@ -25,6 +24,21 @@ let ttsInstance: any = null;
 let loadedDtype: 'q8' | 'fp16' = 'q8';
 let activeThreads = 1;
 let initPromise: Promise<any> | null = null;
+
+interface KokoroSynthJob {
+    id: number;
+    text: string;
+    voice: string;
+    speed: number;
+    dtype?: 'q8' | 'fp16';
+    priority: 'high' | 'low';
+    generation: number;
+}
+
+const highQueue: KokoroSynthJob[] = [];
+const lowQueue: KokoroSynthJob[] = [];
+let isProcessingQueue = false;
+let activeGeneration = 0;
 
 async function configureTransformersEnv(allowRemote: boolean) {
     const { env } = await import('@huggingface/transformers');
@@ -76,6 +90,49 @@ function validatePcmSanity(pcm: Float32Array): { ok: boolean; reason?: string } 
     const rms = Math.sqrt(sumSq / pcm.length);
     if (rms < 0.0005) return { ok: false, reason: 'Silent output' };
     return { ok: true };
+}
+
+/**
+ * Splits long text into <=260-char sentence chunks so Kokoro's 510-phoneme token window NEVER truncates!
+ */
+function splitKokoroSafeChunks(text: string): string[] {
+    const clean = text.replace(/\s+/g, ' ').trim();
+    if (!clean) return [];
+    if (clean.length <= 260) return [clean];
+
+    const sentences = clean.split(/(?<=[.!?])\s+/).filter(Boolean);
+    const out: string[] = [];
+    let buf = '';
+
+    for (const sent of sentences) {
+        if (sent.length > 260) {
+            if (buf) {
+                out.push(buf);
+                buf = '';
+            }
+            // Sub-split very long sentence on ; : ,
+            const clauses = sent.split(/(?<=[;:,])\s+/).filter(Boolean);
+            let cBuf = '';
+            for (const c of clauses) {
+                if (cBuf && cBuf.length + c.length + 1 > 240) {
+                    out.push(cBuf);
+                    cBuf = c;
+                } else {
+                    cBuf = cBuf ? `${cBuf} ${c}` : c;
+                }
+            }
+            if (cBuf) out.push(cBuf);
+            continue;
+        }
+        if (buf && buf.length + sent.length + 1 > 260) {
+            out.push(buf);
+            buf = sent;
+        } else {
+            buf = buf ? `${buf} ${sent}` : sent;
+        }
+    }
+    if (buf) out.push(buf);
+    return out;
 }
 
 async function inspectKokoroCache(): Promise<{
@@ -177,8 +234,6 @@ async function ensureKokoroLoaded(
             }
         };
 
-        // Strictly use crisp, deterministic WASM (multi-threaded when COOP/COEP active) —
-        // avoids the silent WebGPU ConvTranspose vocoder corruption on AMD RDNA-3 & Intel GPUs.
         ttsInstance = await KokoroTTS.from_pretrained(KOKORO_MODEL_ID, {
             dtype,
             device: 'wasm',
@@ -210,11 +265,129 @@ async function deleteKokoroCache() {
     } catch {}
 }
 
+function cancelLowPriorityJobs() {
+    activeGeneration += 1;
+    while (lowQueue.length > 0) {
+        const dropped = lowQueue.shift();
+        if (dropped) {
+            self.postMessage({ id: dropped.id, type: 'cancelled' });
+        }
+    }
+}
+
+async function runKokoroJob(job: KokoroSynthJob) {
+    if (job.priority === 'low' && job.generation !== activeGeneration) {
+        self.postMessage({ id: job.id, type: 'cancelled' });
+        return;
+    }
+
+    // Skip redundant Cache Storage scan when model is already warm in memory!
+    let targetDtype: 'q8' | 'fp16';
+    if (job.dtype) {
+        targetDtype = job.dtype;
+    } else if (ttsInstance) {
+        targetDtype = loadedDtype;
+    } else {
+        const cacheInfo = await inspectKokoroCache();
+        targetDtype = cacheInfo.installedDtype || 'q8';
+    }
+
+    const canGoOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+    const tts = await ensureKokoroLoaded(targetDtype, canGoOnline);
+
+    if (job.priority === 'low' && job.generation !== activeGeneration) {
+        self.postMessage({ id: job.id, type: 'cancelled' });
+        return;
+    }
+
+    const chunks = splitKokoroSafeChunks(job.text);
+    if (chunks.length === 0) {
+        throw new Error('Empty synthesis input');
+    }
+
+    const segments: Float32Array[] = [];
+    let sampleRate = 24000;
+    let totalSamples = 0;
+    const gapSamples = Math.round(sampleRate * 0.18);
+
+    for (let i = 0; i < chunks.length; i++) {
+        if (job.priority === 'low' && job.generation !== activeGeneration) {
+            self.postMessage({ id: job.id, type: 'cancelled' });
+            return;
+        }
+        const rawAudio = await tts.generate(chunks[i], {
+            voice: job.voice || 'bm_george',
+            speed: typeof job.speed === 'number' ? job.speed : 0.95,
+        });
+        const seg: Float32Array = rawAudio.audio instanceof Float32Array
+            ? rawAudio.audio
+            : new Float32Array(rawAudio.audio);
+        const sanity = validatePcmSanity(seg);
+        if (!sanity.ok) {
+            throw new Error(`Kokoro PCM sanity check failed: ${sanity.reason}`);
+        }
+        sampleRate = rawAudio.sampling_rate || 24000;
+        segments.push(seg);
+        totalSamples += seg.length;
+        if (i < chunks.length - 1) totalSamples += gapSamples;
+    }
+
+    let pcm: Float32Array;
+    if (segments.length === 1) {
+        pcm = new Float32Array(segments[0]);
+    } else {
+        pcm = new Float32Array(totalSamples);
+        let offset = 0;
+        for (let i = 0; i < segments.length; i++) {
+            pcm.set(segments[i], offset);
+            offset += segments[i].length;
+            if (i < segments.length - 1) offset += gapSamples;
+        }
+    }
+
+    (self as any).postMessage(
+        {
+            id: job.id,
+            type: 'synthesize-result',
+            pcm: pcm.buffer,
+            sampleRate,
+            device: activeThreads > 1 ? `wasm-${activeThreads}t` : 'wasm',
+        },
+        [pcm.buffer]
+    );
+}
+
+async function pumpQueue() {
+    if (isProcessingQueue) return;
+    isProcessingQueue = true;
+    try {
+        while (highQueue.length > 0 || lowQueue.length > 0) {
+            const job = highQueue.length > 0 ? highQueue.shift()! : lowQueue.shift()!;
+            try {
+                await runKokoroJob(job);
+            } catch (err: any) {
+                self.postMessage({
+                    id: job.id,
+                    type: 'error',
+                    error: err?.message || String(err),
+                });
+            }
+        }
+    } finally {
+        isProcessingQueue = false;
+    }
+}
+
 self.addEventListener('message', async (event: MessageEvent) => {
     const msg = event.data || {};
     const { id, type } = msg;
 
     try {
+        if (type === 'cancel-prefetches') {
+            cancelLowPriorityJobs();
+            return;
+        }
+
         if (type === 'check-cache') {
             const info = await inspectKokoroCache();
             self.postMessage({
@@ -253,35 +426,22 @@ self.addEventListener('message', async (event: MessageEvent) => {
         }
 
         if (type === 'synthesize') {
-            const { text, voice, speed } = msg;
-            const cacheInfo = await inspectKokoroCache();
-            const targetDtype: 'q8' | 'fp16' = msg.dtype || cacheInfo.installedDtype || 'q8';
-            const canGoOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
-            const tts = await ensureKokoroLoaded(targetDtype, canGoOnline);
-            const rawAudio = await tts.generate(String(text || ''), {
-                voice: voice || 'bm_george',
-                speed: typeof speed === 'number' ? speed : 0.95,
-            });
-            const pcm: Float32Array = rawAudio.audio instanceof Float32Array
-                ? rawAudio.audio
-                : new Float32Array(rawAudio.audio);
-
-            const sanity = validatePcmSanity(pcm);
-            if (!sanity.ok) {
-                throw new Error(`Kokoro PCM sanity check failed: ${sanity.reason}`);
+            const priority: 'high' | 'low' = msg.priority === 'low' ? 'low' : 'high';
+            const job: KokoroSynthJob = {
+                id,
+                text: String(msg.text || ''),
+                voice: String(msg.voice || 'bm_george'),
+                speed: typeof msg.speed === 'number' ? msg.speed : 0.95,
+                dtype: msg.dtype === 'fp16' ? 'fp16' : msg.dtype === 'q8' ? 'q8' : undefined,
+                priority,
+                generation: activeGeneration,
+            };
+            if (priority === 'high') {
+                highQueue.push(job);
+            } else {
+                lowQueue.push(job);
             }
-
-            const sampleRate: number = rawAudio.sampling_rate || 24000;
-            (self as any).postMessage(
-                {
-                    id,
-                    type: 'synthesize-result',
-                    pcm: pcm.buffer,
-                    sampleRate,
-                    device: activeThreads > 1 ? `wasm-${activeThreads}t` : 'wasm',
-                },
-                [pcm.buffer]
-            );
+            void pumpQueue();
             return;
         }
     } catch (err: any) {

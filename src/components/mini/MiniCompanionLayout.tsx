@@ -50,6 +50,8 @@ import { formatCanonicalRef } from '@/lib/sermon/sermonMediaUtils';
 import { audioBibleController } from '@/lib/audio/audioBibleController';
 import {
     isDocumentPiPSupported,
+    isNativeOpacitySupported,
+    isNativeWindowFocused,
     isTauriDesktop,
     openWebFloatingMiniPopout,
     setNativeWindowOpacity,
@@ -135,6 +137,7 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
     const [windowFocused, setWindowFocused] = useState<boolean>(true);
     const [isPointerInside, setIsPointerInside] = useState<boolean>(true);
     const [isPreviewingOpacity, setIsPreviewingOpacity] = useState<boolean>(false);
+    const [nativeOpacityAvailable, setNativeOpacityAvailable] = useState<boolean>(false);
     const [showWindowMenu, setShowWindowMenu] = useState(false);
     const [showNotePicker, setShowNotePicker] = useState(false);
     const [isMiniDocDockOpen, setIsMiniDocDockOpen] = useState(false);
@@ -142,8 +145,16 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
     useEffect(() => {
         if (pendingDocumentNav) {
             setIsMiniDocDockOpen(true);
+            if (isSermonMediaDockOpen) toggleSermonMediaDock();
         }
     }, [pendingDocumentNav]);
+
+    // Prevent vertical dock collision crushing the note editor in narrow Mini windows
+    useEffect(() => {
+        if (isSermonMediaDockOpen && isMiniDocDockOpen) {
+            setIsMiniDocDockOpen(false);
+        }
+    }, [isSermonMediaDockOpen]);
 
     const windowMenuRef = useRef<HTMLDivElement | null>(null);
     const notePickerRef = useRef<HTMLDivElement | null>(null);
@@ -175,46 +186,122 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
     const canSplitSideBySide = windowWidth >= 600;
     const effectivePosture: MiniPosture = miniPosture === 'split' && !canSplitSideBySide ? 'stacked' : miniPosture;
 
-    // Track resize + true native window focus (Tauri onFocusChanged) + pointer leave
+    // Track resize + native focus + hover + sleep/wake/input recovery (never gets stuck transparent!)
     useEffect(() => {
+        let disposed = false;
+
+        if (isTauri) {
+            void isNativeOpacitySupported().then((ok) => {
+                if (!disposed) setNativeOpacityAvailable(ok);
+            });
+            void isNativeWindowFocused().then((focused) => {
+                if (!disposed) {
+                    setWindowFocused(focused);
+                    if (focused) setIsPointerInside(true);
+                }
+            });
+        }
+
         const onResize = () => setWindowWidth(window.innerWidth);
         const onDocMouseLeave = () => setIsPointerInside(false);
         const onDocMouseEnter = () => setIsPointerInside(true);
+        const onWindowFocus = () => {
+            setWindowFocused(true);
+            setIsPointerInside(true);
+        };
+        const onActiveInteraction = () => {
+            setWindowFocused(true);
+            setIsPointerInside(true);
+        };
+        const onPointerMove = () => {
+            setIsPointerInside((cur) => (cur ? cur : true));
+        };
+        const onVisibilityChange = () => {
+            if (document.visibilityState === 'visible') {
+                void isNativeWindowFocused().then((focused) => {
+                    if (!disposed && focused) {
+                        setWindowFocused(true);
+                        setIsPointerInside(true);
+                        void setNativeWindowOpacity(1.0);
+                    }
+                });
+            }
+        };
+        const onBeforeUnload = () => {
+            void setNativeWindowOpacity(1.0);
+        };
 
         window.addEventListener('resize', onResize);
+        window.addEventListener('focus', onWindowFocus);
+        window.addEventListener('pointerdown', onActiveInteraction, true);
+        window.addEventListener('keydown', onActiveInteraction, true);
+        window.addEventListener('beforeunload', onBeforeUnload);
+        window.addEventListener('pagehide', onBeforeUnload);
         document.addEventListener('mouseleave', onDocMouseLeave);
         document.addEventListener('mouseenter', onDocMouseEnter);
+        document.addEventListener('pointermove', onPointerMove, { passive: true });
+        document.addEventListener('visibilitychange', onVisibilityChange);
 
         let cleanupFocus: (() => void) | null = null;
         void subscribeNativeWindowFocus((focused) => {
+            if (disposed) return;
             setWindowFocused(focused);
-            if (!focused) {
+            if (focused) {
+                setIsPointerInside(true);
+            } else {
                 setIsPointerInside(false);
             }
         }).then((unsub) => {
-            cleanupFocus = unsub;
+            if (disposed) {
+                unsub();
+            } else {
+                cleanupFocus = unsub;
+            }
         });
 
         return () => {
+            disposed = true;
+            if (opacityPreviewTimerRef.current !== null) {
+                window.clearTimeout(opacityPreviewTimerRef.current);
+                opacityPreviewTimerRef.current = null;
+            }
             window.removeEventListener('resize', onResize);
+            window.removeEventListener('focus', onWindowFocus);
+            window.removeEventListener('pointerdown', onActiveInteraction, true);
+            window.removeEventListener('keydown', onActiveInteraction, true);
+            window.removeEventListener('beforeunload', onBeforeUnload);
+            window.removeEventListener('pagehide', onBeforeUnload);
             document.removeEventListener('mouseleave', onDocMouseLeave);
             document.removeEventListener('mouseenter', onDocMouseEnter);
+            document.removeEventListener('pointermove', onPointerMove);
+            document.removeEventListener('visibilitychange', onVisibilityChange);
             cleanupFocus?.();
             // Always restore 100% OS opacity when leaving Mini Mode
             void setNativeWindowOpacity(1.0);
         };
-    }, []);
+    }, [isTauri]);
 
     // Apply TRUE native OS window alpha transparency on Tauri Desktop (never fake CSS darkening!)
     useEffect(() => {
-        if (!isTauri) return;
+        if (!isTauri || !nativeOpacityAvailable) return;
         const targetAlpha = isPreviewingOpacity
             ? miniOpacity
             : !windowFocused && !isPointerInside
                 ? miniOpacity
                 : 1.0;
-        void setNativeWindowOpacity(targetAlpha);
-    }, [isTauri, miniOpacity, windowFocused, isPointerInside, isPreviewingOpacity]);
+        void setNativeWindowOpacity(targetAlpha, { allowPreview: isPreviewingOpacity });
+    }, [isTauri, nativeOpacityAvailable, miniOpacity, windowFocused, isPointerInside, isPreviewingOpacity]);
+
+    // Clear opacity preview whenever window options menu closes
+    useEffect(() => {
+        if (!showWindowMenu && isPreviewingOpacity) {
+            setIsPreviewingOpacity(false);
+            if (opacityPreviewTimerRef.current !== null) {
+                window.clearTimeout(opacityPreviewTimerRef.current);
+                opacityPreviewTimerRef.current = null;
+            }
+        }
+    }, [showWindowMenu, isPreviewingOpacity]);
 
     // Unified document pointerdown outside-click + Escape handler for ALL Mini Mode popovers
     // (Eliminates the header startDragging() backdrop click-swallow bug permanently!)
@@ -704,7 +791,13 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                     <button
                         type="button"
                         data-testid="mini-doc-dock-toggle"
-                        onClick={() => setIsMiniDocDockOpen((v) => !v)}
+                        onClick={() => {
+                            const next = !isMiniDocDockOpen;
+                            setIsMiniDocDockOpen(next);
+                            if (next && isSermonMediaDockOpen) {
+                                toggleSermonMediaDock();
+                            }
+                        }}
                         className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
                             isMiniDocDockOpen
                                 ? 'bg-indigo-500/15 text-indigo-500'
@@ -811,26 +904,28 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                                     data-no-drag="true"
                                     className="absolute right-0 top-full mt-1 w-60 bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-xl shadow-2xl p-3 z-[95] space-y-3"
                                 >
-                                    <div className="space-y-1.5">
-                                        <div className="flex items-center justify-between text-[11px] font-bold">
-                                            <span>See-Through Opacity (Unfocused)</span>
-                                            <span className="font-mono text-primary">{Math.round(miniOpacity * 100)}%</span>
+                                    {nativeOpacityAvailable && (
+                                        <div className="space-y-1.5">
+                                            <div className="flex items-center justify-between text-[11px] font-bold">
+                                                <span>See-Through Opacity (Unfocused)</span>
+                                                <span className="font-mono text-primary">{Math.round(miniOpacity * 100)}%</span>
+                                            </div>
+                                            <input
+                                                type="range"
+                                                min={45}
+                                                max={100}
+                                                value={Math.round(miniOpacity * 100)}
+                                                onChange={(e) => handleOpacitySliderChange(Number(e.target.value))}
+                                                onPointerUp={() => setIsPreviewingOpacity(false)}
+                                                className="w-full accent-primary cursor-pointer"
+                                            />
+                                            <p className="text-[10px] opacity-65 leading-snug">
+                                                Makes the window genuinely see-through over videos when unfocused; snaps to 100% on hover or click.
+                                            </p>
                                         </div>
-                                        <input
-                                            type="range"
-                                            min={45}
-                                            max={100}
-                                            value={Math.round(miniOpacity * 100)}
-                                            onChange={(e) => handleOpacitySliderChange(Number(e.target.value))}
-                                            onPointerUp={() => setIsPreviewingOpacity(false)}
-                                            className="w-full accent-primary cursor-pointer"
-                                        />
-                                        <p className="text-[10px] opacity-65 leading-snug">
-                                            Makes the window genuinely see-through over videos when unfocused; snaps to 100% on hover or click.
-                                        </p>
-                                    </div>
+                                    )}
 
-                                    <div className="space-y-1.5 pt-2 border-t border-light-border dark:border-dark-border">
+                                    <div className={`space-y-1.5 ${nativeOpacityAvailable ? 'pt-2 border-t border-light-border dark:border-dark-border' : ''}`}>
                                         <p className="text-[10px] font-black uppercase tracking-widest opacity-60">Snap Window</p>
                                         <div className="grid grid-cols-2 gap-1.5 text-[11px] font-semibold">
                                             <button type="button" onClick={() => handleSnap('dock-left')} className="px-2 py-1 rounded-lg bg-light-background dark:bg-dark-background hover:text-primary cursor-pointer">Dock Left</button>
@@ -1262,7 +1357,7 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                     currentChapter={bibleFocus?.chapter || 1}
                     currentVersionId={mainVersion || 'kjv'}
                     selectedVerses={bibleFocus?.verse ? [bibleFocus.verse] : []}
-                    totalVersesInChapter={40}
+                    totalVersesInChapter={peekChapterVerseCount || 40}
                 />
             )}
 

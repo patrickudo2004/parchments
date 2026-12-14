@@ -143,26 +143,34 @@ Click the **Atlas** button in the TopBar to open Parchments' offline visual Bibl
 
 Study alongside any online sermon, livestream, podcast, or local recording without juggling windows:
 
+![Mini Companion Mode with Quick-Scripture Peek Card and Auto-Collected Passages](/screenshots/features-v030/feat_mini_companion_peek.webp)
+
 ### 1. Mini Companion Mode (`Ctrl + Shift + M`)
 Click **Mini Mode** in the TopBar (or press `Ctrl+Shift+M` / `Cmd+Shift+M`) to enter a compact, distraction-free companion containing just your **Note Editor**, **Quick-Scripture Omnibar**, **Bible Reader**, **Watch & Study Dock**, and **Study Docs**:
 * **Three Adaptive Postures**: Switch between **Notes-First + Quick-Peek Card**, **Stacked Split (Bible Top / Notes Bottom)**, and **Side-by-Side Split** (`≥ 600px`).
 * **Quick-Scripture Omnibar (`Ctrl+J` or `Ctrl+L`)**: Type shorthand like `rom 8 28` or any biblical keyword—press `Enter` to Peek, `Shift+Enter` to insert a formatted blockquote, or `Alt+Enter` to **Park** the verse in your Study Queue.
-* **Desktop (Windows, macOS, Linux)**: Pin **Always on Top**, enable **True Native OS See-Through Opacity** (`45%–100%` when unfocused; snaps back to `100%` on mouse hover or focus), snap to **4 Corners / Left / Right Dock**, or collapse into a sleek **Shade Pill**. Narrowing Mini Mode on Desktop **never** triggers the mobile phone shell and cleanly restores your full workspace on exit.
+* **Desktop (Windows, macOS, Linux)**: Pin **Always on Top**, enable **True Native OS See-Through Opacity on Windows** (`45%–100%` when unfocused; snaps unconditionally back to `100%` on mouse hover, click, keypress, focus, or PC wake), snap to **4 Corners / Left / Right Dock**, or collapse into a sleek **Shade Pill**. When **Mini Mode is active**, Parchments stays cleanly in Mini Mode across PC sleep/wake cycles and narrow widths; when **Mini Mode is inactive** (normal Desktop Mode), shrinking the desktop window `< 768px` cleanly reveals the responsive **Mobile workspace**.
 * **Web App (Chrome, Edge, Firefox, Safari)**: Click **Pop Out** to open an Always-on-Top **Document Picture-in-Picture** window (Chrome/Edge) or compact companion popup (Firefox/Safari).
-* **1-Click Sermon Starter & Auto-Collected Passages**: Start a structured sermon note (`Date, Speaker, Source URL, Primary Text`) in one click. Every passage you type or park collects automatically in the footer—click any passage chip to select it, then click **`Atlas · <Passage>`** to open Scripture Atlas straight on that selected passage.
+* **1-Click Sermon Starter & Scrollable Auto-Collected Passages (`Show All`)**: Start a structured sermon note (`Date, Speaker, Source URL, Primary Text`) in one click. Every passage you type or park collects automatically in the footer—scroll horizontally with your **mouse wheel** or **`<` / `>` arrows**, or click **`Show All`** to expand a wrapped multi-row scrollable drawer with search and **`All / In Note / Parked`** filters. Click any passage chip to highlight it, then click **`Atlas · <Passage>`** to open Scripture Atlas focused on that selected verse.
 
 ### 2. Watch & Study Multi-Platform Media Studio
 Toggle the **Play (`▶`)** button in Mini Mode or the editor header to dock media right above your notes:
+
+![Watch & Study Multi-Platform Media Dock and Auto-Collected Passages](/screenshots/features-v030/feat_watch_study_dock.webp)
+
 * **Streaming & Podcasts**: Paste links from **YouTube (VOD & Live)**, **Vimeo**, **HLS (`.m3u8`) church streams**, **SermonAudio**, **Open Podcast RSS feeds**, **Apple Podcasts** (auto-resolved to RSS episodes), or direct `.mp3`/`.mp4` URLs.
 * **Companion Stopwatch**: Paste **Spotify**, **Twitch**, **Facebook Live**, **Rumble**, or **Zoom** links to run a synchronized Companion Stopwatch with 1-click launch so you can still stamp clickable timestamps.
 * **Offline Local Video & Audio**: Play local `MP4, M4V, WebM, MOV, MKV, MP3, M4A, AAC, WAV, OGG, Opus, FLAC` files directly from your drive (collapsing the video keeps audio playing seamlessly, with a 1-click OS Player fallback for uncommon codecs).
-* **Clickable Timestamps**: Press `Alt+T` to drop a **`⏱ 14:32`** chip at your cursor, `Alt+P` (or `Ctrl+Shift+Space`) to play/pause, and `Alt+←/→` to seek ±10 seconds. Clicking any timestamp chip later jumps right back to that exact second.
+* **Clickable Timestamps**: Press `Alt+T` to drop a **`⏱ 14:32`** chip at your cursor, `Alt+P` (or `Ctrl+Shift+Space`) to play/pause, and `Alt+←/→` to seek ±5 seconds. Clicking any timestamp chip later jumps right back to that exact second.
 
 ---
 
 ## 📚 Study Docs, Books & Presentation Slide Reader
 
-Open the **Study Docs** tab (`FileStack` icon in the Right Activity Bar, inside Mini Mode's header, or inside Mobile's `+` sheet) to read books, slides, and research files side-by-side with your notes—100% locally on your device:
+Open the **Study Docs** tab (`FileStack` icon in the Right Activity Bar, inside Mini Mode's header, or inside Mobile's `+` sheet) to read books, slides, and research files side-by-side with your notes—100% locally on your device. Simply **drag and drop** files directly from Windows Explorer, macOS Finder, or Linux onto the Study Docs panel—and switch freely between Study Docs and Bible Reader without losing your open file or page!
+
+![Study Docs Presentation Slide Deck with Embedded Visual, Speaker Notes, and Slide Citations](/screenshots/features-v030/feat_study_docs_slides.webp)
+
 * **PDFs (`.pdf`)**: HiDPI canvas viewer with page jump, zoom (`60%–240%`), **Night Reading Filter**, text extraction, **Quote Page**, and clickable **`📄 p. X`** citation chips.
 * **E-Books (`.epub`, `.fb2`)**: Chapter Table of Contents, in-book search, adjustable Sanctuary typography, embedded illustrations, **Quote Selection**, and clickable **`📖 Ch. X`** chips.
 * **Presentation Slides (`.pptx`, `.odp`)**: Crisp 16:9 slide cards with bullet hierarchy, embedded images, collapsible **Speaker Notes**, slide jumper strip, **`🎞 Slide X`** citation chips, and **1-Click Import Full Deck Outline**.
@@ -170,28 +178,41 @@ Open the **Study Docs** tab (`FileStack` icon in the Right Activity Bar, inside 
 * **Images & Diagrams (`.jpg`, `.jpeg`, `.png`, `.webp`, `.svg`, `.gif`, `.bmp`, `.avif`)**: Pan, zoom (`25%–400%`), 90° rotation, and 1-click **Insert Image into Note**.
 * **Desktop Auto-Resume**: Windows, macOS, and Linux remember your attached file path and last page/slide/chapter per note so clicking any citation chip resumes right where you left off.
 
+![Study Docs PDF Seminary Handout with Clickable Page Citations](/screenshots/features-v030/feat_study_docs_pdf.webp)
+
 ---
 
 ## 🎧 Offline Neural Audio Bible & Sermon Proof-Listening
 
 Listen to **any** translation in your Bible library—or proof-listen to your own written sermon manuscript—completely free and offline across Desktop, Web, and Android:
-* **Three-Tier Voice Engine (`Settings → Audio Bible`)**:
+
+![Offline Neural Audio Bible Player Bar with Verse Highlighting and A-B Loop](/screenshots/features-v030/feat_audio_bible_player.webp)
+
+* **Three-Tier Voice Engine (`Settings → Audio & Voices`)**:
   1. **System / OS Voices (0 MB)**: Instant built-in device voices.
   2. **Piper Fast Offline Neural (~60 MB/voice · 3–5× Real-Time)**: Ultra-fast, crystal-clear offline neural narration ideal for Desktop, Web, and Android (**Lessac US**, **Alan British**, **Ryan Deep US**).
   3. **Kokoro-82M Studio Neural (88 MB `q8` / 156 MB `fp16` WASM)**: Multi-threaded offline studio pack with **6 calm narrators** and an automatic **PCM Clarity Guard** for artifact-free audio on every GPU/CPU.
-* **Verse Karaoke, A–B Loop & Sleep Timer**: Click the **Speaker (`🔊`)** icon in the Bible Reader or Mini Peek Card for verse-by-verse highlighting with smart **Scroll-Yield** (pauses auto-scroll whenever you scroll manually), variable speed (`0.75×–2.0×`), **A–B Verse Memorization Loop**, and **15/30/60-minute Sleep Timer**.
-* **Biblical Pronunciation Dictionary & *Selah* Handling**: Automatically guides tricky biblical names (*Melchizedek, Habakkuk, Nebuchadnezzar, Gethsemane, Caiaphas, Zerubbabel*) plus a user-editable **Custom Pronunciations** list and configurable **Selah** pause/speak/skip behavior.
-* **Sermon Manuscript Proof-Listening (`🎧` in Editor Header)**: Reads your sermon draft aloud paragraph-by-paragraph with a **distinct Scripture Quote Voice** for blockquoted verses, automatically skipping `⏱` timestamps and `📄`/`🎞` document chips.
+* **Instant Priority Start, Verse Karaoke, A–B Loop & Sleep Timer**: Click the **Speaker (`🔊`)** icon in the Bible Reader or Mini Peek Card to start immediately on your selected verse with smart **Scroll-Yield** (pauses auto-scroll whenever you scroll manually), variable speed (`0.75×–1.5×` presets on the player bar; `0.7×–1.75×` slider in Settings), **A–B Verse Memorization Loop**, and **15/30/60-minute Sleep Timer**.
+* **668-Entry Biblical Pronunciation Dictionary & *Selah* Handling**: Automatically guides tricky biblical names, books, and hard-`ch` (`/k/`) words (*Zechariah, Melchizedek, Habakkuk, Nebuchadnezzar, Gethsemane, Caiaphas, Zerubbabel, Ecclesiastes, Hosea, Zephaniah, Colossians, Philemon*, plus case-sensitive *Job*) across both verses and chapter headings, with user-editable **Custom Pronunciations** and configurable **Selah** pause/speak/skip behavior.
+* **Gapless Sermon Manuscript Proof-Listening (`🎧` in Editor Header)**: Pre-renders upcoming sentences smoothly in the background ahead of the playhead with a warm **2-voice Narrator + Scripture Quote** pool so blockquoted verses stand apart clearly without pauses between lines, automatically skipping `⏱` timestamps and `📄`/`🎞` document chips.
+
+![Audio & Voices Settings — Piper Fast Offline Neural and Kokoro-82M Studio Packs](/screenshots/features-v030/feat_audio_bible_settings.webp)
 
 ---
 
-## 🎙️ Offline Theological Dictation & Voice Notes Studio
+## 🎙️ Offline Theological Dictation & Voice Notes Studio (3 AI Tiers)
 
-* **Live Inline Dictation (`DICTATE` Toolbar Button or `Ctrl+Shift+R`)**: Speak sermon outlines directly at your cursor, powered 100% on-device by pre-bundled **Whisper WebAssembly** (`Tiny.en` & `Base.en`) and Parchments' **Theological Speech Normalizer**. It accurately resolves biblical proper nouns (*Melchizedek*, *propitiation*, *Habakkuk*, *Thessalonians*, *sanctification*) and converts spoken references (`"Hebrews chapter 7 verse 1 to 3"`) into live interactive Scripture links (`Hebrews 7:1–3`).
-* **Voice Notes Studio (Left Sidebar Microphone Icon)**: Record standalone voice memos offline with acoustic waveforms, variable-speed playback, target folder selection, and 1-click local transcription.
-* **100% Private Audio**: Audio is processed locally on your device—zero recordings are uploaded to external cloud servers.
+* **Live Inline Dictation (`DICTATE` Toolbar Button or `Ctrl+Shift+R`)**: Speak sermon outlines directly at your cursor with **Adaptive Voice Activity Detection (VAD)**—which flushes cleanly on natural pauses instead of cutting words in half—paired with Parchments' **Theological Speech Normalizer** (*Melchizedek*, *propitiation*, *Habakkuk*, *Thessalonians*, *sanctification*) and automatic spoken Scripture links (`"Hebrews chapter 7 verse 1 to 3"` → `Hebrews 7:1–3`).
+* **3 Selectable Offline Speech AI Tiers (`Settings → Audio & Voices`)**:
+  1. **Bundled Instant (`Whisper Tiny.en + Biblical Prompt`, 0 MB)**: Always ready offline immediately.
+  2. **Fast Live Dictation (`Moonshine Base q8`, ~64 MB)**: 25× real-time CPU speed for ultra-responsive live typing.
+  3. **Global Accents Studio (`Whisper Small Multilingual q4`, ~288 MB)**: Highest accuracy for West African, British, Indian, and global accents plus long sermons—plus an optional **Online Browser/OS Speech** toggle when connected.
+* **Voice Notes Studio (Zero 30-Second Cutoff)**: Record standalone offline voice memos with acoustic waveforms, variable-speed playback, target folder selection, and full-length local transcription or Re-transcribe (long sermons are segmented at natural pauses so nothing is ever truncated).
+* **100% Private Audio**: Offline tiers run strictly on your device—zero recordings are uploaded to external cloud servers.
 
 ![Live Inline Theological Dictation and On-Device Voice Studio](/screenshots/features-v030/feat_inline_dictation.webp)
+
+![Three-Tier Offline Dictation & Voice Notes AI Selector in Settings](/screenshots/features-v030/feat_dictation_ai_tiers.webp)
 
 ---
 
@@ -248,7 +269,7 @@ Click the **Export** button (or **File > Export**) to generate publication-ready
 | `Ctrl + J` / `Ctrl + L` *(Mini Mode)* | Focus Quick-Scripture Omnibar (`Enter` Peek · `Shift+Enter` Quote · `Alt+Enter` Park) |
 | `Alt + T` *(Watch & Study)* | Insert Clickable Sermon Timestamp (`⏱ MM:SS`) |
 | `Alt + P` / `Ctrl + Shift + Space` | Play / Pause Docked Sermon Media |
-| `Alt + Left` / `Alt + Right` | Seek ±10s in Watch & Study (or Strong's Lexicon Back/Forward History) |
+| `Alt + Left` / `Alt + Right` | Seek ±5s in Watch & Study (or Strong's Lexicon Back/Forward History) |
 | `Alt + 1` .. `Alt + 4` | Switch Active Notes in Sunday Pulpit Deck |
 | `Alt + B` / `Cmd + B` | Open / Close Stage Mini Bible inside Pulpit Mode |
 | `Spacebar` *(Pulpit Mode)* | Pause / Resume Teleprompter Auto-Scroll |

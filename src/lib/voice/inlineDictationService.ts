@@ -6,6 +6,11 @@ import { useUIStore } from '@/stores/uiStore';
 
 type DictationStatusListener = (isDictating: boolean, error?: string) => void;
 type AudioLevelListener = (level: number) => void;
+type DictationActivityListener = (activity: {
+    phase: 'idle' | 'listening' | 'transcribing';
+    interimText: string;
+    engineLabel: string;
+}) => void;
 
 /**
  * Inline Editor Dictation Service:
@@ -19,6 +24,10 @@ class InlineDictationService {
     private isDictating = false;
     private listeners: Set<DictationStatusListener> = new Set();
     private audioLevelListeners: Set<AudioLevelListener> = new Set();
+    private activityListeners: Set<DictationActivityListener> = new Set();
+    private currentPhase: 'idle' | 'listening' | 'transcribing' = 'idle';
+    private currentInterim = '';
+    private currentEngineLabel = '';
     private activeEditor: Editor | null = null;
     private mediaStream: MediaStream | null = null;
     private audioContext: AudioContext | null = null;
@@ -48,11 +57,34 @@ class InlineDictationService {
         return () => this.audioLevelListeners.delete(listener);
     }
 
+    public subscribeActivity(listener: DictationActivityListener): () => void {
+        this.activityListeners.add(listener);
+        listener({
+            phase: this.currentPhase,
+            interimText: this.currentInterim,
+            engineLabel: this.currentEngineLabel,
+        });
+        return () => this.activityListeners.delete(listener);
+    }
+
+    private emitActivity(phase: 'idle' | 'listening' | 'transcribing', interimText = '', engineLabel?: string) {
+        this.currentPhase = phase;
+        this.currentInterim = interimText;
+        if (engineLabel !== undefined) this.currentEngineLabel = engineLabel;
+        const payload = {
+            phase: this.currentPhase,
+            interimText: this.currentInterim,
+            engineLabel: this.currentEngineLabel,
+        };
+        this.activityListeners.forEach((cb) => cb(payload));
+    }
+
     private notify(isDictating: boolean, error?: string): void {
         this.isDictating = isDictating;
         this.listeners.forEach((cb) => cb(isDictating, error));
         if (!isDictating) {
             this.notifyAudioLevel(0);
+            this.emitActivity('idle', '');
         }
     }
 
@@ -78,7 +110,7 @@ class InlineDictationService {
         try {
             const rec = new SpeechRec();
             rec.continuous = true;
-            rec.interimResults = false;
+            rec.interimResults = true;
             rec.lang = navigator.language || 'en-US';
 
             this.activeEditor = editor;
@@ -86,16 +118,28 @@ class InlineDictationService {
             this.speechRecognition = rec;
 
             rec.onresult = (event: any) => {
+                let interim = '';
                 for (let i = event.resultIndex; i < event.results.length; i++) {
+                    const text = String(event.results[i][0]?.transcript || '');
                     if (event.results[i].isFinal) {
-                        const transcript = String(event.results[i][0]?.transcript || '');
-                        this.insertProcessedText(transcript, false);
+                        this.insertProcessedText(text, false);
+                    } else {
+                        interim += text;
                     }
                 }
+                this.emitActivity('listening', interim.trim(), 'Online Live Speech');
             };
             rec.onerror = (ev: any) => {
                 if (ev?.error === 'no-speech' || ev?.error === 'aborted') return;
                 console.warn('[InlineDictation] Browser Speech error:', ev?.error);
+                // If Browser Speech fails due to network/service in WebView2, cleanly fall back to offline AI!
+                if (ev?.error === 'network' || ev?.error === 'service-not-allowed') {
+                    const ed = this.activeEditor;
+                    this.cleanup();
+                    if (ed && !ed.isDestroyed) {
+                        void this.startOfflineMicCapture(ed);
+                    }
+                }
             };
             rec.onend = () => {
                 // Auto-restart continuous session if user hasn't clicked Stop
@@ -110,12 +154,19 @@ class InlineDictationService {
             };
 
             rec.start();
+            this.emitActivity('listening', '', 'Online Live Speech');
             this.notify(true);
             return true;
         } catch {
             this.speechRecognition = null;
             return false;
         }
+    }
+
+    private getTierLabel(tier: TranscriptionTier): string {
+        if (tier === 'whisper-small-global') return 'Global Accents AI';
+        if (tier === 'moonshine-fast') return 'Moonshine Fast AI';
+        return 'Bundled Tiny AI';
     }
 
     public async start(editor: Editor): Promise<boolean> {
@@ -144,6 +195,12 @@ class InlineDictationService {
             }
         }
 
+        return this.startOfflineMicCapture(editor);
+    }
+
+    private async startOfflineMicCapture(editor: Editor): Promise<boolean> {
+        const tierLabel = this.getTierLabel(this.activeTier);
+        this.emitActivity('listening', '', tierLabel);
         this.notify(true);
 
         try {
@@ -152,7 +209,7 @@ class InlineDictationService {
             const stream = await navigator.mediaDevices.getUserMedia({
                 audio: {
                     echoCancellation: true,
-                    noiseSuppression: false, // Preserve crisp consonant onsets for Whisper/Moonshine
+                    noiseSuppression: true, // Removes laptop fan/AC room hum so VAD detects pauses immediately!
                     autoGainControl: true,
                 },
             });
@@ -208,6 +265,8 @@ class InlineDictationService {
     private dispatchChunk(chunk: VadFlushChunk, inputRate: number): Promise<void> {
         const pcm16k = downsampleTo16k(chunk.samples, inputRate);
         const tier = this.activeTier;
+        const tierLabel = this.getTierLabel(tier);
+        this.emitActivity('transcribing', '', tierLabel);
 
         const job = streamingTranscriber
             .transcribeChunk(pcm16k, tier)
@@ -219,6 +278,9 @@ class InlineDictationService {
             })
             .finally(() => {
                 this.pendingTranscriptions.delete(job);
+                if (this.pendingTranscriptions.size === 0 && this.isDictating) {
+                    this.emitActivity('listening', '', tierLabel);
+                }
             });
 
         this.pendingTranscriptions.add(job);

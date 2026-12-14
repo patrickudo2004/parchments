@@ -52,6 +52,9 @@ function localOrtRuntime(): Plugin {
         const filePath = findOrtFile(fileName)
         if (!filePath) return next()
         res.setHeader('Content-Type', fileName.endsWith('.wasm') ? 'application/wasm' : 'text/javascript')
+        res.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
+        res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless')
+        res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
         fs.createReadStream(filePath).pipe(res)
       })
     },

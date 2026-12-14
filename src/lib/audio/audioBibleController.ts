@@ -129,7 +129,11 @@ class AudioBibleController {
 
     // LRU synthesis cache (up to 96 verses/chunks in RAM for instant loops, proof-listening & replay)
     private pcmCache = new Map<string, CachedAudioPCM>();
-    private inflightSynth = new Map<string, { promise: Promise<CachedAudioPCM>; priority: 'high' | 'low' }>();
+    private inflightSynth = new Map<
+        string,
+        { promise: Promise<CachedAudioPCM>; priority: 'high' | 'low'; generation: number }
+    >();
+    private prefetchGeneration = 0;
 
     // Playback queue state
     private sessionToken = 0;
@@ -221,7 +225,34 @@ class AudioBibleController {
         return this.piperWorker;
     }
 
+    private resetKokoroWorker(reason: string) {
+        if (this.kokoroWorker) {
+            try {
+                this.kokoroWorker.terminate();
+            } catch {}
+            this.kokoroWorker = null;
+        }
+        for (const [, p] of this.pendingKokoro) {
+            p.reject(new Error(reason));
+        }
+        this.pendingKokoro.clear();
+    }
+
+    private resetPiperWorker(reason: string) {
+        if (this.piperWorker) {
+            try {
+                this.piperWorker.terminate();
+            } catch {}
+            this.piperWorker = null;
+        }
+        for (const [, p] of this.pendingPiper) {
+            p.reject(new Error(reason));
+        }
+        this.pendingPiper.clear();
+    }
+
     private cancelWorkerPrefetches() {
+        this.prefetchGeneration += 1;
         // Evict doomed 'low'-priority prefetch entries from inflightSynth BEFORE cancelling in workers,
         // so a synchronous Next()/Prev() high-priority request NEVER attaches to a cancelled prefetch promise!
         for (const [key, entry] of this.inflightSynth.entries()) {
@@ -239,24 +270,103 @@ class AudioBibleController {
 
     private callKokoro<T = any>(
         payload: Record<string, any>,
-        onProgress?: (pct: number, label: string) => void
+        onProgress?: (pct: number, label: string) => void,
+        timeoutMs?: number
     ): Promise<T> {
         const id = ++this.reqCounter;
+        const effectiveTimeout =
+            timeoutMs ??
+            (payload.type === 'download-pack'
+                ? 0
+                : payload.type === 'check-cache'
+                    ? 6000
+                    : 35000);
         return new Promise((resolve, reject) => {
-            this.pendingKokoro.set(id, { resolve, reject, onProgress });
+            let timer: number | null = null;
+            const clearTimer = () => {
+                if (timer !== null) {
+                    window.clearTimeout(timer);
+                    timer = null;
+                }
+            };
+            this.pendingKokoro.set(id, {
+                resolve: (val) => {
+                    clearTimer();
+                    resolve(val);
+                },
+                reject: (err) => {
+                    clearTimer();
+                    reject(err);
+                },
+                onProgress,
+            });
+            if (effectiveTimeout > 0 && typeof window !== 'undefined') {
+                timer = window.setTimeout(() => {
+                    if (this.pendingKokoro.has(id)) {
+                        this.pendingKokoro.delete(id);
+                        this.resetKokoroWorker(`Kokoro worker timed out after ${Math.round(effectiveTimeout / 1000)}s`);
+                        reject(new Error(`Kokoro worker timed out (${payload.type})`));
+                    }
+                }, effectiveTimeout);
+            }
             this.getKokoroWorker().postMessage({ id, ...payload });
         });
     }
 
     private callPiper<T = any>(
         payload: Record<string, any>,
-        onProgress?: (pct: number, label: string) => void
+        onProgress?: (pct: number, label: string) => void,
+        timeoutMs?: number
     ): Promise<T> {
         const id = ++this.reqCounter;
+        const effectiveTimeout =
+            timeoutMs ??
+            (payload.type === 'download-voice'
+                ? 0
+                : payload.type === 'check-cache'
+                    ? 6000
+                    : 18000);
         return new Promise((resolve, reject) => {
-            this.pendingPiper.set(id, { resolve, reject, onProgress });
+            let timer: number | null = null;
+            const clearTimer = () => {
+                if (timer !== null) {
+                    window.clearTimeout(timer);
+                    timer = null;
+                }
+            };
+            this.pendingPiper.set(id, {
+                resolve: (val) => {
+                    clearTimer();
+                    resolve(val);
+                },
+                reject: (err) => {
+                    clearTimer();
+                    reject(err);
+                },
+                onProgress,
+            });
+            if (effectiveTimeout > 0 && typeof window !== 'undefined') {
+                timer = window.setTimeout(() => {
+                    if (this.pendingPiper.has(id)) {
+                        this.pendingPiper.delete(id);
+                        this.resetPiperWorker(`Piper worker timed out after ${Math.round(effectiveTimeout / 1000)}s`);
+                        reject(new Error(`Piper worker timed out (${payload.type})`));
+                    }
+                }, effectiveTimeout);
+            }
             this.getPiperWorker().postMessage({ id, ...payload });
         });
+    }
+
+    async prewarmInstalledVoice(): Promise<void> {
+        const st = useAudioBibleStore.getState();
+        if (st.enginePreference === 'os') return;
+        if (st.piperInstalledVoices.length > 0) {
+            const voiceId = this.resolveActivePiperVoice(false);
+            try {
+                await this.callPiper({ type: 'prewarm', voiceId }, undefined, 15000);
+            } catch {}
+        }
     }
 
     async checkAllPacksStatus(force = false): Promise<void> {
@@ -320,6 +430,7 @@ class AudioBibleController {
                 piperError: null,
             });
             useUIStore.getState().showToast(`Fast Offline Piper voice (${voiceId}) ready!`, 'success');
+            void this.prewarmInstalledVoice();
             return true;
         } catch (err: any) {
             const message = err?.message || 'Piper voice download failed.';
@@ -512,12 +623,21 @@ class AudioBibleController {
         }
 
         const existing = this.inflightSynth.get(key);
-        // Only reuse an inflight promise if its priority is >= ours (never attach 'high' to a cancellable 'low' prefetch!)
-        if (existing && (existing.priority === 'high' || priority === 'low')) {
+        // Reuse an in-flight synthesis if it is still valid for the current playback generation!
+        // (Avoids double-synthesizing Line 2 when Line 1 ends while Line 2's prefetch is already running,
+        // while still guaranteeing cancelled prefetches from prior generations are NEVER reused!)
+        if (
+            existing &&
+            (existing.priority === 'high' ||
+                priority === 'low' ||
+                existing.generation === this.prefetchGeneration)
+        ) {
+            if (priority === 'high') existing.priority = 'high';
             return existing.promise;
         }
 
         const st = useAudioBibleStore.getState();
+        const genAtStart = this.prefetchGeneration;
         const promise = (
             engine === 'piper'
                 ? this.callPiper<{ pcm: ArrayBuffer; sampleRate: number }>({
@@ -558,7 +678,7 @@ class AudioBibleController {
                 }
             });
 
-        this.inflightSynth.set(key, { promise, priority });
+        this.inflightSynth.set(key, { promise, priority, generation: genAtStart });
         return promise;
     }
 
@@ -604,9 +724,12 @@ class AudioBibleController {
             const score = (v: SpeechSynthesisVoice) => {
                 let s = 0;
                 if (v.lang.toLowerCase().startsWith('en')) s += 50;
-                if (/natural|neural|online|enhanced|siri|google/i.test(v.name)) s += 30;
-                if (/aria|guy|jenny|ryan|libby|samantha|daniel|karen|serena/i.test(v.name)) s += 15;
-                if (v.localService) s += 5;
+                // Strongly prefer reliable 100% offline local voices! Cloud/Online voices in Edge/Chrome
+                // frequently stall on utterance #1 or drop `onend` on utterance #2.
+                if (v.localService) s += 45;
+                if (!v.localService && /online/i.test(v.name)) s -= 25;
+                if (/natural|enhanced|siri/i.test(v.name) && v.localService) s += 20;
+                if (/aria|guy|jenny|ryan|libby|samantha|daniel|karen|serena|david|zira/i.test(v.name)) s += 10;
                 return s;
             };
             return score(b) - score(a);
@@ -620,57 +743,112 @@ class AudioBibleController {
                 return resolve();
             }
 
-            if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+            const needsCancelDelay = window.speechSynthesis.speaking || window.speechSynthesis.pending;
+            if (needsCancelDelay) {
                 try {
                     window.speechSynthesis.cancel();
                 } catch {}
             }
 
-            const utterance = new SpeechSynthesisUtterance(text);
-            utterance.rate = Math.max(0.7, Math.min(1.75, rate));
-            utterance.pitch = 1.0;
+            const startSpeaking = () => {
+                if (token !== this.sessionToken) return resolve();
 
-            const voices = this.getAvailableOsVoices();
-            const preferredUri = useAudioBibleStore.getState().osVoiceUri;
-            const chosen =
-                (preferredUri ? voices.find((v) => v.voiceURI === preferredUri) : null) ||
-                voices[0] ||
-                null;
-            if (chosen) utterance.voice = chosen;
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.rate = Math.max(0.7, Math.min(1.75, rate));
+                utterance.pitch = 1.0;
 
-            // Keep strong reference so Chromium/WebKit never GCs the utterance before onend fires
-            this.activeUtterance = utterance;
+                const voices = this.getAvailableOsVoices();
+                const preferredUri = useAudioBibleStore.getState().osVoiceUri;
+                const chosen =
+                    (preferredUri ? voices.find((v) => v.voiceURI === preferredUri) : null) ||
+                    voices[0] ||
+                    null;
+                if (chosen) utterance.voice = chosen;
 
-            let settled = false;
-            const finish = () => {
-                if (settled) return;
-                settled = true;
-                if (this.activeUtterance === utterance) {
-                    this.activeUtterance = null;
+                // Keep strong reference so Chromium/WebKit never GCs the utterance before onend fires
+                this.activeUtterance = utterance;
+
+                let settled = false;
+                let started = false;
+                let keepAliveId: number | null = null;
+                let startKickId: number | null = null;
+                let startStallId: number | null = null;
+
+                const clearTimers = () => {
+                    window.clearTimeout(watchdog);
+                    if (keepAliveId !== null) window.clearInterval(keepAliveId);
+                    if (startKickId !== null) window.clearTimeout(startKickId);
+                    if (startStallId !== null) window.clearTimeout(startStallId);
+                };
+
+                const finish = () => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimers();
+                    if (this.activeUtterance === utterance) {
+                        this.activeUtterance = null;
+                    }
+                    resolve();
+                };
+
+                const estimatedMs = Math.max(
+                    8000,
+                    Math.min(180000, Math.round((text.length / 8) * 1000 / Math.max(0.7, rate)) + 8000)
+                );
+                const watchdog = window.setTimeout(finish, estimatedMs);
+
+                // Kick stalled Chromium/WebView2 speech queue if onstart hasn't fired within 2.5s
+                startKickId = window.setTimeout(() => {
+                    if (!started && !settled && token === this.sessionToken) {
+                        try {
+                            window.speechSynthesis.pause();
+                            window.speechSynthesis.resume();
+                        } catch {}
+                    }
+                }, 2500);
+
+                // Hard stall guard: if utterance NEVER starts after 6.5s, advance cleanly instead of freezing forever
+                startStallId = window.setTimeout(() => {
+                    if (!started && !settled && token === this.sessionToken) {
+                        try {
+                            window.speechSynthesis.cancel();
+                        } catch {}
+                        finish();
+                    }
+                }, 6500);
+
+                utterance.onstart = () => {
+                    started = true;
+                    if (startKickId !== null) window.clearTimeout(startKickId);
+                    if (startStallId !== null) window.clearTimeout(startStallId);
+                    // Prevent Chromium's 15-second long-utterance silent freeze bug
+                    if (text.length > 110) {
+                        keepAliveId = window.setInterval(() => {
+                            if (settled || token !== this.sessionToken) return;
+                            try {
+                                if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+                                    window.speechSynthesis.pause();
+                                    window.speechSynthesis.resume();
+                                }
+                            } catch {}
+                        }, 10000);
+                    }
+                };
+                utterance.onend = finish;
+                utterance.onerror = finish;
+
+                try {
+                    window.speechSynthesis.speak(utterance);
+                } catch {
+                    finish();
                 }
-                resolve();
             };
 
-            const estimatedMs = Math.max(
-                6000,
-                Math.min(180000, Math.round((text.length / 8) * 1000 / Math.max(0.7, rate)) + 6000)
-            );
-            const watchdog = window.setTimeout(finish, estimatedMs);
-
-            utterance.onend = () => {
-                window.clearTimeout(watchdog);
-                finish();
-            };
-            utterance.onerror = () => {
-                window.clearTimeout(watchdog);
-                finish();
-            };
-
-            try {
-                window.speechSynthesis.speak(utterance);
-            } catch {
-                window.clearTimeout(watchdog);
-                finish();
+            // Give Chromium/WebView2 SAPI 60ms to complete cancel() before speaking so the new utterance isn't swallowed!
+            if (needsCancelDelay) {
+                window.setTimeout(startSpeaking, 60);
+            } else {
+                startSpeaking();
             }
         });
     }

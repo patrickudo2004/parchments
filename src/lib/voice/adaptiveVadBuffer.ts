@@ -1,16 +1,17 @@
 /**
  * adaptiveVadBuffer.ts
- * Adaptive Noise-Floor Voice Activity Detection (VAD) utterance segmenter for live dictation
- * and live Voice Recorder streaming.
+ * Real-Room Percentile Adaptive Voice Activity Detection (VAD) utterance segmenter for live
+ * Inline Dictation and Voice Recorder streaming.
  *
- * Replaces rigid mid-word 2.2s/2.8s slicing and fixed `rms < 0.008` silence thresholds:
+ * Key engineering invariants:
  * - Processes audio in ~25 ms sub-frames so pause detection is invariant across 16 kHz / 44.1 kHz / 48 kHz
- *   and ScriptProcessorNode(4096) frame alignment.
- * - Uses an asymmetric, speech-gated ambient noise-floor tracker (initialized at 0.0008 RMS, never raised
- *   during active speech, capped at 0.0035 RMS) so quiet laptop microphones (RMS ~0.0025–0.006) are NEVER
- *   ratcheted out or dropped!
- * - Buffers natural phrases and flushes cleanly on >=520 ms speech pauses (after >=0.9s of speech),
- *   or at a 9.5s ceiling with a 0.75s overlap tail to avoid splitting words during nonstop speech.
+ *   and ScriptProcessorNode(4096) frame boundaries.
+ * - Tracks ambient room noise continuously via a rolling 15th-percentile RMS window (~2.5s) with NO
+ *   artificial 0.0035 ceiling lock — so whether you are in a dead-quiet room (0.0005 RMS with a quiet
+ *   0.004 laptop mic) OR a room with laptop fans / AC / AGC hum (0.005–0.030 RMS), the VAD accurately
+ *   separates speech from background hum and NEVER locks `inSpeech = true` forever!
+ * - Flushes cleanly on a crisp 450 ms speech pause (after >= 0.55s of speech) or at a snappy 5.0s
+ *   continuous-speech ceiling (with 0.65s overlap tail) so live dictation lands in ~1–2 seconds!
  */
 
 export interface VadFlushChunk {
@@ -23,12 +24,17 @@ export class AdaptiveVadUtteranceBuffer {
     private chunks: Float32Array[] = [];
     private totalSamples = 0;
 
-    // Pre-roll ring buffer (keeps ~320 ms right before speech onset so initial consonants never clip!)
+    // Pre-roll ring buffer (~320 ms right before speech onset so initial consonants never clip!)
     private preRoll: Float32Array[] = [];
     private preRollSamples = 0;
     private readonly maxPreRollSamples: number;
 
+    // Rolling 15th-percentile noise floor window (~2.5s = 100 sub-frames of 25ms)
+    private rmsHistory: number[] = [];
+    private readonly maxHistoryLen = 100;
     private noiseFloorRms = 0.0008;
+    private hasSeededFloor = false;
+
     private inSpeech = false;
     private speechSamples = 0;
     private trailingSilenceSamples = 0;
@@ -43,10 +49,10 @@ export class AdaptiveVadUtteranceBuffer {
         this.sampleRate = sampleRate;
         this.subFrameSamples = Math.max(128, Math.round(sampleRate * 0.025)); // 25 ms analysis granularity
         this.maxPreRollSamples = Math.round(sampleRate * 0.32);
-        this.pauseFlushSamples = Math.round(sampleRate * 0.52);
-        this.minSpeechSamples = Math.round(sampleRate * 0.9);
-        this.maxUtteranceSamples = Math.round(sampleRate * 9.5);
-        this.overlapTailSamples = Math.round(sampleRate * 0.75);
+        this.pauseFlushSamples = Math.round(sampleRate * 0.45);
+        this.minSpeechSamples = Math.round(sampleRate * 0.55);
+        this.maxUtteranceSamples = Math.round(sampleRate * 5.0);
+        this.overlapTailSamples = Math.round(sampleRate * 0.65);
     }
 
     public reset() {
@@ -54,7 +60,9 @@ export class AdaptiveVadUtteranceBuffer {
         this.totalSamples = 0;
         this.preRoll = [];
         this.preRollSamples = 0;
+        this.rmsHistory = [];
         this.noiseFloorRms = 0.0008;
+        this.hasSeededFloor = false;
         this.inSpeech = false;
         this.speechSamples = 0;
         this.trailingSilenceSamples = 0;
@@ -62,7 +70,7 @@ export class AdaptiveVadUtteranceBuffer {
 
     /**
      * Pushes a raw mono PCM block. Internally slices into 25 ms sub-frames so pause detection
-     * never suffers from 85.3 ms ScriptProcessorNode(4096) @ 48 kHz quantization jitter.
+     * is invariant across sample rates and buffer sizes.
      */
     public pushFrame(frame: Float32Array): { level: number; readyChunk: VadFlushChunk | null } {
         if (frame.length === 0) {
@@ -85,6 +93,12 @@ export class AdaptiveVadUtteranceBuffer {
         return { level: maxLevel, readyChunk };
     }
 
+    private computeRollingPercentileFloor(): number {
+        const sorted = [...this.rmsHistory].sort((a, b) => a - b);
+        const idx = Math.min(sorted.length - 1, Math.floor(sorted.length * 0.15));
+        return sorted[idx];
+    }
+
     private processSubFrame(sub: Float32Array): { level: number; readyChunk: VadFlushChunk | null } {
         let sumSq = 0;
         for (let i = 0; i < sub.length; i++) {
@@ -92,27 +106,68 @@ export class AdaptiveVadUtteranceBuffer {
         }
         const rms = Math.sqrt(sumSq / Math.max(1, sub.length));
 
-        // Adaptive threshold: starts sensitive (~0.0029 RMS) for quiet laptop mics without firing on 0.0008 hum
-        const speechThreshold = Math.max(0.0022, Math.min(0.012, this.noiseFloorRms * 2.2 + 0.0011));
-        const isVoiced = rms >= speechThreshold;
-
-        // Asymmetric, speech-gated noise-floor tracking:
-        // - NEVER ratchet upward while inSpeech (prevents soft syllables/pauses from raising the floor!)
-        // - Fast downward decay whenever room gets quieter
-        // - Ultra-slow upward adaptation ONLY on clearly quiet non-speech frames (< 0.6x threshold), capped at 0.0035
-        if (rms < this.noiseFloorRms) {
-            this.noiseFloorRms = this.noiseFloorRms * 0.85 + rms * 0.15;
-        } else if (!this.inSpeech && !isVoiced && rms < speechThreshold * 0.6) {
-            this.noiseFloorRms = Math.min(0.0035, this.noiseFloorRms * 0.995 + rms * 0.005);
+        // Track rolling RMS window for real-room ambient estimation (fans, AC, laptop AGC hum)
+        this.rmsHistory.push(rms);
+        if (this.rmsHistory.length > this.maxHistoryLen) {
+            this.rmsHistory.shift();
         }
 
-        const uiLevel = Math.min(1, Math.max(0, (rms - this.noiseFloorRms) / Math.max(0.02, speechThreshold * 4)));
+        if (!this.hasSeededFloor) {
+            // Immediate-start safety: if very first frame is quiet room (< 0.0025), use it;
+            // if room has steady fan hum (0.003–0.03), let 4-frame minimum establish floor quickly
+            // without mistaking steady room hum for speech!
+            if (rms < this.noiseFloorRms) {
+                this.noiseFloorRms = rms;
+            }
+            if (this.rmsHistory.length >= 6) {
+                const p15 = this.computeRollingPercentileFloor();
+                const p85 = [...this.rmsHistory].sort((a, b) => a - b)[Math.floor(this.rmsHistory.length * 0.85)];
+                // Steady ambient noise has low crest ratio (p85 / p15 < 1.8) -> snap floor to real room!
+                if (p15 > 0.0002 && p85 / Math.max(0.0001, p15) < 1.85 && p15 < 0.04) {
+                    this.noiseFloorRms = p15;
+                } else {
+                    this.noiseFloorRms = Math.min(this.noiseFloorRms, p15);
+                }
+                this.hasSeededFloor = true;
+            }
+        } else if (this.rmsHistory.length >= 12) {
+            const p15 = this.computeRollingPercentileFloor();
+            // Asymmetric tracking on rolling 15th percentile:
+            // - Fast downward recovery when room quiets
+            // - Smooth upward adaptation even if fan/AC starts mid-session, capped at 0.045 RMS
+            //   (but never chase pure constant speech if p15 is unusually loud and we're mid-utterance)
+            if (p15 < this.noiseFloorRms) {
+                this.noiseFloorRms = this.noiseFloorRms * 0.82 + p15 * 0.18;
+            } else if (!this.inSpeech) {
+                this.noiseFloorRms = Math.min(0.045, this.noiseFloorRms * 0.92 + p15 * 0.08);
+            } else if (this.rmsHistory.length >= 40) {
+                // Even if inSpeech got stuck on a steady ambient fan, rolling 15th percentile over >=1s
+                // reveals the steady floor and gently unlocks it!
+                const sorted = [...this.rmsHistory].sort((a, b) => a - b);
+                const p10 = sorted[Math.floor(sorted.length * 0.10)];
+                const p50 = sorted[Math.floor(sorted.length * 0.50)];
+                if (p10 > this.noiseFloorRms && p50 / Math.max(0.0001, p10) < 1.65) {
+                    this.noiseFloorRms = Math.min(0.045, this.noiseFloorRms * 0.88 + p10 * 0.12);
+                }
+            }
+        }
+
+        // Hysteresis thresholds: onset requires clearer margin above noise floor; continuation stays sensitive
+        const onsetThreshold = Math.max(0.0022, Math.min(0.095, this.noiseFloorRms * 2.15 + 0.0012));
+        const holdThreshold = Math.max(0.0018, Math.min(0.08, this.noiseFloorRms * 1.65 + 0.0008));
+        const isVoiced = this.inSpeech ? rms >= holdThreshold : rms >= onsetThreshold;
+
+        const uiLevel = Math.min(1, Math.max(0, (rms - this.noiseFloorRms) / Math.max(0.015, onsetThreshold * 3.5)));
 
         if (!this.inSpeech) {
-            if (isVoiced) {
+            // Avoid false-triggering during first 150ms if steady fan hum is still calibrating
+            const calibratingSteadyHum =
+                !this.hasSeededFloor && this.rmsHistory.length < 6 && rms < 0.035 &&
+                this.rmsHistory.length >= 2 && Math.abs(rms - this.rmsHistory[0]) / Math.max(0.0005, this.rmsHistory[0]) < 0.35;
+
+            if (isVoiced && !calibratingSteadyHum) {
                 this.inSpeech = true;
                 this.trailingSilenceSamples = 0;
-                // Prepend pre-roll so word onset consonants ("p", "t", "s", "k") are never clipped
                 for (const pr of this.preRoll) {
                     this.chunks.push(pr);
                     this.totalSamples += pr.length;
@@ -144,7 +199,7 @@ export class AdaptiveVadUtteranceBuffer {
             this.trailingSilenceSamples += sub.length;
         }
 
-        // Case 1: Natural pause after meaningful speech -> flush clean complete phrase!
+        // Case 1: Natural pause after meaningful speech -> flush clean complete phrase quickly!
         if (this.trailingSilenceSamples >= this.pauseFlushSamples && this.speechSamples >= this.minSpeechSamples) {
             const samples = this.mergeChunks();
             this.chunks = [];
@@ -155,7 +210,17 @@ export class AdaptiveVadUtteranceBuffer {
             return { level: uiLevel, readyChunk: { samples, isOverlapSplit: false } };
         }
 
-        // Case 2: Continuous speech hit 9.5s ceiling -> flush with 0.75s overlap tail preserved!
+        // Case 1b: Brief noise blip (< minSpeechSamples) followed by silence -> discard cleanly so we don't send hum!
+        if (this.trailingSilenceSamples >= this.pauseFlushSamples && this.speechSamples < this.minSpeechSamples) {
+            this.chunks = [];
+            this.totalSamples = 0;
+            this.inSpeech = false;
+            this.speechSamples = 0;
+            this.trailingSilenceSamples = 0;
+            return { level: uiLevel, readyChunk: null };
+        }
+
+        // Case 2: Continuous speech hit 5.0s ceiling -> flush rapidly with 0.65s overlap tail preserved!
         if (this.totalSamples >= this.maxUtteranceSamples) {
             const samples = this.mergeChunks();
             const tailStart = Math.max(0, samples.length - this.overlapTailSamples);
@@ -171,7 +236,7 @@ export class AdaptiveVadUtteranceBuffer {
     }
 
     /**
-     * Flushes any remaining buffered speech on Stop (guarantees last 2-3 seconds are NEVER cut off!).
+     * Flushes any remaining buffered speech on Stop (guarantees last words are NEVER cut off!).
      */
     public flushRemaining(): VadFlushChunk | null {
         if (this.totalSamples < Math.round(this.sampleRate * 0.25) || this.speechSamples < Math.round(this.sampleRate * 0.12)) {

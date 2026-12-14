@@ -191,18 +191,35 @@ export const AudioSettingsTab: React.FC = () => {
                         Auto uses Fast Offline <strong>Piper</strong> (3–5× real-time on all CPUs & Android) if installed, then <strong>Kokoro Studio WASM</strong>, else instant <strong>OS Voice</strong>.
                     </p>
                 </div>
-                <select
-                    aria-label="Audio Engine Priority"
-                    data-testid="audio-engine-select"
-                    value={enginePreference}
-                    onChange={(e) => setEnginePreference(e.target.value as any)}
-                    className="px-3 py-1.5 rounded-xl bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border text-xs font-bold cursor-pointer"
-                >
-                    <option value="auto">Auto (Best Installed Offline)</option>
-                    <option value="piper">Piper Fast Offline Neural (~60 MB/voice)</option>
-                    <option value="kokoro">Kokoro-82M Studio Neural (WASM)</option>
-                    <option value="os">Native OS Voice (0 MB Instant)</option>
-                </select>
+                <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                        type="button"
+                        data-testid="open-offline-setup-wizard-btn"
+                        onClick={() => {
+                            useUIStore.getState().toggleSettingsModal();
+                            window.setTimeout(() => {
+                                window.dispatchEvent(new CustomEvent('parchments:open-offline-setup'));
+                            }, 80);
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl border border-primary/35 bg-primary/10 text-primary hover:bg-primary/20 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        title="Open the 1-click Recommended Offline Audio & Speech Setup Wizard"
+                    >
+                        <Sparkles size={12} />
+                        <span>Setup Wizard</span>
+                    </button>
+                    <select
+                        aria-label="Audio Engine Priority"
+                        data-testid="audio-engine-select"
+                        value={enginePreference}
+                        onChange={(e) => setEnginePreference(e.target.value as any)}
+                        className="px-3 py-1.5 rounded-xl bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border text-xs font-bold cursor-pointer"
+                    >
+                        <option value="auto">Auto (Best Installed Offline)</option>
+                        <option value="piper">Piper Fast Offline Neural (~60 MB/voice)</option>
+                        <option value="kokoro">Kokoro-82M Studio Neural (WASM)</option>
+                        <option value="os">Native OS Voice (0 MB Instant)</option>
+                    </select>
+                </div>
             </section>
 
             {/* 1. TIER 2A — Piper Fast Offline Neural Voices (Recommended Cross-Platform Default!) */}

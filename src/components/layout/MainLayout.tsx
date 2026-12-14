@@ -47,6 +47,7 @@ import { applySanctuaryTheme } from '@/lib/theme/sanctuaryThemes';
 import { HostApprovalToast } from '@/components/sync/HostApprovalToast';
 import { ShareNoteModal } from '@/components/editor/ShareNoteModal';
 import { MigrationModal } from '@/components/notes/MigrationModal';
+import { OfflinePacksPromptModal } from '@/components/onboarding/OfflinePacksPromptModal';
 import { MiniCompanionLayout } from '@/components/mini/MiniCompanionLayout';
 import {
     reconcileDesktopWindowState,
@@ -625,6 +626,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                 onClose={toggleUserGuide}
                 initialChapterId={userGuideChapterId}
             />
+            <OfflinePacksPromptModal />
                 {/* Toast System */}
                 <AnimatePresence>
                     {toast && (

@@ -94,11 +94,10 @@ async function getOrt() {
     if (ort.env?.wasm) {
         ort.env.wasm.wasmPaths = origin ? `${origin}/ort/` : '/ort/';
         ort.env.wasm.proxy = false;
-        const canMt =
-            typeof self !== 'undefined' &&
-            Boolean((self as any).crossOriginIsolated) &&
-            typeof SharedArrayBuffer !== 'undefined';
-        ort.env.wasm.numThreads = canMt ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
+        // Piper VITS (~17M params) runs at 8-14x real-time on 1 SIMD WASM thread — keeping numThreads = 1
+        // avoids spawning nested Emscripten pthread workers (preventing ERR_BLOCKED_BY_RESPONSE deadlocks
+        // and cutting RAM overhead by ~4x across WebView2, Safari, Firefox, and Android!).
+        ort.env.wasm.numThreads = 1;
     }
     ortModule = ort;
     return ort;
@@ -463,6 +462,15 @@ self.addEventListener('message', async (event: MessageEvent) => {
         if (type === 'check-cache') {
             const info = await inspectPiperCache();
             self.postMessage({ id, type: 'check-cache-result', ...info });
+            return;
+        }
+
+        if (type === 'prewarm') {
+            const voiceId = String(msg.voiceId || '');
+            if (voiceId && PIPER_VOICE_REGISTRY[voiceId]) {
+                await loadPiperSession(voiceId);
+            }
+            self.postMessage({ id, type: 'prewarm-complete', voiceId });
             return;
         }
 

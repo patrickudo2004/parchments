@@ -40,6 +40,24 @@ const lowQueue: KokoroSynthJob[] = [];
 let isProcessingQueue = false;
 let activeGeneration = 0;
 
+async function probeOrtMultiThreadSafe(wasmDir: string): Promise<boolean> {
+    if (
+        typeof self === 'undefined' ||
+        !(self as any).crossOriginIsolated ||
+        typeof SharedArrayBuffer === 'undefined'
+    ) {
+        return false;
+    }
+    try {
+        const res = await fetch(`${wasmDir}ort-wasm-simd-threaded.mjs`, { method: 'HEAD' });
+        if (!res.ok) return false;
+        const coep = (res.headers.get('cross-origin-embedder-policy') || '').toLowerCase();
+        return coep.includes('credentialless') || coep.includes('require-corp');
+    } catch {
+        return false;
+    }
+}
+
 async function configureTransformersEnv(allowRemote: boolean) {
     const { env } = await import('@huggingface/transformers');
     const origin =
@@ -58,10 +76,7 @@ async function configureTransformersEnv(allowRemote: boolean) {
         const wasmDir = origin ? `${origin}/ort/` : '/ort/';
         env.backends.onnx.wasm.wasmPaths = wasmDir;
         env.backends.onnx.wasm.proxy = false;
-        const canMultiThread =
-            typeof self !== 'undefined' &&
-            Boolean((self as any).crossOriginIsolated) &&
-            typeof SharedArrayBuffer !== 'undefined';
+        const canMultiThread = await probeOrtMultiThreadSafe(wasmDir);
         activeThreads = canMultiThread ? Math.min(4, Math.max(2, navigator.hardwareConcurrency || 4)) : 1;
         env.backends.onnx.wasm.numThreads = activeThreads;
     }

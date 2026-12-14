@@ -47,7 +47,13 @@ export const SermonProofListenBar: React.FC = () => {
                             Proof-Listening · {activeSermonSegmentIndex + 1}/{totalSermonSegments}
                         </span>
                         <span className="px-1.5 py-0.2 rounded bg-primary/12 text-primary font-bold">
-                            {activeEngineUsed === 'piper' ? 'Piper' : activeEngineUsed === 'kokoro' ? 'Kokoro' : 'OS Voice'}
+                            {status === 'loading'
+                                ? `${activeEngineUsed === 'piper' ? 'Piper' : activeEngineUsed === 'kokoro' ? 'Kokoro' : 'OS Voice'} · Loading...`
+                                : activeEngineUsed === 'piper'
+                                    ? 'Piper'
+                                    : activeEngineUsed === 'kokoro'
+                                        ? 'Kokoro'
+                                        : 'OS Voice'}
                         </span>
                         {activeSermonSegmentKind === 'scripture-quote' && (
                             <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300">

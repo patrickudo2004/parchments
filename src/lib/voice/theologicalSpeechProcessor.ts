@@ -53,9 +53,9 @@ function parseWordNumber(str: string): number | null {
 
 // Non-destructive theological spelling & Whisper mishearing corrections
 const THEOLOGICAL_DICTIONARY: [RegExp, string][] = [
-    // Biblical proper names & empirical Whisper mishearings
-    [/\b(?:milk\s+is\s+a\s+deck|melchisedec|melchisedek|melchizedech|melkizzedek)\b/gi, 'Melchizedek'],
-    [/\b(?:have\s+a\s+cook|habba\s+cook|habbakuk|habakok|haberkuk|habakk)\b/gi, 'Habakkuk'],
+    // Biblical proper names & empirical Whisper/Moonshine phonetic rescues across global accents
+    [/\b(?:milk\s+is\s+a\s+deck|mel\s+kisodek|melkizedek|melchisedec|melchisedek|melchizedech|melkizzedek)\b/gi, 'Melchizedek'],
+    [/\b(?:have\s+a\s+cook|habba\s+cook|habbakuk|habakok|haberkuk|haberkok|habacuc|habakk)\b/gi, 'Habakkuk'],
     [/\b(?:pro\s*appreciation|propochation|propiation|propation|propitiater)\b/gi, 'propitiation'],
     [/\b(?:the\s+saloonians|the\s+salonians|thessalonians)\b/gi, 'Thessalonians'],
     [/\b(?:vesalanaka|thessalonyka|thessalonika)\b/gi, 'Thessalonica'],
@@ -67,9 +67,14 @@ const THEOLOGICAL_DICTIONARY: [RegExp, string][] = [
     [/\b(?:ephesians)\b/gi, 'Ephesians'],
     [/\b(?:corinthians)\b/gi, 'Corinthians'],
     [/\b(?:nehemiah)\b/gi, 'Nehemiah'],
-    [/\b(?:zephaniah)\b/gi, 'Zephaniah'],
-    [/\b(?:zechariah|zachariah|sichariah|sicharii|sichari|zecheriah)\b/gi, 'Zechariah'],
-    [/\b(?:malachi)\b/gi, 'Malachi'],
+    [/\b(?:zephaniah|sefaniah|zefaniah)\b/gi, 'Zephaniah'],
+    [/\b(?:zechariah|zachariah|sichariah|sicharii|sichari|sakaria|sakariah|zikaria|zikariah|zakaria|zakariah|zekaria|zekariah|setchari|zecheriah)\b/gi, 'Zechariah'],
+    [/\bsuch\s+are\s+a\s+(chapter\b)/gi, 'Zechariah $1'],
+    [/\b(?:malachi|malakai)\b/gi, 'Malachi'],
+    [/\b(?:hosea|hosaya|hozaya)\b/gi, 'Hosea'],
+    [/\b(?:philemon|fyleemon)\b/gi, 'Philemon'],
+    [/\b(?:obadiah|obadaiah)\b/gi, 'Obadiah'],
+    [/\b(?:haggai|hagai|haggay)\b/gi, 'Haggai'],
     [/\b(?:gethsemani|getsemani|gesimani|gesimony|guessimani|gethsemany)\b/gi, 'Gethsemane'],
     [/\b(?:kaiafus|kaifus|cayafas|caiaphas)\b/gi, 'Caiaphas'],
     [/\b(?:nebuchadnezzer|nibiu\s+cadniser|nebuchadnezzar)\b/gi, 'Nebuchadnezzar'],

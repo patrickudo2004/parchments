@@ -57,7 +57,7 @@ const TIER_SPECS: Record<TranscriptionTier, TierModelSpec> = {
         isMoonshine: true,
         isMultilingual: false,
         approxMb: 64,
-        dtype: 'q8',
+        dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' },
     },
     'whisper-small-global': {
         tier: 'whisper-small-global',
@@ -88,6 +88,24 @@ function resolveTier(tier?: string, highAccuracy?: boolean): TranscriptionTier {
     return highAccuracy ? 'whisper-small-global' : 'bundled-tiny';
 }
 
+async function probeOrtMultiThreadSafe(wasmDir: string): Promise<boolean> {
+    if (
+        typeof self === 'undefined' ||
+        !(self as any).crossOriginIsolated ||
+        typeof SharedArrayBuffer === 'undefined'
+    ) {
+        return false;
+    }
+    try {
+        const res = await fetch(`${wasmDir}ort-wasm-simd-threaded.mjs`, { method: 'HEAD' });
+        if (!res.ok) return false;
+        const coep = (res.headers.get('cross-origin-embedder-policy') || '').toLowerCase();
+        return coep.includes('credentialless') || coep.includes('require-corp');
+    } catch {
+        return false;
+    }
+}
+
 async function initTransformers(allowRemote: boolean) {
     if (!pipelineFn || !envObj) {
         const transformers = await import('@huggingface/transformers');
@@ -110,10 +128,7 @@ async function initTransformers(allowRemote: boolean) {
             const wasmDir = origin ? `${origin}/ort/` : '/ort/';
             envObj.backends.onnx.wasm.wasmPaths = wasmDir;
             envObj.backends.onnx.wasm.proxy = false;
-            const canMultiThread =
-                typeof self !== 'undefined' &&
-                Boolean((self as any).crossOriginIsolated) &&
-                typeof SharedArrayBuffer !== 'undefined';
+            const canMultiThread = await probeOrtMultiThreadSafe(wasmDir);
             envObj.backends.onnx.wasm.numThreads = canMultiThread
                 ? Math.min(4, Math.max(2, navigator.hardwareConcurrency || 4))
                 : 1;

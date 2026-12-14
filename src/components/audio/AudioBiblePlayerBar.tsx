@@ -187,7 +187,9 @@ export const AudioBiblePlayerBar: React.FC<AudioBiblePlayerBarProps> = ({
                             </span>
                         </div>
                         <div className="flex items-center gap-1.5 text-[10px] text-light-text-secondary dark:text-dark-text-secondary">
-                            <span className="truncate">{engineBadge}</span>
+                            <span className="truncate">
+                                {status === 'loading' ? `${engineBadge} · Preparing...` : engineBadge}
+                            </span>
                             {loopConfig && (
                                 <span className="text-amber-600 dark:text-amber-400 font-bold shrink-0">
                                     · Loop v.{loopConfig.startVerse}–{loopConfig.endVerse}

@@ -112,6 +112,11 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
     const [isSaving, setIsSaving] = useState(false);
     const [isDictating, setIsDictating] = useState(false);
     const [dictateLevel, setDictateLevel] = useState(0);
+    const [dictateActivity, setDictateActivity] = useState<{
+        phase: 'idle' | 'listening' | 'transcribing';
+        interimText: string;
+        engineLabel: string;
+    }>({ phase: 'idle', interimText: '', engineLabel: '' });
 
     React.useEffect(() => {
         const el = toolbarContainerRef.current;
@@ -131,9 +136,13 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
         const unsubLevel = inlineDictation.subscribeAudioLevel((level) => {
             setDictateLevel(level);
         });
+        const unsubActivity = inlineDictation.subscribeActivity((act) => {
+            setDictateActivity(act);
+        });
         return () => {
             unsub();
             unsubLevel();
+            unsubActivity();
         };
     }, [showToast]);
 
@@ -1032,6 +1041,57 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                                 title="Text Case"
                             />
                         )}
+                    </div>
+                </div>
+            )}
+
+            {/* Live Dictation Activity Bar — visible only while actively dictating */}
+            {isDictating && (
+                <div
+                    data-testid="inline-dictation-status-bar"
+                    className="w-full flex items-center justify-between gap-2 px-3 py-1.5 border-t border-red-500/25 bg-red-500/[0.06] text-xs"
+                >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                                dictateActivity.phase === 'transcribing'
+                                    ? 'bg-amber-500 animate-ping'
+                                    : 'bg-red-500 animate-pulse'
+                            }`}
+                        />
+                        {/* Live mic energy bar */}
+                        <div className="w-12 h-1.5 rounded-full bg-light-border dark:bg-dark-border overflow-hidden shrink-0">
+                            <div
+                                className="h-full bg-red-500 transition-all duration-75"
+                                style={{ width: `${Math.max(8, Math.round(dictateLevel * 100))}%` }}
+                            />
+                        </div>
+                        <span className="font-bold text-[11px] text-red-600 dark:text-red-400 shrink-0">
+                            {dictateActivity.phase === 'transcribing' ? 'Transcribing...' : 'Listening'}
+                        </span>
+                        {dictateActivity.interimText && (
+                            <span className="text-[11px] italic text-light-text-secondary dark:text-dark-text-secondary truncate">
+                                “{dictateActivity.interimText}”
+                            </span>
+                        )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                            type="button"
+                            data-testid="dictation-switch-engine-btn"
+                            onClick={() => useUIStore.getState().toggleSettingsModal('audio')}
+                            className="px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 text-[10px] font-bold hover:bg-indigo-500/25 cursor-pointer"
+                            title="Switch or download upgraded offline dictation AI model"
+                        >
+                            {dictateActivity.engineLabel || 'Switch AI'}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => void inlineDictation.stop()}
+                            className="px-2 py-0.5 rounded-md bg-red-600 text-white text-[10px] font-black uppercase tracking-wider hover:bg-red-500 cursor-pointer"
+                        >
+                            Stop
+                        </button>
                     </div>
                 </div>
             )}

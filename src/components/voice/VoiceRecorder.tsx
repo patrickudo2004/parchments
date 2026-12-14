@@ -14,6 +14,8 @@ interface VoiceRecorderProps {
 }
 
 export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, isModal = false }) => {
+    const transcriptionTier = useUIStore((s) => s.transcriptionTier);
+    const useBrowserSpeechDictation = useUIStore((s) => s.useBrowserSpeechDictation);
     const [status, setStatus] = useState<'idle' | 'recording' | 'paused' | 'review'>('idle');
     const [duration, setDuration] = useState(0);
     const [audioLevel, setAudioLevel] = useState(0);
@@ -56,11 +58,6 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
     // Adaptive VAD utterance buffer & pending promise tracker (zero mid-word slicing, zero lost tail!)
     const vadBufferRef = useRef<AdaptiveVadUtteranceBuffer | null>(null);
     const pendingJobsRef = useRef<Set<Promise<void>>>(new Set());
-
-    // Desktop detection (Tauri on Windows/Mac/Linux)
-    const isDesktop = typeof window !== 'undefined' &&
-        Boolean((window as any).__TAURI_INTERNALS__ || (window as any).__TAURI__);
-
 
     // Pre-warm user's selected on-device transcription model on mount
     useEffect(() => {
@@ -190,7 +187,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
             const audioStream = await navigator.mediaDevices.getUserMedia({
                 audio: {
                     echoCancellation: true,
-                    noiseSuppression: false,
+                    noiseSuppression: true, // Filters laptop fan/AC hum so VAD detects pauses immediately!
                     autoGainControl: true,
                 }
             });
@@ -219,6 +216,8 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
 
             scriptProcessor.onaudioprocess = (e) => {
                 if (!isRecordingRef.current || !vadBufferRef.current) return;
+                // When Online Live Speech is actively handling live text, skip redundant offline chunk jobs!
+                if (engineTypeRef.current === 'cloud-web') return;
                 const channelData = e.inputBuffer.getChannelData(0);
                 const { readyChunk } = vadBufferRef.current.pushFrame(channelData);
                 if (readyChunk) {
@@ -261,9 +260,71 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
             isRecordingRef.current = true;
             setStatus('recording');
 
-            // Guarantee 100% offline, on-device Whisper transcription (zero network dependency)
-            setEngineType('local-whisper');
-            engineTypeRef.current = 'local-whisper';
+            // Respect optional Online Browser/OS Speech toggle when online (while STILL recording full offline audio!),
+            // with instant automatic fallback to on-device Adaptive VAD + Whisper/Moonshine if offline or unsupported.
+            const uiState = useUIStore.getState();
+            const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+            const tryOnlineSpeech = Boolean(
+                uiState.useBrowserSpeechDictation &&
+                typeof navigator !== 'undefined' &&
+                navigator.onLine &&
+                SpeechRec
+            );
+
+            let startedOnlineSpeech = false;
+            if (tryOnlineSpeech) {
+                try {
+                    const rec = new SpeechRec();
+                    rec.continuous = true;
+                    rec.interimResults = true;
+                    rec.lang = navigator.language || 'en-US';
+                    rec.onresult = (ev: any) => {
+                        let interim = '';
+                        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+                            const txt = String(ev.results[i][0]?.transcript || '');
+                            if (ev.results[i].isFinal) {
+                                const cleaned = TheologicalSpeechProcessor.processTranscript(txt, transcriptRef.current, {
+                                    allowOverlapDedupe: false,
+                                });
+                                if (cleaned.trim()) {
+                                    transcriptRef.current = transcriptRef.current
+                                        ? `${transcriptRef.current} ${cleaned.trim()}`
+                                        : cleaned.trim();
+                                    setTranscript(transcriptRef.current);
+                                }
+                            } else {
+                                interim += txt;
+                            }
+                        }
+                        setInterimTranscript(interim.trim());
+                    };
+                    rec.onerror = (ev: any) => {
+                        if (ev?.error === 'no-speech' || ev?.error === 'aborted') return;
+                        console.warn('[VoiceRecorder] Browser Speech fallback to offline AI:', ev?.error);
+                        try { rec.stop(); } catch {}
+                        recognitionRef.current = null;
+                        setEngineType('local-whisper');
+                        engineTypeRef.current = 'local-whisper';
+                    };
+                    rec.onend = () => {
+                        if (isRecordingRef.current && recognitionRef.current === rec && engineTypeRef.current === 'cloud-web') {
+                            try { rec.start(); } catch {}
+                        }
+                    };
+                    rec.start();
+                    recognitionRef.current = rec;
+                    setEngineType('cloud-web');
+                    engineTypeRef.current = 'cloud-web';
+                    startedOnlineSpeech = true;
+                } catch {
+                    recognitionRef.current = null;
+                }
+            }
+
+            if (!startedOnlineSpeech) {
+                setEngineType('local-whisper');
+                engineTypeRef.current = 'local-whisper';
+            }
 
             renderVisualizer();
 
@@ -537,6 +598,25 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
                          status === 'paused' ? 'Paused' : 'Recording Complete'}
                     </span>
                 </div>
+                {/* Active Speech Engine Pill + 1-Click Switcher */}
+                <button
+                    type="button"
+                    data-testid="voice-recorder-engine-btn"
+                    onClick={() => useUIStore.getState().toggleSettingsModal('audio')}
+                    className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-indigo-500/25 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 text-[10px] font-bold hover:bg-indigo-500/20 transition-colors cursor-pointer"
+                    title="Switch or download upgraded offline accent models (Moonshine Fast / Whisper Small Global)"
+                >
+                    <Sparkles size={10} />
+                    <span>
+                        {useBrowserSpeechDictation && typeof navigator !== 'undefined' && navigator.onLine
+                            ? 'Online Live Speech'
+                            : transcriptionTier === 'whisper-small-global'
+                                ? 'Global Accents AI'
+                                : transcriptionTier === 'moonshine-fast'
+                                    ? 'Moonshine Fast AI'
+                                    : 'Bundled Tiny AI · Upgrade'}
+                    </span>
+                </button>
             </div>
 
             {/* Timer Display */}
@@ -566,7 +646,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
                             <span className="text-[9px] font-black uppercase tracking-wider text-primary">Live Transcription</span>
                         </div>
                         <span className="text-[8px] font-bold uppercase tracking-wider text-light-text-disabled">
-                            {engineType === 'local-whisper' || isDesktop ? 'On-Device AI' : 'Live Speech'}
+                            {engineType === 'cloud-web' ? 'Online Live Speech' : 'On-Device AI'}
                         </span>
                     </div>
                     <p className="text-xs leading-relaxed text-light-text-primary dark:text-dark-text-primary font-medium">

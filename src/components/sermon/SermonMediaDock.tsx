@@ -11,7 +11,6 @@ import {
     ChevronDown,
     ChevronUp,
     ExternalLink,
-    Minimize2,
     Volume2,
     WifiOff,
     Trash2,
@@ -93,6 +92,30 @@ interface SermonMediaDockProps {
 }
 
 const PLAYBACK_RATES = [1, 1.25, 1.5, 1.75, 2];
+const MEDIA_DOCK_HEIGHT_MIN = 120;
+const MEDIA_DOCK_HEIGHT_MAX = 560;
+
+function getDockHeightStorageKey(compact: boolean): string {
+    return compact ? 'parchments-media-dock-height-mini' : 'parchments-media-dock-height-desktop';
+}
+
+function clampDockVideoHeight(height: number): number {
+    const winH = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 800;
+    const viewportCap = Math.max(200, Math.min(MEDIA_DOCK_HEIGHT_MAX, Math.floor(winH * 0.62)));
+    return Math.max(MEDIA_DOCK_HEIGHT_MIN, Math.min(viewportCap, Math.round(height)));
+}
+
+function readPersistedDockHeight(compact: boolean): number {
+    const fallback = compact ? 225 : 280;
+    if (typeof window === 'undefined') return fallback;
+    try {
+        const raw = Number(localStorage.getItem(getDockHeightStorageKey(compact)));
+        if (Number.isFinite(raw) && raw >= MEDIA_DOCK_HEIGHT_MIN) {
+            return clampDockVideoHeight(raw);
+        }
+    } catch {}
+    return clampDockVideoHeight(fallback);
+}
 
 export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = false }) => {
     const { currentNote, updateCurrentNoteMetadata } = useNoteStore();
@@ -125,8 +148,11 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
     const [mediaError, setMediaError] = useState<string | null>(null);
     const [localObjectUrl, setLocalObjectUrl] = useState<string | null>(null);
     const [localIsAudioOnly, setLocalIsAudioOnly] = useState(false);
-    const [videoHeight, setVideoHeight] = useState<number>(compact ? 190 : 250);
+    const [videoHeight, setVideoHeight] = useState<number>(() => readPersistedDockHeight(compact));
+    const [isResizingVideo, setIsResizingVideo] = useState(false);
 
+    const dockContainerRef = useRef<HTMLDivElement | null>(null);
+    const resizeCleanupRef = useRef<(() => void) | null>(null);
     const ytMountRef = useRef<HTMLDivElement | null>(null);
     const ytPlayerRef = useRef<any>(null);
     const vimeoMountRef = useRef<HTMLDivElement | null>(null);
@@ -154,6 +180,67 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
     }, []);
 
     useEffect(() => () => revokePreviousBlob(), [revokePreviousBlob]);
+
+    // Sync persisted height when switching between Desktop & Mini Mode and keep clamped on window resize
+    useEffect(() => {
+        setVideoHeight(readPersistedDockHeight(compact));
+        const onWindowResize = () => {
+            setVideoHeight((cur) => clampDockVideoHeight(cur));
+        };
+        window.addEventListener('resize', onWindowResize);
+        return () => {
+            window.removeEventListener('resize', onWindowResize);
+            resizeCleanupRef.current?.();
+            resizeCleanupRef.current = null;
+        };
+    }, [compact]);
+
+    const persistDockHeight = useCallback(
+        (h: number) => {
+            const clamped = clampDockVideoHeight(h);
+            setVideoHeight(clamped);
+            try {
+                localStorage.setItem(getDockHeightStorageKey(compact), String(clamped));
+            } catch {}
+        },
+        [compact]
+    );
+
+    const handleSnap16By9 = useCallback(() => {
+        const width = dockContainerRef.current?.clientWidth || (compact ? 420 : 640);
+        const natural16x9 = Math.round((width * 9) / 16);
+        persistDockHeight(natural16x9);
+    }, [compact, persistDockHeight]);
+
+    const handleVideoResizePointerDown = useCallback(
+        (e: React.PointerEvent<HTMLDivElement>) => {
+            e.preventDefault();
+            resizeCleanupRef.current?.();
+
+            const startY = e.clientY;
+            const startH = videoHeight;
+            let latestH = startH;
+            setIsResizingVideo(true);
+
+            const onMove = (ev: PointerEvent) => {
+                latestH = clampDockVideoHeight(startH + (ev.clientY - startY));
+                setVideoHeight(latestH);
+            };
+            const finish = () => {
+                setIsResizingVideo(false);
+                persistDockHeight(latestH);
+                window.removeEventListener('pointermove', onMove);
+                window.removeEventListener('pointerup', finish);
+                window.removeEventListener('pointercancel', finish);
+                if (resizeCleanupRef.current === finish) resizeCleanupRef.current = null;
+            };
+            resizeCleanupRef.current = finish;
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', finish);
+            window.addEventListener('pointercancel', finish);
+        },
+        [videoHeight, persistDockHeight]
+    );
 
     const persistPosition = useCallback(
         (seconds: number, expectedNoteId?: string) => {
@@ -267,27 +354,20 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
 
                 const startSec = Math.max(0, Math.floor(pendingMediaSeekSeconds ?? sermonMedia.lastPositionSeconds ?? 0));
 
-                // Pre-create a `credentialless` iframe so YouTube embeds cleanly under COEP: credentialless!
+                // Let YT.Player mount cleanly without `credentialless` (YouTube rejects credentialless iframes with Error 150/153!)
                 ytMountRef.current.innerHTML = '';
-                const ytIframe = document.createElement('iframe');
-                const ytParams = new URLSearchParams({
-                    enablejsapi: '1',
-                    rel: '0',
-                    modestbranding: '1',
-                    start: String(startSec),
-                });
-                if (window.location.origin.startsWith('http')) {
-                    ytParams.set('origin', window.location.origin);
-                }
-                ytIframe.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(sermonMedia.videoId || '')}?${ytParams.toString()}`;
-                ytIframe.className = 'w-full h-full border-0';
-                ytIframe.title = 'YouTube Sermon Player';
-                ytIframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen';
-                ytIframe.allowFullscreen = true;
-                ytIframe.setAttribute('credentialless', '');
-                ytMountRef.current.appendChild(ytIframe);
-
-                ytPlayerRef.current = new YT.Player(ytIframe, {
+                ytPlayerRef.current = new YT.Player(ytMountRef.current, {
+                    host: 'https://www.youtube-nocookie.com',
+                    videoId: sermonMedia.videoId,
+                    width: '100%',
+                    height: '100%',
+                    playerVars: {
+                        rel: 0,
+                        modestbranding: 1,
+                        enablejsapi: 1,
+                        start: startSec,
+                        origin: window.location.origin.startsWith('http') ? window.location.origin : undefined,
+                    },
                     events: {
                         onReady: (ev: any) => {
                             if (cancelled) return;
@@ -365,16 +445,11 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
             .then(({ default: VimeoPlayer }) => {
                 if (cancelled || !vimeoMountRef.current) return;
                 vimeoMountRef.current.innerHTML = '';
-                const vimeoIframe = document.createElement('iframe');
-                vimeoIframe.src = `https://player.vimeo.com/video/${encodeURIComponent(sermonMedia.videoId || '')}?dnt=1`;
-                vimeoIframe.className = 'w-full h-full border-0';
-                vimeoIframe.title = 'Vimeo Sermon Player';
-                vimeoIframe.allow = 'autoplay; fullscreen; picture-in-picture';
-                vimeoIframe.allowFullscreen = true;
-                vimeoIframe.setAttribute('credentialless', '');
-                vimeoMountRef.current.appendChild(vimeoIframe);
-
-                const player = new VimeoPlayer(vimeoIframe);
+                const player = new VimeoPlayer(vimeoMountRef.current, {
+                    id: Number(sermonMedia.videoId),
+                    responsive: true,
+                    dnt: true,
+                });
                 vimeoPlayerRef.current = player;
 
                 player.on('play', () => {
@@ -932,6 +1007,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
 
     return (
         <div
+            ref={dockContainerRef}
             data-testid="sermon-media-dock"
             className="border-b border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface shrink-0"
         >
@@ -1093,7 +1169,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                         className={
                             isCollapsed
                                 ? 'h-0 overflow-hidden opacity-0 pointer-events-none'
-                                : 'relative bg-black'
+                                : `relative bg-black ${isResizingVideo ? 'pointer-events-none select-none' : ''}`
                         }
                     >
                         {mediaError ? (
@@ -1168,8 +1244,8 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                             <video
                                 ref={htmlMediaRef as React.RefObject<HTMLVideoElement>}
                                 controls
-                                style={{ maxHeight: `${videoHeight}px` }}
-                                className="w-full bg-black block mx-auto"
+                                style={{ height: `${videoHeight}px` }}
+                                className="w-full bg-black object-contain block mx-auto"
                                 onPlay={() => {
                                     setIsPlaying(true);
                                     sermonMediaBus.notifyPlaybackStarted('sermon-media');
@@ -1219,8 +1295,8 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                                     ref={htmlMediaRef as React.RefObject<HTMLVideoElement>}
                                     src={activeHtmlSrc}
                                     controls
-                                    style={{ maxHeight: `${videoHeight}px` }}
-                                    className="w-full bg-black block mx-auto"
+                                    style={{ height: `${videoHeight}px` }}
+                                    className="w-full bg-black object-contain block mx-auto"
                                     onPlay={() => {
                                         setIsPlaying(true);
                                         setMediaError(null);
@@ -1313,16 +1389,22 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                             >
                                 {playbackRate}x
                             </button>
-                            {!isCollapsed && !isHtmlAudioOnly && !mediaError && sermonMedia.type !== 'external-stopwatch' && (
-                                <button
-                                    type="button"
-                                    onClick={() => setVideoHeight((h) => (h >= 280 ? 170 : h + 55))}
-                                    className="px-1.5 py-0.5 rounded border border-light-border dark:border-dark-border text-[10px] font-bold text-light-text-secondary dark:text-dark-text-secondary hover:text-primary cursor-pointer"
-                                    title="Cycle video dock height"
-                                >
-                                    <Minimize2 size={11} />
-                                </button>
-                            )}
+                            {!isCollapsed &&
+                                !isHtmlAudioOnly &&
+                                !mediaError &&
+                                sermonMedia.type !== 'external-stopwatch' &&
+                                sermonMedia.type !== 'sermonaudio' &&
+                                sermonMedia.type !== 'spotify' && (
+                                    <button
+                                        type="button"
+                                        data-testid="sermon-media-fit-16-9-btn"
+                                        onClick={handleSnap16By9}
+                                        className="px-1.5 py-0.5 rounded border border-light-border dark:border-dark-border text-[9px] font-mono font-bold text-light-text-secondary dark:text-dark-text-secondary hover:border-primary hover:text-primary cursor-pointer"
+                                        title="Snap video player to natural 16:9 aspect ratio"
+                                    >
+                                        16:9
+                                    </button>
+                                )}
                             {(sermonMedia.url || sermonMedia.localPath) && (
                                 <button
                                     type="button"
@@ -1335,6 +1417,37 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                             )}
                         </div>
                     </div>
+
+                    {/* Smooth Iframe-Safe Drag Resize Handle separating Watch & Study from Note Editor */}
+                    {!isCollapsed &&
+                        !isHtmlAudioOnly &&
+                        !mediaError &&
+                        sermonMedia.type !== 'external-stopwatch' &&
+                        sermonMedia.type !== 'sermonaudio' &&
+                        sermonMedia.type !== 'spotify' && (
+                            <div
+                                role="separator"
+                                aria-orientation="horizontal"
+                                aria-label="Resize sermon video height"
+                                data-testid="sermon-media-resize-handle"
+                                onPointerDown={handleVideoResizePointerDown}
+                                onDoubleClick={handleSnap16By9}
+                                title="Drag to resize video · Double-click to fit 16:9"
+                                className={`h-2 w-full flex items-center justify-center cursor-row-resize touch-none border-t border-light-border/60 dark:border-dark-border/60 transition-colors group ${
+                                    isResizingVideo
+                                        ? 'bg-primary/25'
+                                        : 'bg-light-surface dark:bg-dark-surface hover:bg-primary/15'
+                                }`}
+                            >
+                                <div
+                                    className={`w-12 h-1 rounded-full transition-colors ${
+                                        isResizingVideo
+                                            ? 'bg-primary'
+                                            : 'bg-light-text-disabled/50 group-hover:bg-primary/80'
+                                    }`}
+                                />
+                            </div>
+                        )}
                 </div>
             )}
         </div>

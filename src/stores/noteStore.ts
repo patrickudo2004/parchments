@@ -401,7 +401,49 @@ function orderTabsPinnedFirst(openTabIds: string[], pinnedTabIds: string[]): str
 const initialIsLocalMode = savedStorageFoundation === 'local' ? !autoSandboxInit : false;
 const initialPersistedTabs = loadPersistedTabs(initialIsLocalMode);
 
-export const useNoteStore = create<NoteStore>((set, get) => ({
+export const useNoteStore = create<NoteStore>((set, get) => {
+    /**
+     * Reconciles persisted local tabs against freshly scanned `localFiles` and automatically
+     * re-opens the previously active tab (or first valid open tab) so PC sleep/wake or restart
+     * never drops Local Folder users onto a blank screen in Mini Mode or Desktop Mode.
+     */
+    const restoreLocalActiveTab = async () => {
+        const { localFiles, currentNote, openTabIds, pinnedTabIds } = get();
+        const persisted = loadPersistedTabs(true);
+        const existingFileIds = new Set(
+            localFiles.filter((f) => f.kind === 'file').map((f) => f.id)
+        );
+        const rawOpen = openTabIds.length > 0 ? openTabIds : persisted.openTabIds;
+        const rawPinned = pinnedTabIds.length > 0 ? pinnedTabIds : persisted.pinnedTabIds;
+        const validPinned = rawPinned.filter((id) => existingFileIds.has(id));
+        const validOpen = orderTabsPinnedFirst(
+            rawOpen.filter((id) => existingFileIds.has(id)),
+            validPinned
+        );
+
+        set({ openTabIds: validOpen, pinnedTabIds: validPinned });
+
+        if (!currentNote) {
+            const targetId =
+                (persisted.activeTabId && existingFileIds.has(persisted.activeTabId)
+                    ? persisted.activeTabId
+                    : null) ||
+                validOpen[0] ||
+                null;
+
+            if (targetId) {
+                const targetFile = localFiles.find((f) => f.id === targetId && f.kind === 'file');
+                if (targetFile) {
+                    await get().openLocalFile(targetFile);
+                    return;
+                }
+            }
+        }
+
+        persistTabs(true, validOpen, validPinned, get().currentNote?.id || null);
+    };
+
+    return {
     currentNote: null,
     notes: [],
     folders: [],
@@ -510,6 +552,9 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
             let nextCurrent = currentNote;
             if (!nextCurrent && persisted.activeTabId && existingIds.has(persisted.activeTabId)) {
                 nextCurrent = notes.find((n) => n.id === persisted.activeTabId) || null;
+            }
+            if (!nextCurrent && validOpen.length > 0) {
+                nextCurrent = notes.find((n) => n.id === validOpen[0]) || null;
             }
             if (nextCurrent && !validOpen.includes(nextCurrent.id)) {
                 validOpen.push(nextCurrent.id);
@@ -1892,6 +1937,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
 
             // Canonical scan (populates localFiles with stable UUIDs and ingests plan.json)
             await get().refreshLocalFiles(true);
+            await restoreLocalActiveTab();
 
             // Auto-reveal left sidebar on folder connection
             useUIStore.getState().openLeftSidebar('files');
@@ -1971,6 +2017,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                 });
                 await get().refreshLocalFiles(true);
                 await get().flushWorkspaceLockBuffer();
+                await restoreLocalActiveTab();
                 useUIStore.getState().openLeftSidebar('files');
                 useUIStore.getState().showToast(`Reconnected '${handle.name}'`, 'success');
                 return;
@@ -2001,6 +2048,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                 });
                 await get().refreshLocalFiles(true);
                 await get().flushWorkspaceLockBuffer();
+                await restoreLocalActiveTab();
                 useUIStore.getState().openLeftSidebar('files');
                 useUIStore.getState().showToast(`Reconnected phone folder '${handle.name}'`, 'success');
                 return;
@@ -2042,6 +2090,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                         });
                         await get().refreshLocalFiles(true);
                         await get().flushWorkspaceLockBuffer();
+                        await restoreLocalActiveTab();
                         useUIStore.getState().openLeftSidebar('files');
                         useUIStore.getState().showToast(`Reconnected '${handle.name}'`, 'success');
                         return;
@@ -2070,6 +2119,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
         const isDesktopTauri = checkIsTauri();
 
         if (isDesktopTauri && savedFoundation === 'local' && savedPath) {
+            set({ isLoading: true });
             try {
                 const handle: FileSystemDirectoryHandle = {
                     kind: 'directory',
@@ -2085,17 +2135,21 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                     hasStudyspace: true
                 });
                 await get().refreshLocalFiles(true);
+                await restoreLocalActiveTab();
                 console.log(`[NoteStore] Auto-reconnected Tauri local folder: ${handle.name} (${savedPath})`);
                 return;
             } catch (err) {
                 console.warn('[NoteStore] Failed to auto-reconnect Tauri local folder:', err);
                 set({ needsLocalReconnect: true, hasStudyspace: false });
                 return;
+            } finally {
+                set({ isLoading: false });
             }
         }
 
         // 2. Capacitor Mobile App: auto-reconnect saved phone folder (Documents/Parchments or External fallback)
         if (checkIsCapacitor() && savedFoundation === 'local') {
+            set({ isLoading: true });
             try {
                 const handle = await fileSystem.openDirectory();
                 if (handle.path) {
@@ -2110,6 +2164,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                     hasStudyspace: true
                 });
                 await get().refreshLocalFiles(true);
+                await restoreLocalActiveTab();
                 console.log(`[NoteStore] Auto-reconnected Capacitor phone folder: ${handle.name}`);
                 return;
             } catch (err) {
@@ -2122,6 +2177,8 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                     hasStudyspace: false
                 });
                 return;
+            } finally {
+                set({ isLoading: false });
             }
         }
 
@@ -2135,6 +2192,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                 if (savedFoundation === 'local' && !autoSandbox) {
                     const perm = await queryDirectoryPermission(savedRawHandle, 'readwrite');
                     if (perm === 'granted') {
+                        set({ isLoading: true });
                         try {
                             const handle: FileSystemDirectoryHandle = {
                                 kind: 'directory',
@@ -2151,11 +2209,14 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                                 hasStudyspace: true
                             });
                             await get().refreshLocalFiles(true);
+                            await restoreLocalActiveTab();
                             console.log(`[NoteStore] Auto-restored Web local folder '${folderName}' with ${get().localFiles.length} items`);
                             return;
                         } catch (err) {
                             console.warn('[NoteStore] Cached web handle became invalid:', err);
                             await clearPersistedDirectoryHandle();
+                        } finally {
+                            set({ isLoading: false });
                         }
                     } else {
                         // Browser requires 1 user-gesture click to re-grant permission after full browser restart
@@ -3143,4 +3204,5 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
             get().loadNotes();
         }
     },
-}));
+    };
+});

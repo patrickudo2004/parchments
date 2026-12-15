@@ -26,6 +26,7 @@ import {
     Volume2,
     Pause,
     FileStack,
+    FolderOpen,
 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/lib/db';
@@ -109,7 +110,14 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
     const {
         currentNote,
         notes,
-        setCurrentNote,
+        localFiles,
+        isLocalMode,
+        openTabIds,
+        openNoteTab,
+        needsLocalReconnect,
+        lastLocalFolderName,
+        reconnectLocalFolder,
+        isLoading: isNotesLoading,
         createNoteFromTemplate,
         updateCurrentNoteMetadata,
         hasStudyspace,
@@ -651,10 +659,61 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
         window.addEventListener('pointercancel', cleanup);
     };
 
-    const recentNotes = useMemo(
-        () => [...notes].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 8),
-        [notes]
+    const cleanMiniNoteTitle = useCallback((rawName: string) => {
+        const stripped = (rawName || '')
+            .replace(/\.(html|htm|txt|md|markdown|mdown|mkdn|webm|mp4|m4a|mp3|ogg|wav)$/i, '')
+            .trim();
+        return stripped || 'Untitled Note';
+    }, []);
+
+    // Open workspace tabs (works identically in Local Folder Mode AND Browser Database Mode!)
+    const openMiniTabs = useMemo<Array<{ id: string; title: string }>>(() => {
+        const list: Array<{ id: string; title: string }> = [];
+        for (const id of openTabIds) {
+            if (isLocalMode) {
+                const lf = localFiles.find((f) => f.id === id && f.kind === 'file');
+                const matchedCurrent = currentNote?.id === id ? currentNote : null;
+                if (!lf && !matchedCurrent) continue;
+                list.push({
+                    id,
+                    title: matchedCurrent?.title || cleanMiniNoteTitle(lf?.name || ''),
+                });
+            } else {
+                const n = notes.find((item) => item.id === id) || (currentNote?.id === id ? currentNote : null);
+                if (!n) continue;
+                list.push({
+                    id,
+                    title: (currentNote?.id === id ? currentNote.title : n.title) || 'Untitled Note',
+                });
+            }
+        }
+        return list;
+    }, [openTabIds, isLocalMode, localFiles, notes, currentNote, cleanMiniNoteTitle]);
+
+    // Recent / Folder notes (excludes items already displayed under Open Tabs)
+    const recentNotes = useMemo<Array<{ id: string; title: string }>>(() => {
+        const openSet = new Set(openMiniTabs.map((t) => t.id));
+        if (isLocalMode) {
+            return localFiles
+                .filter((f) => f.kind === 'file' && !openSet.has(f.id))
+                .slice(0, 10)
+                .map((f) => ({ id: f.id, title: cleanMiniNoteTitle(f.name) }));
+        }
+        return [...notes]
+            .filter((n) => !openSet.has(n.id))
+            .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+            .slice(0, 8)
+            .map((n) => ({ id: n.id, title: n.title || 'Untitled Note' }));
+    }, [isLocalMode, localFiles, notes, openMiniTabs, cleanMiniNoteTitle]);
+
+    const resumeCandidates = useMemo(
+        () => [...openMiniTabs, ...recentNotes].slice(0, 5),
+        [openMiniTabs, recentNotes]
     );
+
+    const isRestoringActiveNote =
+        !currentNote &&
+        (isNotesLoading || (isLocalMode && hasStudyspace && !needsLocalReconnect && localFiles.length === 0 && openTabIds.length > 0));
 
     // SHADE / PILL COLLAPSE VIEW
     if (miniShaded) {
@@ -759,17 +818,64 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                                     <span>New Sermon Note</span>
                                 </button>
                                 <div className="border-t border-light-border dark:border-dark-border my-1" />
-                                <p className="px-2 py-0.5 text-[10px] font-black uppercase tracking-widest opacity-50">Recent Notes</p>
+                                {isLocalMode && needsLocalReconnect && (
+                                    <button
+                                        type="button"
+                                        data-testid="mini-picker-reconnect-btn"
+                                        onClick={() => {
+                                            setShowNotePicker(false);
+                                            void reconnectLocalFolder();
+                                        }}
+                                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-300 hover:bg-amber-500/25 text-xs font-bold cursor-pointer"
+                                    >
+                                        <FolderOpen size={13} className="shrink-0" />
+                                        <span className="truncate">Reconnect {lastLocalFolderName || 'Local Folder'}</span>
+                                    </button>
+                                )}
+                                {openMiniTabs.length > 0 && (
+                                    <>
+                                        <p className="px-2 py-0.5 text-[10px] font-black uppercase tracking-widest opacity-50">
+                                            Open Tabs ({openMiniTabs.length})
+                                        </p>
+                                        <div className="max-h-36 overflow-y-auto space-y-0.5">
+                                            {openMiniTabs.map((t) => (
+                                                <button
+                                                    key={`tab-${t.id}`}
+                                                    type="button"
+                                                    data-testid={`mini-picker-tab-${t.id}`}
+                                                    onClick={() => {
+                                                        void openNoteTab(t.id);
+                                                        setShowNotePicker(false);
+                                                    }}
+                                                    className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left text-xs truncate cursor-pointer ${
+                                                        currentNote?.id === t.id
+                                                            ? 'bg-primary/10 text-primary font-bold'
+                                                            : 'hover:bg-light-background dark:hover:bg-dark-background'
+                                                    }`}
+                                                >
+                                                    <FileText size={12} className="shrink-0 text-primary opacity-80" />
+                                                    <span className="truncate">{t.title}</span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                        <div className="border-t border-light-border dark:border-dark-border my-1" />
+                                    </>
+                                )}
+                                <p className="px-2 py-0.5 text-[10px] font-black uppercase tracking-widest opacity-50">
+                                    {isLocalMode ? 'Folder Notes' : 'Recent Notes'}
+                                </p>
                                 <div className="max-h-48 overflow-y-auto space-y-0.5">
                                     {recentNotes.length === 0 ? (
-                                        <p className="px-2 py-2 text-xs opacity-60 italic">No notes yet</p>
+                                        <p className="px-2 py-2 text-xs opacity-60 italic">
+                                            {openMiniTabs.length > 0 ? 'All notes are in Open Tabs above' : 'No notes yet'}
+                                        </p>
                                     ) : (
                                         recentNotes.map((n) => (
                                             <button
                                                 key={n.id}
                                                 type="button"
                                                 onClick={() => {
-                                                    setCurrentNote(n);
+                                                    void openNoteTab(n.id);
                                                     setShowNotePicker(false);
                                                 }}
                                                 className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left text-xs truncate cursor-pointer ${
@@ -1316,6 +1422,14 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                 <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
                     {currentNote ? (
                         <EditorContainer />
+                    ) : isRestoringActiveNote ? (
+                        <div
+                            data-testid="mini-restoring-note"
+                            className="h-full flex flex-col items-center justify-center p-6 text-center gap-2.5 text-light-text-secondary dark:text-dark-text-secondary"
+                        >
+                            <Loader2 size={22} className="animate-spin text-primary" />
+                            <p className="text-xs font-bold">Restoring your study note…</p>
+                        </div>
                     ) : (
                         <div className="h-full flex flex-col items-center justify-center p-6 text-center space-y-4">
                             <div className="w-12 h-12 rounded-2xl bg-primary/12 border border-primary/25 flex items-center justify-center text-primary">
@@ -1328,6 +1442,17 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                                 </p>
                             </div>
                             <div className="flex flex-wrap items-center justify-center gap-2">
+                                {isLocalMode && needsLocalReconnect && (
+                                    <button
+                                        type="button"
+                                        data-testid="mini-empty-reconnect-btn"
+                                        onClick={() => void reconnectLocalFolder()}
+                                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 text-xs font-black uppercase tracking-wider hover:bg-amber-500/25 cursor-pointer"
+                                    >
+                                        <FolderOpen size={14} />
+                                        <span>Reconnect {lastLocalFolderName || 'Folder'}</span>
+                                    </button>
+                                )}
                                 <button
                                     type="button"
                                     data-testid="mini-empty-new-sermon-btn"
@@ -1350,14 +1475,19 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                                     <span>Watch Sermon</span>
                                 </button>
                             </div>
-                            {recentNotes.length > 0 && (
-                                <div className="w-full max-w-xs pt-2 border-t border-light-border dark:border-dark-border space-y-1 text-left">
-                                    <p className="text-[10px] font-black uppercase tracking-widest opacity-50">Resume Recent</p>
-                                    {recentNotes.slice(0, 3).map((n) => (
+                            {resumeCandidates.length > 0 && (
+                                <div
+                                    data-testid="mini-resume-recent-list"
+                                    className="w-full max-w-xs pt-2 border-t border-light-border dark:border-dark-border space-y-1 text-left"
+                                >
+                                    <p className="text-[10px] font-black uppercase tracking-widest opacity-50">
+                                        {openMiniTabs.length > 0 ? 'Resume Open / Recent' : 'Resume Recent'}
+                                    </p>
+                                    {resumeCandidates.slice(0, 4).map((n) => (
                                         <button
                                             key={n.id}
                                             type="button"
-                                            onClick={() => setCurrentNote(n)}
+                                            onClick={() => void openNoteTab(n.id)}
                                             className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-light-surface dark:hover:bg-dark-surface text-xs font-semibold cursor-pointer"
                                         >
                                             <span className="truncate">{n.title}</span>

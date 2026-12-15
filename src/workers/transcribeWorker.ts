@@ -613,10 +613,15 @@ self.addEventListener('message', async (event: MessageEvent) => {
 
     // 6. Batch Full-Recording Transcription / Re-Transcribe (Voice Notes — Adaptive VAD, ZERO 30s truncation!)
     try {
-        const spec = TIER_SPECS[tier];
+        const friendlyTier =
+            tier === 'whisper-small-global'
+                ? 'Global Accents Studio'
+                : tier === 'moonshine-fast'
+                    ? 'Moonshine Fast AI'
+                    : 'Bundled Instant AI';
         self.postMessage({
             status: 'loading',
-            message: `Initializing ${tier === 'whisper-small-global' ? 'Global Accents Studio' : tier === 'moonshine-fast' ? 'Moonshine Fast' : 'Bundled Offline'} AI...`,
+            message: `Initializing ${friendlyTier}...`,
         });
 
         const rawInput = audioBlob || audioData;
@@ -630,7 +635,7 @@ self.addEventListener('message', async (event: MessageEvent) => {
                     status: 'transcribing',
                     message: totalSegs > 1
                         ? `Transcribing segment ${segIdx} of ${totalSegs}...`
-                        : `Transcribing with ${spec.tier}...`,
+                        : `Transcribing with ${friendlyTier}...`,
                 });
             },
             (progressData: any) => {

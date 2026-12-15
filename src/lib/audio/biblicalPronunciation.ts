@@ -472,6 +472,7 @@ export function normalizeTextForBiblicalTTS(rawText: string, options: TtsNormali
 
     text = text
         .replace(/\s+([,.;:!?])/g, '$1')
+        .replace(/\.{4,}/g, '...')
         .replace(/([,;:])(?=[A-Za-z])/g, '$1 ')
         .replace(/\s{2,}/g, ' ')
         .trim();
@@ -551,9 +552,10 @@ export function prepareSermonNoteForTTS(
         }
     }
 
-    if (typeof document !== 'undefined') {
-        const container = document.createElement('div');
-        container.innerHTML = html || '';
+    if (typeof DOMParser !== 'undefined') {
+        // Parse inside an inert document (never active DOM `innerHTML`) so note HTML can never execute inline handlers or fetch resources!
+        const parsedDoc = new DOMParser().parseFromString(html || '', 'text/html');
+        const container = parsedDoc.body;
 
         container.querySelectorAll('[data-sermon-timestamp], [data-doc-ref]').forEach((chip) => chip.remove());
 
@@ -562,6 +564,9 @@ export function prepareSermonNoteForTTS(
 
         blocks.forEach((el) => {
             if (el.closest('blockquote') && el.tagName !== 'BLOCKQUOTE') return;
+            // TipTap/ProseMirror serializes list items as `<li><p>...</p></li>` — skip wrapper `<li>`
+            // containing block children so list items are NEVER spoken twice!
+            if (el.tagName === 'LI' && el.querySelector('p, h1, h2, h3, h4, blockquote, li')) return;
             if (visited.has(el)) return;
             visited.add(el);
 

@@ -61,6 +61,7 @@ export const OfflinePacksPromptModal: React.FC = () => {
         piperDownloadingVoiceId,
         piperDownloadProgress,
         piperDownloadLabel,
+        piperError,
         kokoroPackStatus,
     } = useAudioBibleStore();
 
@@ -106,6 +107,7 @@ export const OfflinePacksPromptModal: React.FC = () => {
             }
             // Wait until onboarding is done (don't stack on top of first-launch storage picker)
             const hasOnboarded =
+                Boolean(localStorage.getItem('parchments-storage-foundation')) ||
                 localStorage.getItem('parchments_has_seen_onboarding') === 'true' ||
                 Boolean(localStorage.getItem('parchments_storage_choice'));
             if (!hasOnboarded) return;
@@ -295,6 +297,12 @@ export const OfflinePacksPromptModal: React.FC = () => {
                                     {piperDownloadLabel} ({piperDownloadProgress}%)
                                 </p>
                             </div>
+                        )}
+
+                        {piperError && (
+                            <p data-testid="offline-setup-piper-error" className="text-[11px] font-semibold text-red-500">
+                                {piperError}
+                            </p>
                         )}
 
                         {!hasPiperInstalled && (

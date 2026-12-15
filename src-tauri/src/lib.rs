@@ -414,13 +414,36 @@ fn set_window_opacity(
     }
 }
 
+const ALLOWED_MEDIA_AND_DOC_EXTS: &[&str] = &[
+    "mp4", "m4v", "webm", "mov", "mkv", "avi", "wmv",
+    "mp3", "m4a", "aac", "wav", "ogg", "opus", "flac",
+    "pdf", "epub", "fb2", "docx", "odt", "pptx", "odp", "txt", "md", "rtf", "html", "htm",
+    "xlsx", "csv", "tsv",
+    "png", "jpg", "jpeg", "webp", "svg", "gif", "bmp", "avif",
+];
+
+fn validate_allowed_media_or_doc_path(path: &str) -> Result<std::path::PathBuf, String> {
+    let raw = std::path::PathBuf::from(path);
+    let canonical = std::fs::canonicalize(&raw)
+        .map_err(|_| "Selected file does not exist".to_string())?;
+    if !canonical.is_file() {
+        return Err("Selected path is not a file".into());
+    }
+    let ext = canonical
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !ALLOWED_MEDIA_AND_DOC_EXTS.contains(&ext.as_str()) {
+        return Err("Unsupported media or study document file extension".into());
+    }
+    Ok(canonical)
+}
+
 /// Grants Tauri assetProtocol & fs read access to a user-selected local media/book file on any drive.
 #[tauri::command]
 fn allow_media_file(app: tauri::AppHandle, path: String) -> Result<bool, String> {
-    let p = std::path::PathBuf::from(&path);
-    if !p.exists() || !p.is_file() {
-        return Err("Selected file does not exist".into());
-    }
+    let p = validate_allowed_media_or_doc_path(&path)?;
     app.asset_protocol_scope()
         .allow_file(&p)
         .map_err(|e| format!("Failed to grant asset scope: {}", e))?;
@@ -431,25 +454,7 @@ fn allow_media_file(app: tauri::AppHandle, path: String) -> Result<bool, String>
 /// Opens a local sermon media/document file in the OS default player/viewer (fallback for unsupported codecs).
 #[tauri::command]
 fn open_local_file_externally(path: String) -> Result<(), String> {
-    let p = std::path::PathBuf::from(&path);
-    if !p.exists() || !p.is_file() {
-        return Err("File not found".into());
-    }
-    let ext = p
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|s| s.to_ascii_lowercase())
-        .unwrap_or_default();
-    const ALLOWED_EXTS: &[&str] = &[
-        "mp4", "m4v", "webm", "mov", "mkv", "avi", "wmv",
-        "mp3", "m4a", "aac", "wav", "ogg", "opus", "flac",
-        "pdf", "epub", "fb2", "docx", "odt", "pptx", "odp", "txt", "md", "rtf", "html", "htm",
-        "xlsx", "csv", "tsv",
-        "png", "jpg", "jpeg", "webp", "svg", "gif", "bmp", "avif",
-    ];
-    if !ALLOWED_EXTS.contains(&ext.as_str()) {
-        return Err("Unsupported file extension for external open".into());
-    }
+    let p = validate_allowed_media_or_doc_path(&path)?;
 
     #[cfg(target_os = "windows")]
     let result = std::process::Command::new("explorer.exe").arg(&p).spawn();
@@ -461,19 +466,63 @@ fn open_local_file_externally(path: String) -> Result<(), String> {
     result.map(|_| ()).map_err(|e| e.to_string())
 }
 
+fn is_forbidden_rss_host(host: &str) -> bool {
+    let h = host.trim().trim_matches(|c| c == '[' || c == ']').to_ascii_lowercase();
+    if h.is_empty() || h == "localhost" || h.ends_with(".localhost") || h.ends_with(".local") || h.ends_with(".internal") {
+        return true;
+    }
+    if let Ok(ip) = h.parse::<std::net::IpAddr>() {
+        return match ip {
+            std::net::IpAddr::V4(v4) => {
+                v4.is_loopback()
+                    || v4.is_private()
+                    || v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_broadcast()
+                    || v4.is_multicast()
+            }
+            std::net::IpAddr::V6(v6) => {
+                v6.is_loopback()
+                    || v6.is_unspecified()
+                    || v6.is_multicast()
+                    || (v6.segments()[0] & 0xfe00) == 0xfc00
+                    || (v6.segments()[0] & 0xffc0) == 0xfe80
+            }
+        };
+    }
+    false
+}
+
 /// Fetches a public HTTPS Podcast RSS feed or iTunes Lookup JSON without browser CORS blocks.
 #[tauri::command]
 async fn fetch_rss_feed(url: String) -> Result<String, String> {
     let trimmed = url.trim();
-    if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
+    let parsed = reqwest::Url::parse(trimmed).map_err(|_| "Invalid feed URL".to_string())?;
+    if parsed.scheme() != "https" && parsed.scheme() != "http" {
         return Err("Only HTTP(S) feed URLs are allowed".into());
+    }
+    let host = parsed.host_str().unwrap_or("");
+    if is_forbidden_rss_host(host) {
+        return Err("Local or private network feed URLs are not allowed".into());
     }
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(12))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 {
+                return attempt.error("Too many redirects");
+            }
+            let next_url = attempt.url();
+            if (next_url.scheme() != "https" && next_url.scheme() != "http")
+                || is_forbidden_rss_host(next_url.host_str().unwrap_or(""))
+            {
+                return attempt.error("Redirect target blocked");
+            }
+            attempt.follow()
+        }))
         .user_agent("Parchments/0.3.0")
         .build()
         .map_err(|e| e.to_string())?;
-    let resp = client.get(trimmed).send().await.map_err(|e| e.to_string())?;
+    let resp = client.get(parsed).send().await.map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
         return Err(format!("HTTP {}", resp.status()));
     }

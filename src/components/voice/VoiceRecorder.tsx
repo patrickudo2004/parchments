@@ -183,6 +183,8 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
     };
 
     const startRecording = async () => {
+        let acquiredStream: MediaStream | null = null;
+        let acquiredAudioCtx: AudioContext | null = null;
         try {
             const audioStream = await navigator.mediaDevices.getUserMedia({
                 audio: {
@@ -191,11 +193,13 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
                     autoGainControl: true,
                 }
             });
+            acquiredStream = audioStream;
             setStream(audioStream);
 
             // Web Audio setup for audio visualizer & live PCM audio tap
             const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
             const audioContext = new AudioContextClass();
+            acquiredAudioCtx = audioContext;
             if (audioContext.state === 'suspended') {
                 await audioContext.resume();
             }
@@ -336,6 +340,18 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
             }, 1000);
 
         } catch (err) {
+            if (scriptProcessorRef.current) {
+                try { scriptProcessorRef.current.disconnect(); } catch {}
+                scriptProcessorRef.current = null;
+            }
+            if (acquiredAudioCtx) {
+                acquiredAudioCtx.close().catch(() => {});
+                if (audioContextRef.current === acquiredAudioCtx) audioContextRef.current = null;
+            }
+            if (acquiredStream) {
+                acquiredStream.getTracks().forEach((track) => track.stop());
+                setStream(null);
+            }
             console.error('[VoiceRecorder] Error accessing microphone:', err);
             setAlertMessage('Could not access microphone. Please allow microphone permissions in your system settings.');
             setIsAlertOpen(true);
@@ -392,7 +408,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
         }
     };
 
-    const stopRecordingAsync = (): Promise<Blob> => {
+    const stopRecordingAsync = (discard = false): Promise<Blob> => {
         return new Promise((resolve) => {
             isRecordingRef.current = false;
 
@@ -418,18 +434,22 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
                 recognitionRef.current = null;
             }
 
-            // Flush & AWAIT trailing speech utterance so final words on Stop/Save are NEVER chopped off!
-            const inputRate = audioContextRef.current?.sampleRate || 16000;
-            const trailing = vadBufferRef.current?.flushRemaining() || null;
-            if (trailing) {
-                void dispatchVadChunk(trailing, inputRate);
+            if (!discard) {
+                // Flush & AWAIT trailing speech utterance so final words on Stop/Save are NEVER chopped off!
+                const inputRate = audioContextRef.current?.sampleRate || 16000;
+                const trailing = vadBufferRef.current?.flushRemaining() || null;
+                if (trailing) {
+                    void dispatchVadChunk(trailing, inputRate);
+                }
+            } else {
+                vadBufferRef.current?.reset();
             }
 
             const recorder = mediaRecorderRef.current;
             const mimeType = selectedMimeRef.current?.mimeType || 'audio/webm';
 
             const finish = async () => {
-                if (pendingJobsRef.current.size > 0) {
+                if (!discard && pendingJobsRef.current.size > 0) {
                     await Promise.allSettled(Array.from(pendingJobsRef.current));
                 }
                 if (audioContextRef.current) {
@@ -440,7 +460,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
                     stream.getTracks().forEach(track => track.stop());
                     setStream(null);
                 }
-                const blob = new Blob(chunksRef.current, { type: mimeType });
+                const blob = discard ? new Blob([], { type: mimeType }) : new Blob(chunksRef.current, { type: mimeType });
                 resolve(blob);
             };
 
@@ -492,7 +512,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSave, onCancel, 
     const handleCancel = () => {
         isRecordingRef.current = false;
         if (status === 'recording' || status === 'paused') {
-            stopRecording();
+            void stopRecordingAsync(true);
         }
 
         setStatus('idle');

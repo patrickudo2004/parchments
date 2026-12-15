@@ -1252,7 +1252,9 @@ export const BibleReader: React.FC<BibleReaderProps> = ({ isIndependent = false,
                     data-testid="audio-follow-again-pill"
                     onClick={() => {
                         setAudioScrollYielded(false);
-                        const el = contentRef.current?.querySelector(`#verse-${audioVerse}`);
+                        const el =
+                            contentRef.current?.querySelector(`#verse-${audioVerse}`) ||
+                            contentRef.current?.querySelector(`[data-testid="bible-paragraph-verse-${audioVerse}"]`);
                         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     }}
                     className="absolute bottom-24 right-4 z-30 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-dark-surface text-white border border-primary/50 shadow-xl text-[11px] font-bold hover:border-primary cursor-pointer"

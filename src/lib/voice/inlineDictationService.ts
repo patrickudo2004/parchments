@@ -34,6 +34,9 @@ class InlineDictationService {
     private scriptProcessor: ScriptProcessorNode | null = null;
     private vadBuffer: AdaptiveVadUtteranceBuffer | null = null;
     private speechRecognition: any = null;
+    private browserSpeechEndResolver: (() => void) | null = null;
+    private browserSpeechGotFinalOnStop = false;
+    private startSeq = 0;
     private pendingTranscriptions: Set<Promise<void>> = new Set();
     private lastTranscribedText = '';
     private activeTier: TranscriptionTier = 'bundled-tiny';
@@ -122,12 +125,15 @@ class InlineDictationService {
                 for (let i = event.resultIndex; i < event.results.length; i++) {
                     const text = String(event.results[i][0]?.transcript || '');
                     if (event.results[i].isFinal) {
+                        if (!this.isDictating) this.browserSpeechGotFinalOnStop = true;
                         this.insertProcessedText(text, false);
                     } else {
                         interim += text;
                     }
                 }
-                this.emitActivity('listening', interim.trim(), 'Online Live Speech');
+                if (this.isDictating) {
+                    this.emitActivity('listening', interim.trim(), 'Online Live Speech');
+                }
             };
             rec.onerror = (ev: any) => {
                 if (ev?.error === 'no-speech' || ev?.error === 'aborted') return;
@@ -142,6 +148,12 @@ class InlineDictationService {
                 }
             };
             rec.onend = () => {
+                if (this.browserSpeechEndResolver) {
+                    const res = this.browserSpeechEndResolver;
+                    this.browserSpeechEndResolver = null;
+                    res();
+                    return;
+                }
                 // Auto-restart continuous session if user hasn't clicked Stop
                 if (this.isDictating && this.speechRecognition === rec) {
                     try {
@@ -199,9 +211,13 @@ class InlineDictationService {
     }
 
     private async startOfflineMicCapture(editor: Editor): Promise<boolean> {
+        const mySeq = ++this.startSeq;
         const tierLabel = this.getTierLabel(this.activeTier);
         this.emitActivity('listening', '', tierLabel);
         this.notify(true);
+
+        let acquiredStream: MediaStream | null = null;
+        let acquiredAudioCtx: AudioContext | null = null;
 
         try {
             streamingTranscriber.prewarm(this.activeTier);
@@ -213,11 +229,24 @@ class InlineDictationService {
                     autoGainControl: true,
                 },
             });
+            acquiredStream = stream;
+
+            if (!this.isDictating || mySeq !== this.startSeq) {
+                stream.getTracks().forEach((t) => t.stop());
+                return false;
+            }
 
             const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
             const audioContext = new AudioContextClass();
+            acquiredAudioCtx = audioContext;
             if (audioContext.state === 'suspended') {
                 await audioContext.resume();
+            }
+
+            if (!this.isDictating || mySeq !== this.startSeq) {
+                stream.getTracks().forEach((t) => t.stop());
+                audioContext.close().catch(() => {});
+                return false;
             }
 
             const source = audioContext.createMediaStreamSource(stream);
@@ -251,6 +280,12 @@ class InlineDictationService {
             this.notify(true);
             return true;
         } catch (err: any) {
+            if (acquiredStream && acquiredStream !== this.mediaStream) {
+                acquiredStream.getTracks().forEach((t) => t.stop());
+            }
+            if (acquiredAudioCtx && acquiredAudioCtx !== this.audioContext) {
+                acquiredAudioCtx.close().catch(() => {});
+            }
             console.error('[InlineDictation] Failed to access microphone:', err);
             const message =
                 err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError'
@@ -321,6 +356,45 @@ class InlineDictationService {
 
     public async stop(): Promise<void> {
         if (!this.isDictating) return;
+        this.startSeq += 1;
+
+        // If Online Browser Speech is active, wait briefly for its final `onresult`/`onend` (up to 450ms)
+        // and fall back to committing any pending interim text so final dictated phrases are NEVER dropped!
+        if (this.speechRecognition) {
+            const rec = this.speechRecognition;
+            const pendingInterim = this.currentInterim.trim();
+            this.speechRecognition = null;
+            this.isDictating = false;
+            this.browserSpeechGotFinalOnStop = false;
+
+            await new Promise<void>((resolve) => {
+                let done = false;
+                const finish = () => {
+                    if (done) return;
+                    done = true;
+                    window.clearTimeout(timer);
+                    if (this.browserSpeechEndResolver === finish) {
+                        this.browserSpeechEndResolver = null;
+                    }
+                    resolve();
+                };
+                this.browserSpeechEndResolver = finish;
+                const timer = window.setTimeout(finish, 450);
+                try {
+                    rec.stop();
+                } catch {
+                    finish();
+                }
+            });
+
+            if (!this.browserSpeechGotFinalOnStop && pendingInterim) {
+                this.insertProcessedText(pendingInterim, false);
+            }
+
+            this.cleanup();
+            this.notify(false);
+            return;
+        }
 
         const inputRate = this.audioContext?.sampleRate || 16000;
         const trailing = this.vadBuffer?.flushRemaining() || null;

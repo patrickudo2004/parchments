@@ -188,8 +188,7 @@ class AudioBibleController {
                 }
             });
             this.kokoroWorker.addEventListener('error', (err) => {
-                for (const [, p] of this.pendingKokoro) p.reject(new Error(err.message || 'Kokoro worker crashed'));
-                this.pendingKokoro.clear();
+                this.resetKokoroWorker(err.message || 'Kokoro worker crashed');
             });
         }
         return this.kokoroWorker;
@@ -218,8 +217,7 @@ class AudioBibleController {
                 }
             });
             this.piperWorker.addEventListener('error', (err) => {
-                for (const [, p] of this.pendingPiper) p.reject(new Error(err.message || 'Piper worker crashed'));
-                this.pendingPiper.clear();
+                this.resetPiperWorker(err.message || 'Piper worker crashed');
             });
         }
         return this.piperWorker;
@@ -824,7 +822,10 @@ class AudioBibleController {
                     // Prevent Chromium's 15-second long-utterance silent freeze bug
                     if (text.length > 110) {
                         keepAliveId = window.setInterval(() => {
-                            if (settled || token !== this.sessionToken) return;
+                            if (settled || token !== this.sessionToken) {
+                                finish();
+                                return;
+                            }
                             try {
                                 if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
                                     window.speechSynthesis.pause();

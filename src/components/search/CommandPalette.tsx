@@ -613,6 +613,11 @@ export const CommandPalette: React.FC<{ isOpen: boolean; onClose: () => void; in
                                         </React.Fragment>
                                     );
                                 })
+                            ) : cleanQuery && isSearching ? (
+                                <div className="px-6 py-12 text-center text-light-text-secondary dark:text-dark-text-secondary flex flex-col items-center gap-2">
+                                    <Loader2 className="text-primary animate-spin" size={20} />
+                                    <p className="text-xs font-semibold">Searching Scripture &amp; Notes...</p>
+                                </div>
                             ) : cleanQuery ? (
                                 <div className="px-6 py-12 text-center text-light-text-secondary dark:text-dark-text-secondary">
                                     <p className="text-sm font-medium">No results found for "{cleanQuery}"</p>

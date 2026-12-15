@@ -83,7 +83,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
     const { showToast, openShareModal, isMiniMode, isSermonMediaDockOpen, toggleSermonMediaDock } = useUIStore();
     const audioMode = useAudioBibleStore((s) => s.mode);
     const audioStatus = useAudioBibleStore((s) => s.status);
-    const isProofListeningThisNote = audioMode === 'sermon-note' && audioStatus !== 'idle';
+    const activeSermonNoteId = useAudioBibleStore((s) => s.activeSermonNoteId);
+    const isProofListeningThisNote =
+        audioMode === 'sermon-note' &&
+        audioStatus !== 'idle' &&
+        Boolean(currentNote?.id) &&
+        activeSermonNoteId === currentNote?.id;
 
 
     // 1. Initialize Yjs Doc for this note

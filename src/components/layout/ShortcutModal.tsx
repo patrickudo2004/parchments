@@ -43,7 +43,7 @@ const SHORTCUTS = [
             { label: 'Focus Mini Scripture Omnibar', keys: ['Ctrl', 'J'] },
             { label: 'Insert Sermon Timestamp Chip', keys: ['Alt', 'T'] },
             { label: 'Play / Pause Sermon Media', keys: ['Alt', 'P'] },
-            { label: 'Rewind / Forward 10 Seconds', keys: ['Alt', '← / →'] },
+            { label: 'Rewind / Forward 5 Seconds', keys: ['Alt', '← / →'] },
         ]
     }
 ];

@@ -35,6 +35,8 @@ import {
     detectStudyDocumentFormat,
     getFormatBadgeLabel,
     parseStudyDocumentBuffer,
+    revokeDocumentUrls,
+    type ParsedStudyDocument,
     type StudyDocumentMeta,
 } from '@/lib/documents/studyDocumentParsers';
 import { allowLocalMediaFile, isTauriDesktop } from '@/lib/window/miniWindowService';
@@ -62,6 +64,8 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
         pendingDocumentNav,
         requestDocumentNav,
         theme,
+        isMobile,
+        closeRightSidebar,
     } = useUIStore();
     const { currentNote, updateCurrentNoteMetadata } = useNoteStore();
 
@@ -95,6 +99,7 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
     const [pdfPageText, setPdfPageText] = useState('');
     const pdfCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const pdfRenderTaskRef = useRef<any>(null);
+    const loadSeqRef = useRef(0);
 
     const [showSpeakerNotes, setShowSpeakerNotes] = useState(true);
     const [showToc, setShowToc] = useState(false);
@@ -161,10 +166,19 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
             const nextFormat = updates.format ?? activeDoc?.format ?? prev.format;
             if (!nextFileName || !nextFormat) return;
 
-            const nextLocalPath = updates.localPath !== undefined ? updates.localPath : (activeDoc?.localPath ?? prev.localPath);
-            const nextLastPage = updates.lastPage !== undefined ? updates.lastPage : prev.lastPage;
-            const nextLastSlide = updates.lastSlide !== undefined ? updates.lastSlide : prev.lastSlide;
-            const nextLastChapter = updates.lastChapter !== undefined ? updates.lastChapter : prev.lastChapter;
+            const isNewFile = prev.fileName !== nextFileName || prev.format !== nextFormat;
+            const nextLocalPath =
+                updates.localPath !== undefined
+                    ? updates.localPath
+                    : isNewFile
+                        ? activeDoc?.localPath
+                        : (activeDoc?.localPath ?? prev.localPath);
+            const nextLastPage =
+                updates.lastPage !== undefined ? updates.lastPage : isNewFile ? undefined : prev.lastPage;
+            const nextLastSlide =
+                updates.lastSlide !== undefined ? updates.lastSlide : isNewFile ? undefined : prev.lastSlide;
+            const nextLastChapter =
+                updates.lastChapter !== undefined ? updates.lastChapter : isNewFile ? undefined : prev.lastChapter;
 
             // Short-circuit if nothing actually changed to prevent redundant store updates
             if (
@@ -178,17 +192,18 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
                 return;
             }
 
+            const nextMeta: StudyDocumentMeta = {
+                fileName: nextFileName,
+                format: nextFormat,
+                ...(nextLocalPath ? { localPath: nextLocalPath } : {}),
+                ...(nextLastPage !== undefined ? { lastPage: nextLastPage } : {}),
+                ...(nextLastSlide !== undefined ? { lastSlide: nextLastSlide } : {}),
+                ...(nextLastChapter !== undefined ? { lastChapter: nextLastChapter } : {}),
+                updatedAt: Date.now(),
+            };
+
             updateCurrentNoteMetadata({
-                studyDocument: {
-                    ...prev,
-                    fileName: nextFileName,
-                    format: nextFormat,
-                    localPath: nextLocalPath,
-                    lastPage: nextLastPage,
-                    lastSlide: nextLastSlide,
-                    lastChapter: nextLastChapter,
-                    updatedAt: Date.now(),
-                },
+                studyDocument: nextMeta,
             });
         },
         [updateCurrentNoteMetadata]
@@ -196,8 +211,11 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
 
     const loadBuffer = useCallback(
         async (buffer: ArrayBuffer, fileName: string, localPath?: string, restorePos?: Partial<StudyDocumentMeta>) => {
+            const mySeq = ++loadSeqRef.current;
             setLoading(true);
             setError(null);
+            let parsed: ParsedStudyDocument | null = null;
+            let loadedPdfDoc: any = null;
             try {
                 if (pdfRenderTaskRef.current?.cancel) {
                     try {
@@ -207,10 +225,13 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
                     }
                 }
 
-                const parsed = await parseStudyDocumentBuffer(buffer, fileName, localPath);
+                parsed = await parseStudyDocumentBuffer(buffer, fileName, localPath);
+                if (mySeq !== loadSeqRef.current) {
+                    revokeDocumentUrls(parsed.objectUrls);
+                    return;
+                }
                 const noteIdAtLoad = useNoteStore.getState().currentNote?.id || null;
 
-                let loadedPdfDoc: any = null;
                 let numPages = 0;
                 let startPage = 1;
                 let initialZoom = compact ? 0.65 : 0.75;
@@ -223,6 +244,11 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
                     dataCopy.set(parsed.pdfData);
                     const loadingTask = pdfjs.getDocument({ data: dataCopy });
                     loadedPdfDoc = await loadingTask.promise;
+                    if (mySeq !== loadSeqRef.current) {
+                        try { loadedPdfDoc.destroy?.(); } catch {}
+                        revokeDocumentUrls(parsed.objectUrls);
+                        return;
+                    }
                     numPages = loadedPdfDoc.numPages;
                     startPage = Math.max(1, Math.min(numPages, restorePos?.lastPage || 1));
                     try {
@@ -233,6 +259,12 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
                     } catch {
                         initialZoom = compact ? 0.65 : 0.75;
                     }
+                }
+
+                if (mySeq !== loadSeqRef.current) {
+                    try { loadedPdfDoc?.destroy?.(); } catch {}
+                    revokeDocumentUrls(parsed.objectUrls);
+                    return;
                 }
 
                 const startSlide = parsed.slides
@@ -275,10 +307,16 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
                     noteIdAtLoad
                 );
             } catch (err: any) {
-                console.error('[StudyDocumentSidebar] Parse error:', err);
-                setError(err?.message || 'Could not open this document.');
+                try { loadedPdfDoc?.destroy?.(); } catch {}
+                if (parsed) revokeDocumentUrls(parsed.objectUrls);
+                if (mySeq === loadSeqRef.current) {
+                    console.error('[StudyDocumentSidebar] Parse error:', err);
+                    setError(err?.message || 'Could not open this document.');
+                }
             } finally {
-                setLoading(false);
+                if (mySeq === loadSeqRef.current) {
+                    setLoading(false);
+                }
             }
         },
         [compact, persistDocPosition, setLoadedDocument]
@@ -412,12 +450,16 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
         if (!doc) {
             // If we have a saved desktop path for this note, auto-reload it and jump!
             if (isTauriDesktop() && savedDocMeta?.localPath) {
+                const hasSectionJump = Boolean(pendingDocumentNav.section);
                 void openLocalPathOnDesktop(savedDocMeta.localPath, {
                     lastPage: pendingDocumentNav.page,
                     lastSlide: pendingDocumentNav.slide,
                     lastChapter: pendingDocumentNav.page ? pendingDocumentNav.page - 1 : undefined,
                 });
-                requestDocumentNav(null);
+                // Preserve section-jump nav until the document finishes mounting so heading scroll fires!
+                if (!hasSectionJump) {
+                    requestDocumentNav(null);
+                }
             } else {
                 showToast(
                     `Open ${savedDocMeta?.fileName || 'your study document'} to jump to ${pendingDocumentNav.label || 'citation'}`,
@@ -528,7 +570,15 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
                 reader.onerror = () => reject(new Error('Failed to encode image'));
                 reader.readAsDataURL(blob);
             });
-            activeEditor.chain().focus().setImage({ src: dataUrl, alt: doc.fileName }).run();
+            // Insert image followed by a fresh paragraph so sequential image inserts NEVER overwrite a selected image!
+            activeEditor
+                .chain()
+                .focus()
+                .insertContent([
+                    { type: 'image', attrs: { src: dataUrl, alt: doc.fileName } },
+                    { type: 'paragraph' },
+                ])
+                .run();
             showToast(`Inserted ${doc.fileName} into note`, 'success');
         } catch (err) {
             console.error('[StudyDocumentSidebar] Insert image error:', err);
@@ -691,6 +741,18 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
                             title="Hide Study Reader Dock"
                         >
                             <X size={13} />
+                        </button>
+                    )}
+                    {!compact && isMobile && (
+                        <button
+                            type="button"
+                            data-testid="study-doc-mobile-close-sidebar-btn"
+                            onClick={closeRightSidebar}
+                            className="p-1 rounded-lg text-light-text-secondary hover:text-primary cursor-pointer"
+                            title="Close Study Docs Drawer"
+                            aria-label="Close Study Docs Drawer"
+                        >
+                            <X size={14} />
                         </button>
                     )}
                 </div>
@@ -1220,7 +1282,7 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
             )}
 
             {/* ═══ 4. DOCUMENT VIEWPORT (.docx / .odt / .rtf / .md / .txt / .html) ═══ */}
-            {!loading && doc?.html && !doc.chapters && (
+            {!loading && doc && typeof doc.html === 'string' && !doc.chapters && (
                 <div className="flex-1 min-h-0 flex flex-col">
                     <div className="px-2.5 py-1.5 border-b border-light-border dark:border-dark-border flex flex-wrap items-center justify-between gap-1.5 bg-light-background/40 dark:bg-dark-background/40 shrink-0">
                         <div className="flex items-center gap-1 min-w-0">
@@ -1306,13 +1368,27 @@ export const StudyDocumentSidebar: React.FC<StudyDocumentSidebarProps> = ({
                         </div>
                     </div>
 
-                    <div
-                        ref={docScrollRef}
-                        data-testid="study-doc-prose-content"
-                        className="flex-1 min-h-0 overflow-y-auto p-4 font-serif leading-relaxed prose prose-sm dark:prose-invert max-w-none"
-                        style={{ fontSize: `${readerFontSize}px` }}
-                        dangerouslySetInnerHTML={{ __html: doc.html }}
-                    />
+                    {doc.html.trim() ? (
+                        <div
+                            ref={docScrollRef}
+                            data-testid="study-doc-prose-content"
+                            className="flex-1 min-h-0 overflow-y-auto p-4 font-serif leading-relaxed prose prose-sm dark:prose-invert max-w-none"
+                            style={{ fontSize: `${readerFontSize}px` }}
+                            dangerouslySetInnerHTML={{ __html: doc.html }}
+                        />
+                    ) : (
+                        <div
+                            ref={docScrollRef}
+                            data-testid="study-doc-empty-content"
+                            className="flex-1 min-h-0 flex flex-col items-center justify-center p-6 text-center text-xs text-light-text-secondary dark:text-dark-text-secondary gap-2"
+                        >
+                            <FileText size={24} className="opacity-40" />
+                            <p className="font-bold">This document has no readable text content.</p>
+                            <p className="opacity-75 max-w-xs">
+                                The file may be empty or contained only unsupported markup. Open another file above to continue studying.
+                            </p>
+                        </div>
+                    )}
                 </div>
             )}
 

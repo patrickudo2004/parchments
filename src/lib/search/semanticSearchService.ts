@@ -77,9 +77,11 @@ export function cosineSimilarity(a: number[] | Float32Array, b: number[] | Float
  */
 function cleanHtml(html: string): string {
     if (!html) return '';
-    const tempDiv = document.createElement('div');
-    tempDiv.innerHTML = html;
-    return tempDiv.textContent || tempDiv.innerText || '';
+    if (typeof DOMParser !== 'undefined') {
+        const parsed = new DOMParser().parseFromString(html, 'text/html');
+        return parsed.body?.textContent || '';
+    }
+    return html.replace(/<[^>]+>/g, ' ');
 }
 
 let scheduleTimer: any = null;

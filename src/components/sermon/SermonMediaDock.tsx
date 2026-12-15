@@ -135,6 +135,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
     const htmlMediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
     const blobUrlToRevokeRef = useRef<string | null>(null);
+    const activeLocalMediaOwnerRef = useRef<{ noteId: string; fileName: string; localPath?: string } | null>(null);
 
     const lastSavedPosRef = useRef<number>(0);
     const currentTimeRef = useRef<number>(0);
@@ -183,12 +184,21 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
         setPodcastPicker(null);
         lastSavedPosRef.current = sermonMedia?.lastPositionSeconds || 0;
 
-        if (sermonMedia?.type !== 'local-file') {
+        const owner = activeLocalMediaOwnerRef.current;
+        const isSameLocalMedia =
+            sermonMedia?.type === 'local-file' &&
+            owner &&
+            owner.noteId === (currentNote?.id || '') &&
+            owner.fileName === (sermonMedia.fileName || '') &&
+            (owner.localPath || '') === (sermonMedia.localPath || '');
+
+        if (!isSameLocalMedia) {
             revokePreviousBlob();
+            activeLocalMediaOwnerRef.current = null;
             setLocalObjectUrl(null);
             setLocalIsAudioOnly(Boolean(sermonMedia?.isAudioOnly));
         }
-    }, [currentNote?.id, sermonMedia?.type, sermonMedia?.videoId, sermonMedia?.url, sermonMedia?.localPath, revokePreviousBlob]);
+    }, [currentNote?.id, sermonMedia?.type, sermonMedia?.videoId, sermonMedia?.url, sermonMedia?.localPath, sermonMedia?.fileName, revokePreviousBlob]);
 
     // Resolve Tauri desktop local file path via allow_media_file + convertFileSrc (works on C:, D:, USB!)
     useEffect(() => {
@@ -205,6 +215,11 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
             }
             try {
                 const assetUrl = convertFileSrc(sermonMedia.localPath!);
+                activeLocalMediaOwnerRef.current = {
+                    noteId: currentNote?.id || '',
+                    fileName: sermonMedia.fileName || '',
+                    localPath: sermonMedia.localPath,
+                };
                 setLocalObjectUrl(assetUrl);
                 setLocalIsAudioOnly(isAudioFileExtension(sermonMedia.fileName || sermonMedia.localPath!));
                 setMediaError(null);
@@ -252,18 +267,27 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
 
                 const startSec = Math.max(0, Math.floor(pendingMediaSeekSeconds ?? sermonMedia.lastPositionSeconds ?? 0));
 
-                ytPlayerRef.current = new YT.Player(ytMountRef.current, {
-                    host: 'https://www.youtube-nocookie.com',
-                    videoId: sermonMedia.videoId,
-                    width: '100%',
-                    height: '100%',
-                    playerVars: {
-                        rel: 0,
-                        modestbranding: 1,
-                        enablejsapi: 1,
-                        start: startSec,
-                        origin: window.location.origin.startsWith('http') ? window.location.origin : undefined,
-                    },
+                // Pre-create a `credentialless` iframe so YouTube embeds cleanly under COEP: credentialless!
+                ytMountRef.current.innerHTML = '';
+                const ytIframe = document.createElement('iframe');
+                const ytParams = new URLSearchParams({
+                    enablejsapi: '1',
+                    rel: '0',
+                    modestbranding: '1',
+                    start: String(startSec),
+                });
+                if (window.location.origin.startsWith('http')) {
+                    ytParams.set('origin', window.location.origin);
+                }
+                ytIframe.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(sermonMedia.videoId || '')}?${ytParams.toString()}`;
+                ytIframe.className = 'w-full h-full border-0';
+                ytIframe.title = 'YouTube Sermon Player';
+                ytIframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen';
+                ytIframe.allowFullscreen = true;
+                ytIframe.setAttribute('credentialless', '');
+                ytMountRef.current.appendChild(ytIframe);
+
+                ytPlayerRef.current = new YT.Player(ytIframe, {
                     events: {
                         onReady: (ev: any) => {
                             if (cancelled) return;
@@ -341,11 +365,16 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
             .then(({ default: VimeoPlayer }) => {
                 if (cancelled || !vimeoMountRef.current) return;
                 vimeoMountRef.current.innerHTML = '';
-                const player = new VimeoPlayer(vimeoMountRef.current, {
-                    id: Number(sermonMedia.videoId),
-                    responsive: true,
-                    dnt: true,
-                });
+                const vimeoIframe = document.createElement('iframe');
+                vimeoIframe.src = `https://player.vimeo.com/video/${encodeURIComponent(sermonMedia.videoId || '')}?dnt=1`;
+                vimeoIframe.className = 'w-full h-full border-0';
+                vimeoIframe.title = 'Vimeo Sermon Player';
+                vimeoIframe.allow = 'autoplay; fullscreen; picture-in-picture';
+                vimeoIframe.allowFullscreen = true;
+                vimeoIframe.setAttribute('credentialless', '');
+                vimeoMountRef.current.appendChild(vimeoIframe);
+
+                const player = new VimeoPlayer(vimeoIframe);
                 vimeoPlayerRef.current = player;
 
                 player.on('play', () => {
@@ -799,6 +828,10 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
         revokePreviousBlob();
         const blobUrl = URL.createObjectURL(file);
         blobUrlToRevokeRef.current = blobUrl;
+        activeLocalMediaOwnerRef.current = {
+            noteId: currentNote?.id || '',
+            fileName: file.name,
+        };
         const isAudio = file.type.startsWith('audio/') || isAudioFileExtension(file.name);
         setLocalObjectUrl(blobUrl);
         setLocalIsAudioOnly(isAudio);
@@ -841,6 +874,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
     const handleDetachMedia = () => {
         pausePlayer();
         revokePreviousBlob();
+        activeLocalMediaOwnerRef.current = null;
         setLocalObjectUrl(null);
         setMediaError(null);
         updateCurrentNoteMetadata({ sermonMedia: null });
@@ -1093,6 +1127,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                         ) : sermonMedia.type === 'sermonaudio' && sermonMedia.embedUrl ? (
                             <div className="bg-light-background dark:bg-dark-background p-2">
                                 <iframe
+                                    ref={(el) => { if (el) el.setAttribute('credentialless', ''); }}
                                     src={sermonMedia.embedUrl}
                                     className="w-full h-[150px] rounded-lg border-0"
                                     allow="autoplay; fullscreen"
@@ -1102,6 +1137,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                         ) : sermonMedia.type === 'spotify' && sermonMedia.embedUrl ? (
                             <div className="bg-light-background dark:bg-dark-background p-2 space-y-1.5">
                                 <iframe
+                                    ref={(el) => { if (el) el.setAttribute('credentialless', ''); }}
                                     src={sermonMedia.embedUrl}
                                     className="w-full h-[152px] rounded-xl border-0"
                                     allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"

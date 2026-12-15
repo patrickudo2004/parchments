@@ -33,7 +33,6 @@
       "assetProtocol": {
         "enable": true,
         "scope": [
-          "$HOME/**/*",
           "$DESKTOP/**/*",
           "$DOCUMENT/**/*",
           "$DOWNLOAD/**/*",

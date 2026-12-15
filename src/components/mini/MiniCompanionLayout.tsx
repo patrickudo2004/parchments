@@ -176,11 +176,21 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
     const [compareMode, setCompareMode] = useState<boolean>(false);
     const [compareVersion, setCompareVersion] = useState<string>('kjv');
     const [compareVerses, setCompareVerses] = useState<BibleVerse[]>([]);
+    const [compareResolvedVersion, setCompareResolvedVersion] = useState<string>('kjv');
+    const [compareIsFallback, setCompareIsFallback] = useState<boolean>(false);
 
     // Stacked divider ratio (percentage height for top Bible pane)
     const [stackedSplitPct, setStackedSplitPct] = useState<number>(42);
     const isDraggingDividerRef = useRef(false);
+    const dividerCleanupRef = useRef<(() => void) | null>(null);
     const bodyContainerRef = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+        return () => {
+            dividerCleanupRef.current?.();
+            dividerCleanupRef.current = null;
+        };
+    }, []);
 
     const isTauri = isTauriDesktop();
     const canSplitSideBySide = windowWidth >= 600;
@@ -411,9 +421,21 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
 
                 if (compareMode && compareVersion && compareVersion !== resolvedId) {
                     const cmpRes = await fetchSelectedVerses(compareVersion, bibleFocus.book, bibleFocus.chapter, verseNums);
-                    if (!cancelled) setCompareVerses(cmpRes.verses);
+                    if (!cancelled) {
+                        if (cmpRes.resolvedVersionId === resolvedId) {
+                            // Avoid showing duplicate identical fallback text when both panes resolve to KJV
+                            setCompareVerses([]);
+                            setCompareResolvedVersion(cmpRes.resolvedVersionId);
+                            setCompareIsFallback(cmpRes.isFallback);
+                        } else {
+                            setCompareVerses(cmpRes.verses);
+                            setCompareResolvedVersion(cmpRes.resolvedVersionId);
+                            setCompareIsFallback(cmpRes.isFallback);
+                        }
+                    }
                 } else {
                     setCompareVerses([]);
+                    setCompareIsFallback(false);
                 }
             } catch (err) {
                 console.warn('[MiniPeek] Failed to fetch peek verses:', err);
@@ -607,6 +629,7 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
 
     const handleDividerPointerDown = (e: React.PointerEvent) => {
         e.preventDefault();
+        dividerCleanupRef.current?.();
         isDraggingDividerRef.current = true;
         const onMove = (ev: PointerEvent) => {
             if (!isDraggingDividerRef.current || !bodyContainerRef.current) return;
@@ -615,13 +638,17 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
             const pct = Math.max(22, Math.min(72, (relY / rect.height) * 100));
             setStackedSplitPct(pct);
         };
-        const onUp = () => {
+        const cleanup = () => {
             isDraggingDividerRef.current = false;
             window.removeEventListener('pointermove', onMove);
-            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointerup', cleanup);
+            window.removeEventListener('pointercancel', cleanup);
+            if (dividerCleanupRef.current === cleanup) dividerCleanupRef.current = null;
         };
+        dividerCleanupRef.current = cleanup;
         window.addEventListener('pointermove', onMove);
-        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointerup', cleanup);
+        window.addEventListener('pointercancel', cleanup);
     };
 
     const recentNotes = useMemo(
@@ -1245,7 +1272,8 @@ export const MiniCompanionLayout: React.FC<MiniCompanionLayoutProps> = ({ isPopo
                                 {compareMode && compareVerses.length > 0 && (
                                     <div className="mt-2 pt-2 border-t border-dashed border-light-border dark:border-dark-border space-y-1">
                                         <span className="inline-block text-[9px] font-black uppercase tracking-widest text-primary opacity-80">
-                                            {getVersionAbbrev(compareVersion)} Comparison
+                                            {getVersionAbbrev(compareResolvedVersion)}
+                                            {compareIsFallback ? ' (Fallback)' : ''} Comparison
                                         </span>
                                         {compareVerses.map((v) => (
                                             <p key={`cmp-${v.id}`} className="text-[11px] text-light-text-secondary dark:text-dark-text-secondary font-serif">

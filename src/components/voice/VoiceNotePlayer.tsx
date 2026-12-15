@@ -262,7 +262,20 @@ export const VoiceNotePlayer: React.FC<VoiceNotePlayerProps> = ({
                     </div>
                 </div>
 
-                <div className="flex items-center gap-2 sm:gap-3 ml-auto sm:ml-0 shrink-0">
+                <div className="flex items-center gap-2 sm:gap-2.5 ml-auto sm:ml-0 shrink-0 flex-wrap justify-end">
+                    <button
+                        type="button"
+                        data-testid="voice-player-engine-btn"
+                        onClick={() => settings.toggleSettingsModal('audio')}
+                        className="px-2 py-1 rounded-full text-[9px] font-black uppercase tracking-wider bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-500/20 hover:bg-indigo-500/20 transition-colors cursor-pointer whitespace-nowrap"
+                        title="Active offline transcription AI engine — click to switch or upgrade in Settings"
+                    >
+                        {settings.transcriptionTier === 'whisper-small-global'
+                            ? 'Global Accents AI'
+                            : settings.transcriptionTier === 'moonshine-fast'
+                                ? 'Moonshine Fast AI'
+                                : 'Bundled Tiny AI'}
+                    </button>
                     {existingTranscript && (
                         <button
                             type="button"

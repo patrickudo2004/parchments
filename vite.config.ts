@@ -63,7 +63,7 @@ function localOrtRuntime(): Plugin {
       server.middlewares.use('/models/', (req, res, next) => {
         const rel = decodeURIComponent((req.url || '').split('?')[0]).replace(/^\/+/, '')
         const candidate = path.resolve(publicModelsDir, rel)
-        if (!candidate.startsWith(publicModelsDir) || !fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) {
+        if (!candidate.startsWith(publicModelsDir + path.sep) || !fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) {
           res.statusCode = 404
           res.setHeader('Content-Type', 'text/plain; charset=utf-8')
           res.end('Model file not found locally')

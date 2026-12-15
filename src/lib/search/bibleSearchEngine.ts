@@ -1,6 +1,7 @@
 import { db } from '@/lib/db';
 import type { BibleVerse, StrongsEntry } from '@/types/database';
 import { BIBLE_BOOKS } from '@/lib/bible/BibleData';
+import { fetchChapterVerses } from '@/lib/bible/bibleProvider';
 import { parseScriptureReference, type BibleReference } from '@/lib/scriptureParser';
 
 /**
@@ -375,18 +376,11 @@ export async function searchBibleVerses(options: BibleSearchOptions): Promise<Bi
     // ── 2. Direct Scripture Reference Lookup (e.g. "Genesis 14:18", "Gen 14:18-20", "Hebrews 7") ──
     const parsedRef = parseScriptureReference(cleanQuery);
     if (parsedRef) {
-        let targetVerses = await getCanonicalVersionVerses(versionId);
-        let bookChapVerses = targetVerses.filter(
-            (v) => v.book === parsedRef.book && v.chapter === parsedRef.chapter
-        );
-
-        // Rule 1 Fallback to KJV if active translation lacks this book/testament
-        if (bookChapVerses.length === 0 && versionId !== 'kjv') {
-            targetVerses = await getCanonicalVersionVerses('kjv');
-            bookChapVerses = targetVerses.filter(
-                (v) => v.book === parsedRef.book && v.chapter === parsedRef.chapter
-            );
-        }
+        // Fast single-chapter IndexedDB lookup + AES-GCM decrypt (~15ms instead of decrypting all 31,102 verses!)
+        const chapterRes = await fetchChapterVerses(versionId, parsedRef.book, parsedRef.chapter, {
+            fallbackToKjv: true,
+        });
+        const bookChapVerses = chapterRes.verses;
 
         let refMatches: BibleVerse[] = [];
         const isChapterOnly =

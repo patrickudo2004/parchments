@@ -119,6 +119,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
     }>({ phase: 'idle', interimText: '', engineLabel: '' });
 
     React.useEffect(() => {
+        if (!editor || editor.isDestroyed) return;
         const el = toolbarContainerRef.current;
         if (!el || typeof ResizeObserver === 'undefined') return;
         const update = () => setToolbarWidth(el.clientWidth || window.innerWidth);
@@ -126,7 +127,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
         const ro = new ResizeObserver(update);
         ro.observe(el);
         return () => ro.disconnect();
-    }, []);
+    }, [editor]);
 
     React.useEffect(() => {
         const unsub = inlineDictation.subscribe((dictating, err) => {
@@ -495,32 +496,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                         <>
                             <div className="w-[1px] h-4 bg-light-border dark:bg-dark-border mx-1 shrink-0" />
 
-                            {/* Secondary List Controls when collapsed on narrow Mini Mode / Mobile */}
-                    {collapseSecondaryLists && (
-                        <div className="flex items-center gap-0.5 pr-2 border-r border-light-border dark:border-dark-border shrink-0">
-                            <Button
-                                onClick={() => editor.chain().focus().toggleTaskList().run()}
-                                isActive={editor.isActive('taskList')}
-                                icon={ListChecks}
-                                title="Checklist"
-                                testId="mobile-toolbar-tasklist-btn"
-                            />
-                            <Button
-                                onClick={handleOutdent}
-                                icon={IndentDecrease}
-                                title="Outdent (Shift+Tab)"
-                                testId="mobile-toolbar-outdent-btn"
-                            />
-                            <Button
-                                onClick={handleIndent}
-                                icon={IndentIncrease}
-                                title="Indent (Tab)"
-                                testId="mobile-toolbar-indent-btn"
-                            />
-                        </div>
-                    )}
-
-                    {/* Headings H1 / H2 / H3 */}
+                            {/* Headings H1 / H2 / H3 */}
                             <div className="flex items-center gap-0.5 pr-1.5 border-r border-light-border dark:border-dark-border mr-0.5 shrink-0">
                                 <Button
                                     onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}

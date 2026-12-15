@@ -237,19 +237,37 @@ function getZipEntry(entries: Record<string, Uint8Array>, targetPath: string): U
     return null;
 }
 
+function safeDecodeURIComponent(value: string): string {
+    try {
+        return decodeURIComponent(value);
+    } catch {
+        return value;
+    }
+}
+
 function createBlobUrl(data: Uint8Array, mime: string, tracker: string[]): string {
-    const copy = new Uint8Array(data.byteLength);
-    copy.set(data);
-    const url = URL.createObjectURL(new Blob([copy], { type: mime }));
+    let bytes: Uint8Array;
+    if (mime === 'image/svg+xml') {
+        const rawSvg = new TextDecoder('utf-8').decode(data);
+        const cleanSvg = DOMPurify.sanitize(rawSvg, {
+            USE_PROFILES: { svg: true, svgFilters: true },
+            FORBID_TAGS: ['script', 'foreignObject'],
+        });
+        bytes = new TextEncoder().encode(cleanSvg);
+    } else {
+        bytes = new Uint8Array(data.byteLength);
+        bytes.set(data);
+    }
+    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }));
     tracker.push(url);
     return url;
 }
 
-function addHeadingIdsAndExtractOutline(sanitizedHtml: string): { html: string; outline: ParsedOutlineItem[] } {
-    const doc = new DOMParser().parseFromString(`<div>${sanitizedHtml}</div>`, 'text/html');
+function addHeadingIdsAndExtractOutline(rawHtml: string): { html: string; outline: ParsedOutlineItem[] } {
+    const doc = new DOMParser().parseFromString(`<div>${rawHtml}</div>`, 'text/html');
     const root = doc.body.firstElementChild as HTMLElement | null;
     const outline: ParsedOutlineItem[] = [];
-    if (!root) return { html: sanitizedHtml, outline };
+    if (!root) return { html: rawHtml, outline };
 
     const headings = root.querySelectorAll('h1, h2, h3, h4');
     headings.forEach((h, idx) => {
@@ -272,6 +290,8 @@ function sanitizeStudyHtml(rawHtml: string): string {
         USE_PROFILES: { html: true },
         FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form'],
         ADD_ATTR: ['id', 'data-doc-sec', 'colspan', 'rowspan'],
+        // Explicitly allow safe `blob:` URIs so embedded EPUB images render while keeping javascript:/data:text/html blocked!
+        ALLOWED_URI_REGEXP: /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix|blob):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
     });
 }
 
@@ -568,7 +588,7 @@ export function parseEpubDocument(buffer: ArrayBuffer, fileName: string): Parsed
     let ncxPath = '';
     for (let i = 0; i < itemNodes.length; i++) {
         const id = itemNodes[i].getAttribute('id') || '';
-        const href = decodeURIComponent(itemNodes[i].getAttribute('href') || '');
+        const href = safeDecodeURIComponent(itemNodes[i].getAttribute('href') || '');
         const mediaType = itemNodes[i].getAttribute('media-type') || '';
         const properties = itemNodes[i].getAttribute('properties') || '';
         if (id && href) {
@@ -591,7 +611,7 @@ export function parseEpubDocument(buffer: ArrayBuffer, fileName: string): Parsed
             const navDoc = parser.parseFromString(strFromU8(navRaw), 'text/html');
             const anchors = navDoc.querySelectorAll('nav a[href]');
             anchors.forEach((a) => {
-                const href = decodeURIComponent(a.getAttribute('href') || '');
+                const href = safeDecodeURIComponent(a.getAttribute('href') || '');
                 const label = (a.textContent || '').replace(/\s+/g, ' ').trim();
                 if (href && label) {
                     const resolved = normalizeZipPath(navDir, href);
@@ -608,7 +628,7 @@ export function parseEpubDocument(buffer: ArrayBuffer, fileName: string): Parsed
             const navPoints = ncxDoc.getElementsByTagNameNS('*', 'navPoint');
             for (let i = 0; i < navPoints.length; i++) {
                 const label = navPoints[i].getElementsByTagNameNS('*', 'text')[0]?.textContent?.trim() || '';
-                const src = decodeURIComponent(
+                const src = safeDecodeURIComponent(
                     navPoints[i].getElementsByTagNameNS('*', 'content')[0]?.getAttribute('src') || ''
                 );
                 if (label && src) {
@@ -623,7 +643,7 @@ export function parseEpubDocument(buffer: ArrayBuffer, fileName: string): Parsed
     const imageUrlCache = new Map<string, string>();
     const resolveEmbeddedImage = (chapterDir: string, src: string): string | null => {
         if (!src || /^https?:|^data:/i.test(src)) return src;
-        const resolved = normalizeZipPath(chapterDir, decodeURIComponent(src));
+        const resolved = normalizeZipPath(chapterDir, safeDecodeURIComponent(src));
         const cached = imageUrlCache.get(resolved);
         if (cached) return cached;
         const raw = getZipEntry(entries, resolved);
@@ -744,8 +764,8 @@ export async function parseDocxDocument(buffer: ArrayBuffer, fileName: string): 
     const mammothModule = await import('mammoth');
     const mammoth = (mammothModule as any).default || mammothModule;
     const result = await mammoth.convertToHtml({ arrayBuffer: buffer });
-    const clean = sanitizeStudyHtml(result.value || '');
-    const { html, outline } = addHeadingIdsAndExtractOutline(clean);
+    const { html: withIds, outline } = addHeadingIdsAndExtractOutline(result.value || '');
+    const html = sanitizeStudyHtml(withIds);
     const tmp = new DOMParser().parseFromString(html, 'text/html');
     return {
         fileName,
@@ -791,8 +811,8 @@ export function parseOdtDocument(buffer: ArrayBuffer, fileName: string): ParsedS
         }
     }
 
-    const clean = sanitizeStudyHtml(htmlParts.join('\n'));
-    const { html, outline } = addHeadingIdsAndExtractOutline(clean);
+    const { html: withIds, outline } = addHeadingIdsAndExtractOutline(htmlParts.join('\n'));
+    const html = sanitizeStudyHtml(withIds);
     return {
         fileName,
         format: 'odt',
@@ -824,10 +844,10 @@ export function parseRtfToText(rtf: string): string {
     });
     // Paragraphs and tabs
     text = text
-        .replace(/\\(?:par|line)\b\s?/g, '\n')
-        .replace(/\\tab\b\s?/g, '\t')
+        .replace(/\\(?:par|line)\b[ \t]?/g, '\n')
+        .replace(/\\tab\b[ \t]?/g, '\t')
         .replace(/\\[{}\\]/g, (m) => m[1])
-        .replace(/\\[a-z]+-?\d*\s?/gi, '')
+        .replace(/\\[a-z]+-?\d*[ \t]?/gi, '')
         .replace(/[{}]/g, '')
         .replace(/\r\n/g, '\n')
         .replace(/\n{3,}/g, '\n\n')
@@ -857,7 +877,19 @@ export function renderLightweightMarkdown(md: string): string {
             .replace(/\*([^*]+)\*/g, '<em>$1</em>')
             .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
 
-    for (const line of lines) {
+    const splitPipeRow = (rowLine: string): string[] =>
+        rowLine
+            .trim()
+            .replace(/^\|/, '')
+            .replace(/\|$/, '')
+            .split('|')
+            .map((cell) => cell.trim());
+
+    const isTableSeparator = (sepLine: string): boolean =>
+        /^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?$/.test(sepLine.trim());
+
+    for (let idx = 0; idx < lines.length; idx++) {
+        const line = lines[idx];
         if (line.trim().startsWith('```')) {
             if (inCode) {
                 html.push(`<pre><code>${escapeHtml(codeBuf.join('\n'))}</code></pre>`);
@@ -877,6 +909,28 @@ export function renderLightweightMarkdown(md: string): string {
         const trimmed = line.trim();
         if (!trimmed) {
             closeLists();
+            continue;
+        }
+        // GFM Pipe Table (`| Col A | Col B |` + `| --- | --- |` + body rows)
+        if (trimmed.includes('|') && idx + 1 < lines.length && isTableSeparator(lines[idx + 1])) {
+            closeLists();
+            const headers = splitPipeRow(trimmed);
+            const tableRows: string[][] = [];
+            idx += 2; // Skip header + separator
+            while (idx < lines.length) {
+                const rowTrim = lines[idx].trim();
+                if (!rowTrim || !rowTrim.includes('|')) {
+                    idx -= 1;
+                    break;
+                }
+                tableRows.push(splitPipeRow(rowTrim));
+                idx += 1;
+            }
+            const thead = `<thead><tr>${headers.map((h) => `<th>${formatInline(h)}</th>`).join('')}</tr></thead>`;
+            const tbody = `<tbody>${tableRows
+                .map((r) => `<tr>${headers.map((_, cIdx) => `<td>${formatInline(r[cIdx] || '')}</td>`).join('')}</tr>`)
+                .join('')}</tbody>`;
+            html.push(`<table>${thead}${tbody}</table>`);
             continue;
         }
         if (/^---+$|^\*\*\*+$/.test(trimmed)) {
@@ -1153,8 +1207,8 @@ export async function parseStudyDocumentBuffer(
         }
         case 'md': {
             const raw = new TextDecoder('utf-8').decode(buffer);
-            const clean = sanitizeStudyHtml(renderLightweightMarkdown(raw));
-            const { html, outline } = addHeadingIdsAndExtractOutline(clean);
+            const { html: withIds, outline } = addHeadingIdsAndExtractOutline(renderLightweightMarkdown(raw));
+            const html = sanitizeStudyHtml(withIds);
             return {
                 fileName,
                 format: 'md',
@@ -1168,8 +1222,8 @@ export async function parseStudyDocumentBuffer(
         case 'html': {
             const raw = new TextDecoder('utf-8').decode(buffer);
             const doc = new DOMParser().parseFromString(raw, 'text/html');
-            const clean = sanitizeStudyHtml(doc.body?.innerHTML || raw);
-            const { html, outline } = addHeadingIdsAndExtractOutline(clean);
+            const { html: withIds, outline } = addHeadingIdsAndExtractOutline(doc.body?.innerHTML || raw);
+            const html = sanitizeStudyHtml(withIds);
             return {
                 fileName,
                 format: 'html',

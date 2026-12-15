@@ -8,6 +8,7 @@ import { BibleReader } from '@/components/bible/BibleReader';
 import { LexiconSidebar } from '@/components/bible/LexiconSidebar';
 import { ResearchSidebar } from '@/components/bible/ResearchSidebar';
 import { MiniCompanionLayout } from '@/components/mini/MiniCompanionLayout';
+import { SettingsModal } from '@/components/layout/SettingsModal';
 import { applySanctuaryTheme } from '@/lib/theme/sanctuaryThemes';
 import { useUIStore } from '@/stores/uiStore';
 
@@ -47,15 +48,28 @@ const App: React.FC = () => {
     const isNativeApp = !!(window as any).__TAURI_INTERNALS__ || !!(window as any).__TAURI__ || Capacitor.isNativePlatform();
     const isPopout = popoutService.isPopout();
     const popoutType = popoutService.getPopoutType();
+    const isSettingsModalOpen = useUIStore((s) => s.isSettingsModalOpen);
+    const toggleSettingsModal = useUIStore((s) => s.toggleSettingsModal);
 
-    if (isPopout) {
-        if (popoutType === 'mini') {
+    // Initialize theme & Mini Mode state cleanly inside an effect (never mutating store during render)
+    useEffect(() => {
+        if (isPopout && popoutType === 'mini') {
             const uiState = useUIStore.getState();
             applySanctuaryTheme(uiState.themeVariant || (uiState.theme === 'dark' ? 'midnight' : 'linen'));
             if (!uiState.isMiniMode || uiState.isMobile) {
                 useUIStore.setState({ isMiniMode: true, isMobile: false });
             }
-            return <MiniCompanionLayout isPopoutWindow={true} />;
+        }
+    }, [isPopout, popoutType]);
+
+    if (isPopout) {
+        if (popoutType === 'mini') {
+            return (
+                <>
+                    <MiniCompanionLayout isPopoutWindow={true} />
+                    <SettingsModal isOpen={isSettingsModalOpen} onClose={() => toggleSettingsModal()} />
+                </>
+            );
         }
         return (
             <div className="h-screen bg-light-background dark:bg-dark-background text-light-text-primary dark:text-dark-text-primary">

@@ -227,7 +227,11 @@ export function parseAnySermonMediaUrl(input: string): ParsedMediaUrlOutcome | n
 
     // 4. Direct Audio / Video stream URL (podcast MP3/M4A enclosure or direct MP4/WebM)
     if (isAudioFileExtension(url.pathname) || isVideoFileExtension(url.pathname)) {
-        const fileName = decodeURIComponent(url.pathname.split('/').pop() || 'Online Sermon Media');
+        const rawSegment = url.pathname.split('/').pop() || 'Online Sermon Media';
+        let fileName = rawSegment;
+        try {
+            fileName = decodeURIComponent(rawSegment);
+        } catch {}
         return {
             kind: 'source',
             source: {

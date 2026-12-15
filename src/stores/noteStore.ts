@@ -230,7 +230,7 @@ export const STUDY_TEMPLATES = {
         description: 'Built for watching live or recorded sermons — Speaker, Date, Source URL, timestamps & key takeaways.',
         content: `
             <h1>Sermon Notes</h1>
-            <p><strong>Speaker:</strong>  · <strong>Date:</strong> ${new Date().toLocaleDateString()} · <strong>Primary Text:</strong> </p>
+            <p><strong>Speaker:</strong>  · <strong>Date:</strong> __TODAY__ · <strong>Primary Text:</strong> </p>
             <p></p>
             <h2>Key Points & Timestamps</h2>
             <p>Press <strong>Alt+T</strong> while Watch &amp; Study media is playing to drop clickable timestamps, or type <code>[[Rom 8:28]]</code> to auto-quote scripture.</p>
@@ -638,8 +638,20 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
         const template = STUDY_TEMPLATES[templateId as keyof typeof STUDY_TEMPLATES];
         if (!template) throw new Error('Template not found');
 
-        const dateStr = new Date().toLocaleDateString().replace(/[/:]/g, '-');
+        const todayDisplay = new Date().toLocaleDateString();
+        const dateStr = todayDisplay.replace(/[/:]/g, '-');
         const title = `${template.name} - ${dateStr}`;
+        const renderedContent = template.content.replace(/__TODAY__/g, todayDisplay);
+        const initialMetadata =
+            templateId === 'sermon_watch'
+                ? {
+                      speaker: '',
+                      sermonDate: new Date().toISOString().slice(0, 10),
+                      sourceUrl: '',
+                      primaryText: '',
+                      parkedVerses: [],
+                  }
+                : undefined;
 
         if (isLocalMode) {
             if (!get().localDirectoryHandle) {
@@ -649,7 +661,10 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                 useUIStore.getState().showToast('Reconnect your local folder first, or switch to Browser Database.', 'info');
                 throw new Error('Local folder is not connected');
             }
-            await createLocalNote(title, effectiveFolderId, template.content);
+            await createLocalNote(title, effectiveFolderId, renderedContent);
+            if (initialMetadata) {
+                get().updateCurrentNoteMetadata(initialMetadata);
+            }
             return (get().currentNote || {}) as Note;
         }
 
@@ -657,10 +672,11 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
 
         const note = await dbHelpers.createNote({
             title,
-            content: template.content,
+            content: renderedContent,
             folderId: targetFolderId,
             tags: [],
             type: 'text',
+            ...(initialMetadata ? { metadata: initialMetadata } : {}),
         });
         const { notes, broadcastFolderChange, openTabIds, pinnedTabIds } = get();
         const nextTabs = openTabIds.includes(note.id) ? openTabIds : [...openTabIds, note.id];
@@ -1816,18 +1832,27 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
     },
     setNotes: (notes) => set({ notes }),
     updateCurrentNoteMetadata: (metadata: Record<string, any>) => {
-        const { currentNote } = get();
+        const { currentNote, notes, isLocalMode } = get();
         if (!currentNote) return;
+        const mergedMetadata = {
+            ...(currentNote.metadata || {}),
+            ...metadata,
+        };
+        const now = Date.now();
+        const updatedCurrent = {
+            ...currentNote,
+            metadata: mergedMetadata,
+            updatedAt: now,
+        };
         set({
-            currentNote: {
-                ...currentNote,
-                metadata: {
-                    ...(currentNote.metadata || {}),
-                    ...metadata
-                },
-                updatedAt: Date.now()
-            }
+            currentNote: updatedCurrent,
+            notes: notes.map((n) => (n.id === currentNote.id ? { ...n, metadata: mergedMetadata, updatedAt: now } : n)),
         });
+        if (!isLocalMode && currentNote.id) {
+            void db.notes
+                .update(currentNote.id, { metadata: mergedMetadata, updatedAt: now })
+                .catch((err) => console.warn('[NoteStore] Failed to persist note metadata:', err));
+        }
     },
 
     openLocalFolder: async () => {
@@ -2801,7 +2826,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
     },
 
     saveCurrentNote: async (title, content, targetNoteId?: string) => {
-        const { currentNote, isLocalMode, currentFileHandle, notes, localFiles, dehydrateAssets } = get();
+        const { currentNote, isLocalMode, currentFileHandle, localFiles, dehydrateAssets } = get();
 
         // If targetNoteId is specified and differs from current active note (e.g. background flush on note switch or close)
         if (targetNoteId && (!currentNote || currentNote.id !== targetNoteId)) {
@@ -2969,21 +2994,37 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
                 }
             }
         } else if (!isLocalMode && currentNote.id) {
-            // DB Mode
+            // DB Mode: re-read latest metadata/notes after any async await so concurrent
+            // `updateCurrentNoteMetadata()` writes (e.g. Sermon Starter, Study Docs, Media) are NEVER overwritten!
             try {
+                const latestState = get();
+                const latestCurrent = latestState.currentNote;
+                const preservedMetadata =
+                    latestCurrent?.id === currentNote.id ? latestCurrent.metadata : currentNote.metadata;
+                const now = Date.now();
+
                 await db.notes.update(currentNote.id, {
                     title: finalTitle,
                     content: portableContent,
-                    updatedAt: Date.now(),
-                    metadata: currentNote.metadata
+                    updatedAt: now,
+                    metadata: preservedMetadata
                 });
 
-                const updatedNotes = notes.map(n =>
+                const latestNotes = get().notes;
+                const latestActive = get().currentNote;
+                const finalMetadata =
+                    latestActive?.id === currentNote.id ? latestActive.metadata : preservedMetadata;
+                const updatedNotes = latestNotes.map(n =>
                     n.id === currentNote.id
-                        ? { ...n, title: finalTitle, content: portableContent, updatedAt: Date.now(), metadata: currentNote.metadata }
+                        ? { ...n, title: finalTitle, content: portableContent, updatedAt: now, metadata: finalMetadata }
                         : n
                 );
-                set({ notes: updatedNotes, currentNote: { ...currentNote, title: finalTitle, content: portableContent, updatedAt: Date.now() } });
+                set({
+                    notes: updatedNotes,
+                    ...(latestActive?.id === currentNote.id
+                        ? { currentNote: { ...latestActive, title: finalTitle, content: portableContent, updatedAt: now, metadata: finalMetadata } }
+                        : {}),
+                });
             } catch (error) {
                 console.error('Failed to save to DB:', error);
             }

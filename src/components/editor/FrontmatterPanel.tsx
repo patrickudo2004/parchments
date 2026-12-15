@@ -34,9 +34,15 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
     const { currentNote, updateCurrentNoteMetadata, currentFileHandle } = useNoteStore();
     const isMarkdown = currentFileHandle ? /\.(md|markdown)$/i.test(currentFileHandle.name) : true;
 
-    // Start expanded if there are properties present, collapsed if empty
+    // Start expanded if there are user-facing properties present, collapsed if empty
+    // Exclude internal structured objects (like `sermonMedia`, `parkedVerses`, `id`, `createdAt`) from frontmatter text inputs
     const metadata = currentNote?.metadata || {};
-    const keys = Object.keys(metadata).filter(k => k !== 'id' && k !== 'createdAt');
+    const keys = Object.keys(metadata).filter((k) => {
+        if (k === 'id' || k === 'createdAt' || k === 'sermonMedia' || k === 'parkedVerses') return false;
+        const v = metadata[k];
+        if (typeof v === 'object' && v !== null && !Array.isArray(v)) return false;
+        return true;
+    });
     const [isExpanded, setIsExpanded] = useState<boolean>(keys.length > 0);
     const [newKeyName, setNewKeyName] = useState('');
     const [isAddingCustom, setIsAddingCustom] = useState(false);

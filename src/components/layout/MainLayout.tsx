@@ -49,6 +49,7 @@ import { ShareNoteModal } from '@/components/editor/ShareNoteModal';
 import { MigrationModal } from '@/components/notes/MigrationModal';
 import { OfflinePacksPromptModal } from '@/components/onboarding/OfflinePacksPromptModal';
 import { MiniCompanionLayout } from '@/components/mini/MiniCompanionLayout';
+import { SermonMediaDock } from '@/components/sermon/SermonMediaDock';
 import {
     reconcileDesktopWindowState,
     syncMiniWindowAfterReload,
@@ -111,7 +112,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         isScriptureAtlasOpen,
         isMiniMode,
         miniAlwaysOnTop,
-        toggleMiniMode
+        toggleMiniMode,
+        isSermonMediaDockOpen,
+        sermonMediaPlacement,
     } = useUIStore(
         useShallow(state => ({
             theme: state.theme,
@@ -165,6 +168,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
             isMiniMode: state.isMiniMode,
             miniAlwaysOnTop: state.miniAlwaysOnTop,
             toggleMiniMode: state.toggleMiniMode,
+            isSermonMediaDockOpen: state.isSermonMediaDockOpen,
+            sermonMediaPlacement: state.sermonMediaPlacement,
         }))
     );
     const { isLectioModeActive } = useReadingPlanStore();
@@ -254,14 +259,16 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
 
     const resize = React.useCallback((e: PointerEvent) => {
         if (isResizingLeft) {
-            const newWidth = e.clientX;
-            if (newWidth > 150 && newWidth < 600) {
+            // Subtract the 48px ActivityBar (w-12) so the drag handle tracks the cursor 1:1
+            const newWidth = e.clientX - 48;
+            if (newWidth >= 240 && newWidth <= 640) {
                 setLeftSidebarWidth(newWidth);
             }
         }
         if (isResizingRight) {
-            const newWidth = window.innerWidth - e.clientX;
-            if (newWidth > 200 && newWidth < 800) {
+            // Subtract the 48px RightActivityBar (w-12)
+            const newWidth = window.innerWidth - 48 - e.clientX;
+            if (newWidth >= 200 && newWidth <= 800) {
                 setRightSidebarWidth(newWidth);
             }
         }
@@ -389,61 +396,93 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                     {/* Activity Bar - Always visible unless focus mode or mobile or pulpit or lectio */}
                     {!isFocusMode && !pulpitMode && !isMobile && !isLectioModeActive && <ActivityBar />}
 
-                    {/* Left Sidebar - Explorer */}
-                    {!isFocusMode && !pulpitMode && !isLectioModeActive && isLeftSidebarOpen && (
-                        <>
-                            <motion.aside
-                                drag={!isTablet && isLeftSidebarFloating}
-                                dragListener={false}
-                                dragControls={leftDragControls}
-                                dragMomentum={false}
-                                dragElastic={0}
-                                dragConstraints={{ left: 0, top: 0, right: window.innerWidth - leftSidebarWidth, bottom: window.innerHeight - 100 }}
-                                onDragEnd={(_, info) => {
-                                    setLeftSidebarPosition({
-                                        x: leftSidebarPosition.x + info.offset.x,
-                                        y: leftSidebarPosition.y + info.offset.y
-                                    });
-                                }}
-                                initial={false}
-                                animate={{
-                                    x: !isTablet && isLeftSidebarFloating ? leftSidebarPosition.x : 0,
-                                    y: !isTablet && isLeftSidebarFloating ? leftSidebarPosition.y : 0
-                                }}
-                                className={`bg-light-surface dark:bg-dark-surface border-r border-light-border dark:border-dark-border flex flex-col h-full shrink-0 ${!isResizingLeft && (isMobile || isTablet || !isLeftSidebarFloating) ? 'transition-all duration-300 ease-in-out' : ''} ${isMobile ? 'fixed inset-y-0 left-0 z-[60] shadow-2xl' : isTablet ? 'absolute inset-y-0 left-12 z-[60] shadow-2xl border-r' : isLeftSidebarFloating ? 'absolute inset-y-0 left-0 z-[40] shadow-2xl border-r rounded-r-xl overflow-hidden' : 'relative'}`}
-                                style={{
-                                    width: isMobile ? '85vw' : isTablet ? '320px' : `${Math.max(leftSidebarWidth || 280, 240)}px`,
-                                    height: isMobile ? 'calc(100% - 4rem - env(safe-area-inset-bottom, 0px))' : (!isTablet && isLeftSidebarFloating ? '80vh' : '100%'),
-                                    marginTop: !isTablet && isLeftSidebarFloating ? '64px' : '0'
-                                }}
-                            >
-                                {/* Drag Handle (isolated touch control) */}
-                                {!isTablet && isLeftSidebarFloating && (
+                    {/* Left Sidebar - Explorer / Outline / Voice / Watch & Study (kept alive for background playback!) */}
+                    {(() => {
+                        const shouldShowLeftAside = !isFocusMode && !pulpitMode && !isLectioModeActive && isLeftSidebarOpen;
+                        const shouldMountLeftMedia = !isMiniMode && !isMobile && sermonMediaPlacement === 'left' && isSermonMediaDockOpen;
+                        const isLeftMediaVisible = shouldShowLeftAside && leftSidebarContent === 'media' && shouldMountLeftMedia;
+
+                        if (!shouldShowLeftAside && !shouldMountLeftMedia) return null;
+
+                        return (
+                            <>
+                                <motion.aside
+                                    drag={shouldShowLeftAside && !isTablet && isLeftSidebarFloating}
+                                    dragListener={false}
+                                    dragControls={leftDragControls}
+                                    dragMomentum={false}
+                                    dragElastic={0}
+                                    dragConstraints={{ left: 0, top: 0, right: window.innerWidth - leftSidebarWidth, bottom: window.innerHeight - 100 }}
+                                    onDragEnd={(_, info) => {
+                                        setLeftSidebarPosition({
+                                            x: leftSidebarPosition.x + info.offset.x,
+                                            y: leftSidebarPosition.y + info.offset.y
+                                        });
+                                    }}
+                                    initial={false}
+                                    animate={{
+                                        x: shouldShowLeftAside && !isTablet && isLeftSidebarFloating ? leftSidebarPosition.x : 0,
+                                        y: shouldShowLeftAside && !isTablet && isLeftSidebarFloating ? leftSidebarPosition.y : 0
+                                    }}
+                                    className={
+                                        !shouldShowLeftAside
+                                            ? 'w-0 min-w-0 h-0 overflow-hidden opacity-0 pointer-events-none border-0 shrink-0 absolute'
+                                            : `bg-light-surface dark:bg-dark-surface border-r border-light-border dark:border-dark-border flex flex-col h-full shrink-0 ${!isResizingLeft && (isMobile || isTablet || !isLeftSidebarFloating) ? 'transition-all duration-300 ease-in-out' : ''} ${isMobile ? 'fixed inset-y-0 left-0 z-[60] shadow-2xl' : isTablet ? 'absolute inset-y-0 left-12 z-[60] shadow-2xl border-r' : isLeftSidebarFloating ? 'absolute inset-y-0 left-0 z-[40] shadow-2xl border-r rounded-r-xl overflow-hidden' : 'relative'}`
+                                    }
+                                    style={
+                                        !shouldShowLeftAside
+                                            ? { width: 0, height: 0 }
+                                            : {
+                                                width: isMobile ? '85vw' : isTablet ? '320px' : `${Math.max(leftSidebarWidth || 280, 240)}px`,
+                                                height: isMobile ? 'calc(100% - 4rem - env(safe-area-inset-bottom, 0px))' : (!isTablet && isLeftSidebarFloating ? '80vh' : '100%'),
+                                                marginTop: !isTablet && isLeftSidebarFloating ? '64px' : '0'
+                                            }
+                                    }
+                                >
+                                    {/* Drag Handle (isolated touch control) */}
+                                    {shouldShowLeftAside && !isTablet && isLeftSidebarFloating && (
+                                        <div
+                                            onPointerDown={(e) => leftDragControls.start(e)}
+                                            className="h-7 bg-light-background dark:bg-dark-background border-b border-light-border dark:border-dark-border flex items-center justify-center cursor-move group touch-none select-none shrink-0"
+                                        >
+                                            <div className="w-12 h-1.5 rounded-full bg-light-border dark:border-dark-border group-hover:bg-primary/50 transition-colors" />
+                                        </div>
+                                    )}
+                                    <div className={`flex-1 overflow-hidden relative ${isResizingLeft ? 'pointer-events-none select-none' : ''}`}>
+                                        {shouldShowLeftAside && leftSidebarContent === 'files' && <FilesSidebar />}
+                                        {shouldShowLeftAside && leftSidebarContent === 'outline' && <OutlineSidebar />}
+                                        {shouldShowLeftAside && leftSidebarContent === 'voice' && <VoiceSidebar />}
+                                        {shouldMountLeftMedia && (
+                                            <div
+                                                data-testid="left-sidebar-media-pane"
+                                                className={
+                                                    isLeftMediaVisible
+                                                        ? 'h-full flex flex-col overflow-hidden'
+                                                        : 'h-0 w-0 overflow-hidden opacity-0 pointer-events-none absolute inset-0'
+                                                }
+                                            >
+                                                <SermonMediaDock
+                                                    placement="left"
+                                                    isSidebarResizing={isResizingLeft}
+                                                />
+                                            </div>
+                                        )}
+                                    </div>
+                                </motion.aside>
+
+                                {/* Left Resize Handle (Touch-Accessible Hit Target) */}
+                                {shouldShowLeftAside && !isMobile && !isTablet && !isLeftSidebarFloating && (
                                     <div
-                                        onPointerDown={(e) => leftDragControls.start(e)}
-                                        className="h-7 bg-light-background dark:bg-dark-background border-b border-light-border dark:border-dark-border flex items-center justify-center cursor-move group touch-none select-none shrink-0"
+                                        data-testid="left-sidebar-resize-handle"
+                                        onPointerDown={startResizingLeft}
+                                        className="w-2 -mx-0.5 hover:bg-primary/30 active:bg-primary/50 cursor-col-resize transition-colors z-20 shrink-0 touch-none flex items-center justify-center group"
                                     >
-                                        <div className="w-12 h-1.5 rounded-full bg-light-border dark:border-dark-border group-hover:bg-primary/50 transition-colors" />
+                                        <div className="w-[1px] h-full bg-light-border dark:bg-dark-border group-hover:bg-primary/70 transition-colors" />
                                     </div>
                                 )}
-                                <div className="flex-1 overflow-hidden">
-                                    {leftSidebarContent === 'files' && <FilesSidebar />}
-                                    {leftSidebarContent === 'outline' && <OutlineSidebar />}
-                                    {leftSidebarContent === 'voice' && <VoiceSidebar />}
-                                </div>
-                            </motion.aside>
-
-                            {/* Left Resize Handle (Touch-Accessible Hit Target) */}
-                            {!isMobile && !isTablet && !isLeftSidebarFloating && (
-                                <div
-                                    onPointerDown={startResizingLeft}
-                                    className="w-2 -mx-0.5 hover:bg-primary/30 active:bg-primary/50 cursor-col-resize transition-colors z-20 shrink-0 touch-none flex items-center justify-center group"
-                                >
-                                    <div className="w-[1px] h-full bg-light-border dark:bg-dark-border group-hover:bg-primary/70 transition-colors" />
-                                </div>
-                            )}
-                        </>
-                    )}
+                            </>
+                        );
+                    })()}
 
                     {/* Main Content Area - Editor */}
                     <main className={`overflow-hidden bg-light-surface dark:bg-dark-surface shadow-sm relative z-0 ${

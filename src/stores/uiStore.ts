@@ -48,7 +48,7 @@ interface UIStore {
     isLeftSidebarOpen: boolean;
     isLeftSidebarFloating: boolean;
     isRightSidebarFloating: boolean;
-    leftSidebarContent: 'files' | 'outline' | 'voice' | null;
+    leftSidebarContent: 'files' | 'outline' | 'voice' | 'media' | null;
     leftSidebarPosition: { x: number, y: number };
     rightSidebarWidth: number;
     rightSidebarOpen: boolean;
@@ -100,6 +100,9 @@ interface UIStore {
     miniShaded: boolean;
     isMiniBiblePeekOpen: boolean;
     isSermonMediaDockOpen: boolean;
+    sermonMediaPlacement: 'left' | 'top';
+    isSermonMediaPlaying: boolean;
+    sermonMediaLiveSeconds: number;
     pendingMediaSeekSeconds: number | null;
     pendingDocumentNav: { page?: number; slide?: number; cfi?: string; section?: string; label?: string; nonce: number } | null;
 
@@ -111,6 +114,7 @@ interface UIStore {
     wordCount: number;
     characterCount: number;
     isMobile: boolean;
+    reopenLeftSidebarOnDesktop: boolean;
     mobileBibleState: 'closed' | 'half' | 'full';
 
     // Actions
@@ -150,10 +154,13 @@ interface UIStore {
     setMiniBiblePeekOpen: (open: boolean) => void;
     setSermonMediaDockOpen: (open: boolean) => void;
     toggleSermonMediaDock: () => void;
+    setSermonMediaPlacement: (placement: 'left' | 'top') => void;
+    setSermonMediaPlaybackTelemetry: (playing: boolean, seconds?: number) => void;
+    openSermonMediaInLeftPanel: () => void;
     requestMediaSeek: (seconds: number | null) => void;
     requestDocumentNav: (nav: { page?: number; slide?: number; cfi?: string; section?: string; label?: string } | null) => void;
-    toggleLeftSidebar: (content?: 'files' | 'outline' | 'voice') => void;
-    openLeftSidebar: (content?: 'files' | 'outline' | 'voice') => void;
+    toggleLeftSidebar: (content?: 'files' | 'outline' | 'voice' | 'media') => void;
+    openLeftSidebar: (content?: 'files' | 'outline' | 'voice' | 'media') => void;
     closeLeftSidebar: () => void;
     toggleRightSidebar: (content?: 'bible' | 'search' | 'lexicon' | 'crossrefs' | 'pins' | 'connections' | 'assistant' | 'commentary' | 'dictionary' | 'document') => void;
     toggleLeftSidebarFloating: () => void;
@@ -264,12 +271,16 @@ export const useUIStore = create<UIStore>()(
             miniShaded: false,
             isMiniBiblePeekOpen: false,
             isSermonMediaDockOpen: false,
+            sermonMediaPlacement: 'left',
+            isSermonMediaPlaying: false,
+            sermonMediaLiveSeconds: 0,
             pendingMediaSeekSeconds: null,
             pendingDocumentNav: null,
 
             wordCount: 0,
             characterCount: 0,
             isMobile: false,
+            reopenLeftSidebarOnDesktop: false,
 
             versionStatus: 'up-to-date',
             updateInfo: null,
@@ -414,12 +425,115 @@ export const useUIStore = create<UIStore>()(
                 set({ miniShaded: shaded });
             },
             setMiniBiblePeekOpen: (open) => set({ isMiniBiblePeekOpen: open }),
-            setSermonMediaDockOpen: (open) => set({ isSermonMediaDockOpen: open }),
-            toggleSermonMediaDock: () => set((state) => ({ isSermonMediaDockOpen: !state.isSermonMediaDockOpen })),
-            requestMediaSeek: (seconds) => set({
-                pendingMediaSeekSeconds: seconds,
-                ...(seconds !== null ? { isSermonMediaDockOpen: true } : {}),
+            setSermonMediaDockOpen: (open) => set((state) => {
+                if (open && !state.isMiniMode && !state.isMobile && state.sermonMediaPlacement === 'left') {
+                    return {
+                        isSermonMediaDockOpen: true,
+                        isLeftSidebarOpen: true,
+                        leftSidebarContent: 'media',
+                        leftSidebarWidth: state.leftSidebarWidth < 320 ? 360 : state.leftSidebarWidth,
+                    };
+                }
+                if (!open && !state.isMiniMode && !state.isMobile && state.leftSidebarContent === 'media') {
+                    return {
+                        isSermonMediaDockOpen: false,
+                        isSermonMediaPlaying: false,
+                        isLeftSidebarOpen: false,
+                        leftSidebarContent: 'files',
+                    };
+                }
+                return {
+                    isSermonMediaDockOpen: open,
+                    ...(!open ? { isSermonMediaPlaying: false } : {}),
+                };
             }),
+            toggleSermonMediaDock: () => set((state) => {
+                // Mini Mode & Mobile always toggle the top dock cleanly
+                if (state.isMiniMode || state.isMobile || state.sermonMediaPlacement === 'top') {
+                    const next = !state.isSermonMediaDockOpen;
+                    return {
+                        isSermonMediaDockOpen: next,
+                        ...(!next ? { isSermonMediaPlaying: false } : {}),
+                    };
+                }
+                // Desktop Left Panel mode: if currently visible on 'media', hide panel (keeps background audio alive if playing!)
+                const isVisibleLeft = state.isSermonMediaDockOpen && state.isLeftSidebarOpen && state.leftSidebarContent === 'media';
+                if (isVisibleLeft) {
+                    return {
+                        isLeftSidebarOpen: false,
+                        // Only unmount dock if nothing is playing; if playing, keep alive in background!
+                        isSermonMediaDockOpen: state.isSermonMediaPlaying ? true : false,
+                    };
+                }
+                return {
+                    isSermonMediaDockOpen: true,
+                    isLeftSidebarOpen: true,
+                    leftSidebarContent: 'media',
+                    leftSidebarWidth: state.leftSidebarWidth < 320 ? 360 : state.leftSidebarWidth,
+                };
+            }),
+            setSermonMediaPlacement: (placement) => set((state) => {
+                if (placement === 'left') {
+                    return {
+                        sermonMediaPlacement: 'left',
+                        isSermonMediaDockOpen: true,
+                        ...(!state.isMiniMode && !state.isMobile
+                            ? {
+                                isLeftSidebarOpen: true,
+                                leftSidebarContent: 'media' as const,
+                                leftSidebarWidth: state.leftSidebarWidth < 320 ? 360 : state.leftSidebarWidth,
+                            }
+                            : {}),
+                    };
+                }
+                return {
+                    sermonMediaPlacement: 'top',
+                    isSermonMediaDockOpen: true,
+                    ...(state.leftSidebarContent === 'media'
+                        ? { isLeftSidebarOpen: false, leftSidebarContent: 'files' as const }
+                        : {}),
+                };
+            }),
+            setSermonMediaPlaybackTelemetry: (playing, seconds) => set((state) => ({
+                isSermonMediaPlaying: playing,
+                sermonMediaLiveSeconds: seconds !== undefined ? Math.max(0, Math.floor(seconds)) : state.sermonMediaLiveSeconds,
+            })),
+            openSermonMediaInLeftPanel: () => set((state) => {
+                // Clicking Left ActivityBar Watch & Study icon:
+                // If already visibly showing 'media' in Left Panel -> collapse panel WITHOUT stopping background audio!
+                if (
+                    state.sermonMediaPlacement === 'left' &&
+                    state.isLeftSidebarOpen &&
+                    state.leftSidebarContent === 'media' &&
+                    state.isSermonMediaDockOpen
+                ) {
+                    return {
+                        isLeftSidebarOpen: false,
+                    };
+                }
+                return {
+                    sermonMediaPlacement: 'left',
+                    isSermonMediaDockOpen: true,
+                    isLeftSidebarOpen: true,
+                    leftSidebarContent: 'media',
+                    leftSidebarWidth: state.leftSidebarWidth < 320 ? 360 : state.leftSidebarWidth,
+                };
+            }),
+            requestMediaSeek: (seconds) => set((state) => ({
+                pendingMediaSeekSeconds: seconds,
+                ...(seconds !== null
+                    ? {
+                        isSermonMediaDockOpen: true,
+                        ...(!state.isMiniMode && !state.isMobile && state.sermonMediaPlacement === 'left'
+                            ? {
+                                isLeftSidebarOpen: true,
+                                leftSidebarContent: 'media' as const,
+                                leftSidebarWidth: state.leftSidebarWidth < 320 ? 360 : state.leftSidebarWidth,
+                            }
+                            : {}),
+                    }
+                    : {}),
+            })),
             requestDocumentNav: (nav) => set((state) => ({
                 pendingDocumentNav: nav ? { ...nav, nonce: Date.now() } : null,
                 ...(nav && !state.isMiniMode ? { rightSidebarOpen: true, rightSidebarContent: 'document' as const } : {}),
@@ -449,7 +563,6 @@ export const useUIStore = create<UIStore>()(
                 if (!content || state.leftSidebarContent === content) {
                     return {
                         isLeftSidebarOpen: false,
-                        leftSidebarContent: null
                     };
                 }
 
@@ -603,12 +716,12 @@ export const useUIStore = create<UIStore>()(
             setLeftSidebarWidth: (width) => set({ leftSidebarWidth: width }),
             setRightSidebarWidth: (width) => set({ rightSidebarWidth: width }),
             openLeftSidebar: (content) => set({ isLeftSidebarOpen: true, leftSidebarContent: content || 'files' }),
-            closeLeftSidebar: () => set({ isLeftSidebarOpen: false, leftSidebarContent: null }),
+            closeLeftSidebar: () => set({ isLeftSidebarOpen: false }),
             openRightSidebar: (content) => set((state) => ({
                 rightSidebarOpen: true,
                 rightSidebarContent: content,
                 mobileBibleState: content === 'bible' && state.mobileBibleState === 'closed' ? 'half' : state.mobileBibleState,
-                ...(typeof window !== 'undefined' && window.innerWidth < 1024 ? { isLeftSidebarOpen: false, leftSidebarContent: null } : {})
+                ...(typeof window !== 'undefined' && window.innerWidth < 1024 ? { isLeftSidebarOpen: false } : {})
             })),
             closeRightSidebar: () => set({ rightSidebarOpen: false, rightSidebarContent: null }),
             setEditorStats: (words, characters) => set({ wordCount: words, characterCount: characters }),
@@ -622,10 +735,24 @@ export const useUIStore = create<UIStore>()(
                 if (state.isMobile === isMobile) {
                     return state;
                 }
+                if (isMobile) {
+                    return {
+                        isMobile: true,
+                        // Remember whether the desktop Left Sidebar was open before collapsing for mobile view
+                        reopenLeftSidebarOnDesktop: state.isLeftSidebarOpen,
+                        isLeftSidebarOpen: false,
+                    };
+                }
+                // Returning from Mobile -> Desktop: restore pre-mobile Left Sidebar (or reveal Left Watch & Study if open)
+                const shouldOpenLeft =
+                    state.reopenLeftSidebarOnDesktop ||
+                    (state.sermonMediaPlacement === 'left' &&
+                        state.isSermonMediaDockOpen &&
+                        state.leftSidebarContent === 'media');
                 return {
-                    isMobile,
-                    // Close drawer transiently when entering mobile width, without erasing saved leftSidebarContent
-                    isLeftSidebarOpen: isMobile ? false : state.isLeftSidebarOpen,
+                    isMobile: false,
+                    reopenLeftSidebarOnDesktop: false,
+                    isLeftSidebarOpen: shouldOpenLeft ? true : state.isLeftSidebarOpen,
                 };
             }),
             setVersionStatus: (status, info) => set({ versionStatus: status, updateInfo: info || null }),
@@ -708,6 +835,7 @@ export const useUIStore = create<UIStore>()(
                 miniPosture: state.miniPosture,
                 miniAlwaysOnTop: state.miniAlwaysOnTop,
                 miniOpacity: state.miniOpacity,
+                sermonMediaPlacement: state.sermonMediaPlacement,
             }),
             onRehydrateStorage: () => (state) => {
                 if (state) {

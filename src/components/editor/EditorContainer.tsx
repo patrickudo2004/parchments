@@ -18,7 +18,10 @@ export const EditorContainer: React.FC = () => {
     const { identity, activeRoom, isLocalSyncActive, localSyncNoteId } = useSyncStore();
     const { isLectioModeActive, activePlanId } = useReadingPlanStore();
     const isMiniMode = useUIStore((s) => s.isMiniMode);
+    const isMobile = useUIStore((s) => s.isMobile);
+    const sermonMediaPlacement = useUIStore((s) => s.sermonMediaPlacement);
     const isLectioEditorOwningNote = isLectioModeActive && Boolean(activePlanId);
+    const renderTopMediaDock = !isMiniMode && (isMobile || sermonMediaPlacement === 'top');
 
     const isNoteInLocalSync = isLocalSyncActive && (!localSyncNoteId || localSyncNoteId === currentNote?.id);
 
@@ -46,7 +49,7 @@ export const EditorContainer: React.FC = () => {
         <div className="h-full flex flex-col bg-light-background dark:bg-dark-background relative overflow-hidden">
             {!isMiniMode && <DocumentTabBar />}
             <LiveSessionBar />
-            {!isMiniMode && <SermonMediaDock />}
+            {renderTopMediaDock && <SermonMediaDock placement="top" />}
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
                 <ErrorBoundary
                     key={editorKey}

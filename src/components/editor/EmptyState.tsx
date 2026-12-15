@@ -40,11 +40,13 @@ export const EmptyState: React.FC = () => {
     const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
     const didInitialCloseRef = useRef(false);
 
-    // Only auto-close the left sidebar ONCE on first-ever launch (never block the user from clicking the Files icon!)
+    // Only auto-close the left sidebar ONCE on first-ever launch (never block the user from clicking the Activity Bar!)
     useEffect(() => {
-        if (!didInitialCloseRef.current && storageFoundation === null && !hasStudyspace && isLeftSidebarOpen) {
+        if (!didInitialCloseRef.current) {
             didInitialCloseRef.current = true;
-            closeLeftSidebar();
+            if (storageFoundation === null && !hasStudyspace && isLeftSidebarOpen) {
+                closeLeftSidebar();
+            }
         }
     }, [storageFoundation, hasStudyspace, isLeftSidebarOpen, closeLeftSidebar]);
 

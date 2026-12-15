@@ -533,6 +533,264 @@ async fn fetch_rss_feed(url: String) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// Extracts a balanced JSON array starting immediately after `marker` (e.g. `"captionTracks":`).
+fn extract_json_array_after(haystack: &str, marker: &str) -> Option<String> {
+    let idx = haystack.find(marker)?;
+    let rest = &haystack[idx + marker.len()..];
+    let start = rest.find('[')?;
+    let slice = &rest[start..];
+    let mut depth = 0i32;
+    let mut in_string = false;
+    let mut escaped = false;
+    for (i, ch) in slice.char_indices() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(slice[..=i].to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn is_allowed_youtube_host(host: &str) -> bool {
+    let h = host.to_ascii_lowercase();
+    h == "www.youtube.com" || h == "youtube.com" || h.ends_with(".youtube.com")
+}
+
+/// Best-effort Desktop fetcher for public YouTube caption tracks (zero API key, SSRF-locked to https://*.youtube.com).
+#[tauri::command]
+async fn fetch_youtube_transcript(video_id: String) -> Result<serde_json::Value, String> {
+    let vid = video_id.trim();
+    if vid.len() != 11
+        || !vid
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err("Invalid YouTube video ID".into());
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(14))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 4 {
+                return attempt.error("Too many redirects");
+            }
+            let next_url = attempt.url();
+            if next_url.scheme() != "https"
+                || !is_allowed_youtube_host(next_url.host_str().unwrap_or(""))
+            {
+                return attempt.error("Redirect outside YouTube blocked");
+            }
+            attempt.follow()
+        }))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let watch_url = format!("https://www.youtube.com/watch?v={}&hl=en", vid);
+    let watch_resp = client
+        .get(&watch_url)
+        .header("Accept-Language", "en-US,en;q=0.9")
+        .send()
+        .await
+        .map_err(|e| format!("Failed to reach YouTube: {}", e))?;
+    let watch_bytes = watch_resp.bytes().await.map_err(|e| e.to_string())?;
+    if watch_bytes.len() > 6 * 1024 * 1024 {
+        return Err("YouTube page exceeded size safety limit".into());
+    }
+    let html = String::from_utf8_lossy(&watch_bytes).into_owned();
+
+    let tracks_json_opt = extract_json_array_after(&html, "\"captionTracks\":");
+    let mut tracks: Vec<serde_json::Value> = tracks_json_opt
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+
+    // Fallback: try YouTube Innertube ANDROID client if watch HTML omitted captionTracks
+    if tracks.is_empty() {
+        let player_payload = serde_json::json!({
+            "context": {
+                "client": {
+                    "clientName": "ANDROID",
+                    "clientVersion": "19.09.37",
+                    "androidSdkVersion": 30,
+                    "hl": "en",
+                    "gl": "US"
+                }
+            },
+            "videoId": vid
+        });
+        if let Ok(resp) = client
+            .post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+            .header("Content-Type", "application/json")
+            .body(player_payload.to_string())
+            .send()
+            .await
+        {
+            if let Ok(resp_bytes) = resp.bytes().await {
+                if resp_bytes.len() <= 3 * 1024 * 1024 {
+                    if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&resp_bytes) {
+                        if let Some(arr) = val
+                            .pointer("/captions/playerCaptionsTracklistRenderer/captionTracks")
+                            .and_then(|v| v.as_array())
+                        {
+                            tracks = arr.clone();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if tracks.is_empty() {
+        return Err("No public YouTube captions found for this video. Paste the YouTube transcript or drop an .SRT/.VTT file instead.".into());
+    }
+
+    // Prefer manual English -> auto-generated English -> first available track
+    let chosen = tracks
+        .iter()
+        .find(|t| {
+            let lang = t.get("languageCode").and_then(|v| v.as_str()).unwrap_or("");
+            let kind = t.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+            lang.starts_with("en") && kind != "asr"
+        })
+        .or_else(|| {
+            tracks.iter().find(|t| {
+                t.get("languageCode")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .starts_with("en")
+            })
+        })
+        .unwrap_or(&tracks[0]);
+
+    let base_url = chosen
+        .get("baseUrl")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "Caption track missing URL".to_string())?;
+    let parsed_caption = reqwest::Url::parse(base_url).map_err(|_| "Invalid caption track URL".to_string())?;
+    let cap_host = parsed_caption.host_str().unwrap_or("");
+    if parsed_caption.scheme() != "https" || !is_allowed_youtube_host(cap_host) {
+        return Err("Caption track URL blocked".into());
+    }
+
+    let language = chosen
+        .get("languageCode")
+        .and_then(|v| v.as_str())
+        .unwrap_or("en")
+        .to_string();
+    let is_auto = chosen.get("kind").and_then(|v| v.as_str()) == Some("asr");
+
+    // Try json3 first via structured URL query pair (cleanest millisecond timings), fall back to timedtext XML
+    let mut json3_url = parsed_caption.clone();
+    if !json3_url.query_pairs().any(|(k, _)| k == "fmt") {
+        json3_url.query_pairs_mut().append_pair("fmt", "json3");
+    }
+
+    let mut raw_text = String::new();
+    let mut format = "json3";
+    if let Ok(r) = client.get(json3_url).send().await {
+        if r.status().is_success() {
+            if let Ok(cap_bytes) = r.bytes().await {
+                if cap_bytes.len() <= 4 * 1024 * 1024 {
+                    let t = String::from_utf8_lossy(&cap_bytes);
+                    if t.trim().starts_with('{') && t.contains("\"events\"") {
+                        raw_text = t.into_owned();
+                    }
+                }
+            }
+        }
+    }
+
+    if raw_text.is_empty() {
+        format = "xml";
+        let r = client
+            .get(parsed_caption)
+            .send()
+            .await
+            .map_err(|e| format!("Failed to download YouTube captions: {}", e))?;
+        if !r.status().is_success() {
+            return Err(format!("YouTube captions unavailable (HTTP {})", r.status()));
+        }
+        let cap_bytes = r.bytes().await.map_err(|e| e.to_string())?;
+        if cap_bytes.len() > 4 * 1024 * 1024 {
+            return Err("YouTube captions exceeded size safety limit".into());
+        }
+        raw_text = String::from_utf8_lossy(&cap_bytes).into_owned();
+    }
+
+    if raw_text.trim().is_empty() {
+        return Err("YouTube returned an empty caption track. Try Paste Transcript instead.".into());
+    }
+
+    Ok(serde_json::json!({
+        "language": language,
+        "isAutoGenerated": is_auto,
+        "format": format,
+        "raw": raw_text
+    }))
+}
+
+/// Fetches a public HTTPS audio/podcast file up to 35 MB on Desktop (bypasses browser CORS for offline Whisper transcription).
+#[tauri::command]
+async fn fetch_remote_audio_bytes(url: String) -> Result<Vec<u8>, String> {
+    let trimmed = url.trim();
+    let parsed = reqwest::Url::parse(trimmed).map_err(|_| "Invalid audio URL".to_string())?;
+    if parsed.scheme() != "https" && parsed.scheme() != "http" {
+        return Err("Only HTTP(S) audio URLs are allowed".into());
+    }
+    let host = parsed.host_str().unwrap_or("");
+    if is_forbidden_rss_host(host) {
+        return Err("Local or private network URLs are not allowed".into());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(45))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 6 {
+                return attempt.error("Too many redirects");
+            }
+            let next_url = attempt.url();
+            if (next_url.scheme() != "https" && next_url.scheme() != "http")
+                || is_forbidden_rss_host(next_url.host_str().unwrap_or(""))
+            {
+                return attempt.error("Redirect target blocked");
+            }
+            attempt.follow()
+        }))
+        .user_agent("Parchments/0.3.0")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client.get(parsed).send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    if let Some(len) = resp.content_length() {
+        if len > 40 * 1024 * 1024 {
+            return Err("Remote audio exceeds 40 MB limit for in-app transcription.".into());
+        }
+    }
+    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+    if bytes.len() > 40 * 1024 * 1024 {
+        return Err("Remote audio exceeds 40 MB limit for in-app transcription.".into());
+    }
+    Ok(bytes.to_vec())
+}
+
 // --------------------------------------------------------------------------
 // Tauri commands — External links (update downloads, release notes, sermon streams)
 // --------------------------------------------------------------------------
@@ -623,6 +881,8 @@ pub fn run() {
             allow_media_file,
             open_local_file_externally,
             fetch_rss_feed,
+            fetch_youtube_transcript,
+            fetch_remote_audio_bytes,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

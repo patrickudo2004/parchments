@@ -275,14 +275,22 @@ async function getTranscriberInstance(
  * Eliminates Whisper's 30-second window truncation and `max_initial_timestamp_index` 1.0s silence aborts
  * by splitting recordings cleanly on natural pauses (>=450 ms) into <=22s speech regions!
  */
-function segmentAudioByAdaptiveVad(pcm16k: Float32Array): Float32Array[] {
+interface TimedAudioSegment {
+    pcm: Float32Array;
+    startSeconds: number;
+    endSeconds: number;
+}
+
+function segmentAudioWithOffsets(pcm16k: Float32Array): TimedAudioSegment[] {
     const SR = 16000;
     if (!pcm16k || pcm16k.length < SR * 0.15) return [];
 
     // Short clips (<= 20s): just trim leading/trailing dead air (> 0.25s) so Whisper doesn't stall on initial silence
     const frameSize = 480; // 30 ms
     const numFrames = Math.floor(pcm16k.length / frameSize);
-    if (numFrames < 4) return [pcm16k];
+    if (numFrames < 4) {
+        return [{ pcm: pcm16k, startSeconds: 0, endSeconds: pcm16k.length / SR }];
+    }
 
     const frameRms = new Float32Array(numFrames);
     for (let f = 0; f < numFrames; f++) {
@@ -331,7 +339,7 @@ function segmentAudioByAdaptiveVad(pcm16k: Float32Array): Float32Array[] {
     }
 
     if (rawSpans.length === 0) {
-        return [pcm16k];
+        return [{ pcm: pcm16k, startSeconds: 0, endSeconds: pcm16k.length / SR }];
     }
 
     // Group adjacent speech spans into coherent <=21s segments (splitting any uninterrupted >21s span at quietest dip)
@@ -368,9 +376,17 @@ function segmentAudioByAdaptiveVad(pcm16k: Float32Array): Float32Array[] {
         .map((g) => {
             const s = Math.max(0, (g.start - padFrames) * frameSize);
             const e = Math.min(pcm16k.length, (g.end + padFrames) * frameSize);
-            return pcm16k.subarray(s, e);
+            return {
+                pcm: pcm16k.subarray(s, e),
+                startSeconds: Math.round((s / SR) * 10) / 10,
+                endSeconds: Math.round((e / SR) * 10) / 10,
+            };
         })
-        .filter((seg) => seg.length >= SR * 0.15);
+        .filter((seg) => seg.pcm.length >= SR * 0.15);
+}
+
+function segmentAudioByAdaptiveVad(pcm16k: Float32Array): Float32Array[] {
+    return segmentAudioWithOffsets(pcm16k).map((s) => s.pcm);
 }
 
 function buildWhisperOptions(spec: TierModelSpec): any {
@@ -453,6 +469,37 @@ function extractTextFromAsrOutput(output: any): string {
         return output.map((o) => String(o?.text || '')).join(' ').trim();
     }
     return String(output.text || '').trim();
+}
+
+async function transcribePcmTimed(
+    pcm16k: Float32Array,
+    tier: TranscriptionTier,
+    onSegmentProgress?: (segIdx: number, totalSegs: number) => void,
+    progressCallback?: (p: any) => void
+): Promise<{ text: string; segments: Array<{ startSeconds: number; endSeconds: number; text: string }> }> {
+    const { transcriber, spec } = await getTranscriberInstance(tier, progressCallback);
+    const timedChunks = segmentAudioWithOffsets(pcm16k);
+    if (timedChunks.length === 0) return { text: '', segments: [] };
+
+    const segments: Array<{ startSeconds: number; endSeconds: number; text: string }> = [];
+    for (let i = 0; i < timedChunks.length; i++) {
+        onSegmentProgress?.(i + 1, timedChunks.length);
+        const chunk = timedChunks[i];
+        const usePrompt = timedChunks.length <= 2 && chunk.pcm.length <= 14 * 16000;
+        const opts = buildWhisperOptions(spec);
+        const txt = await transcribeSegmentWithOptionalPrompt(transcriber, spec, chunk.pcm, opts, usePrompt);
+        const cleaned = txt.replace(/\s{2,}/g, ' ').trim();
+        if (cleaned) {
+            segments.push({
+                startSeconds: chunk.startSeconds,
+                endSeconds: chunk.endSeconds,
+                text: cleaned,
+            });
+        }
+    }
+
+    const fullText = segments.map((s) => s.text).join(' ').replace(/\s{2,}/g, ' ').trim();
+    return { text: fullText, segments };
 }
 
 async function transcribePcmFull(
@@ -607,6 +654,64 @@ self.addEventListener('message', async (event: MessageEvent) => {
                 id,
                 error: chunkErr?.message || String(chunkErr),
             });
+        }
+        return;
+    }
+
+    // 5b. Timed Sermon/Media Transcription (returns timestamped segments for Watch & Study Transcript tab)
+    if (type === 'transcribe_timed') {
+        try {
+            const friendlyTier =
+                tier === 'whisper-small-global'
+                    ? 'Global Accents Studio'
+                    : tier === 'moonshine-fast'
+                        ? 'Moonshine Fast AI'
+                        : 'Bundled Instant AI';
+            self.postMessage({
+                status: 'loading',
+                message: `Initializing ${friendlyTier}...`,
+                progress: 5,
+            });
+
+            const rawInput = audioBlob || audioData;
+            const pcm: Float32Array = rawInput instanceof Float32Array ? rawInput : new Float32Array(rawInput || []);
+            const result = await transcribePcmTimed(
+                pcm,
+                tier,
+                (segIdx, totalSegs) => {
+                    const pct = Math.min(98, Math.round(10 + ((segIdx - 1) / Math.max(1, totalSegs)) * 88));
+                    self.postMessage({
+                        status: 'transcribing',
+                        progress: pct,
+                        message: `Transcribing segment ${segIdx} of ${totalSegs}...`,
+                    });
+                },
+                (progressData: any) => {
+                    self.postMessage({ status: 'downloading', ...progressData });
+                }
+            );
+            self.postMessage({
+                status: 'complete',
+                text: result.text,
+                segments: result.segments,
+            });
+        } catch (error: any) {
+            console.warn(`[Worker] Timed transcription failed on ${tier}, retrying with bundled-tiny:`, error);
+            try {
+                const rawInput = audioBlob || audioData;
+                const pcm: Float32Array = rawInput instanceof Float32Array ? rawInput : new Float32Array(rawInput || []);
+                const fallback = await transcribePcmTimed(pcm, 'bundled-tiny');
+                self.postMessage({
+                    status: 'complete',
+                    text: fallback.text,
+                    segments: fallback.segments,
+                });
+            } catch (fallbackError: any) {
+                self.postMessage({
+                    status: 'error',
+                    error: fallbackError?.message || error?.message || 'Timed transcription failed',
+                });
+            }
         }
         return;
     }

@@ -1,9 +1,13 @@
 import React from 'react';
 import { useUIStore } from '@/stores/uiStore';
+import { useNoteStore } from '@/stores/noteStore';
+import { formatSermonTimestamp } from '@/lib/sermon/sermonMediaUtils';
 import {
     Files,
     LayoutList,
     Mic,
+    PlayCircle,
+    Radio,
     Settings,
     ChevronLeft,
     ChevronRight,
@@ -22,13 +26,19 @@ export const ActivityBar: React.FC = () => {
         rightSidebarOpen,
         toggleSettingsModal,
         isLeftSidebarFloating,
-        toggleLeftSidebarFloating
+        toggleLeftSidebarFloating,
+        isSermonMediaPlaying,
+        sermonMediaLiveSeconds,
+        sermonMediaPlacement,
+        openSermonMediaInLeftPanel,
     } = useUIStore();
+    const hasAttachedMedia = useNoteStore((s) => Boolean(s.currentNote?.metadata?.sermonMedia));
 
     const items = [
         { id: 'files', icon: Files, label: 'Explorer' },
         { id: 'outline', icon: LayoutList, label: 'Outline' },
         { id: 'voice', icon: Mic, label: 'Voice' },
+        { id: 'media', icon: isSermonMediaPlaying ? Radio : PlayCircle, label: 'Watch & Study' },
     ];
 
     return (
@@ -36,28 +46,62 @@ export const ActivityBar: React.FC = () => {
             {/* Top Navigation */}
             <div className="flex-1 flex flex-col gap-3 w-full px-1 items-center">
                 {items.map((item: any) => {
+                    const isMediaItem = item.id === 'media';
                     const isActive = (item.target === 'right')
                         ? (rightSidebarOpen && rightSidebarContent === item.id)
                         : (isLeftSidebarOpen && leftSidebarContent === item.id);
+                    const isMediaPlayingBg = isMediaItem && isSermonMediaPlaying;
+                    const tooltipText = isMediaPlayingBg
+                        ? `Watch & Study · Playing ${formatSermonTimestamp(sermonMediaLiveSeconds)}`
+                        : isMediaItem && hasAttachedMedia
+                            ? `Watch & Study · Attached (${sermonMediaPlacement === 'top' ? 'Above Note' : 'Left Panel'})`
+                            : item.label;
 
                     return (
                         <button
                             key={item.id}
+                            data-testid={`activity-bar-${item.id}`}
                             onClick={() => {
-                                if (item.target === 'right') {
+                                if (isMediaItem) {
+                                    openSermonMediaInLeftPanel();
+                                } else if (item.target === 'right') {
                                     toggleRightSidebar(item.id as any);
                                 } else {
                                     toggleLeftSidebar(item.id as any);
                                 }
                             }}
-                            className={`group relative flex items-center justify-center w-10 h-10 rounded-xl transition-all duration-200 active:scale-95 ${isActive
-                                ? 'bg-primary/10 text-primary'
-                                : 'text-light-text-disabled hover:text-light-text-secondary dark:hover:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background'
-                                }`}
-                            title={item.label}
-                            aria-label={item.label}
+                            className={`group relative flex items-center justify-center w-10 h-10 rounded-xl transition-all duration-200 active:scale-95 cursor-pointer ${
+                                isMediaPlayingBg
+                                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 ring-1 ring-emerald-500/35'
+                                    : isActive
+                                        ? 'bg-primary/10 text-primary'
+                                        : 'text-light-text-disabled hover:text-light-text-secondary dark:hover:text-dark-text-secondary hover:bg-light-background dark:hover:bg-dark-background'
+                            }`}
+                            title={tooltipText}
+                            aria-label={tooltipText}
                         >
-                            <item.icon size={19} strokeWidth={isActive ? 2.5 : 2} />
+                            <item.icon
+                                size={19}
+                                strokeWidth={isActive || isMediaPlayingBg ? 2.4 : 2}
+                                className={isMediaPlayingBg ? 'animate-pulse' : ''}
+                            />
+
+                            {/* Live playing / media-attached indicator badge */}
+                            {isMediaPlayingBg && (
+                                <span
+                                    data-testid="activity-bar-media-playing-dot"
+                                    className="absolute top-1.5 right-1.5 flex h-2 w-2"
+                                >
+                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                                </span>
+                            )}
+                            {isMediaItem && !isMediaPlayingBg && hasAttachedMedia && (
+                                <span
+                                    data-testid="activity-bar-media-attached-dot"
+                                    className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-primary"
+                                />
+                            )}
 
                             {/* Active Indicator */}
                             {isActive && (
@@ -69,7 +113,7 @@ export const ActivityBar: React.FC = () => {
 
                             {/* Tooltip (CSS Only) */}
                             <div className="absolute left-11 px-2.5 py-1 rounded bg-gray-900 text-white text-[10px] font-bold uppercase tracking-widest opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity whitespace-nowrap z-50 shadow-md">
-                                {item.label}
+                                {tooltipText}
                             </div>
                         </button>
                     );

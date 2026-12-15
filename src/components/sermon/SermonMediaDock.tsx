@@ -19,6 +19,9 @@ import {
     Timer,
     AlertCircle,
     Loader2,
+    PanelLeft,
+    PanelTop,
+    FilePlus2,
 } from 'lucide-react';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { useNoteStore } from '@/stores/noteStore';
@@ -29,11 +32,14 @@ import {
     parseAnySermonMediaUrl,
     resolveApplePodcastEpisodes,
     resolvePodcastRssEpisodes,
+    resolveYouTubePlaylistItems,
     sermonMediaBus,
     SUPPORTED_LOCAL_MEDIA_EXTS,
     type PodcastEpisodeItem,
     type SermonMediaSource,
+    type SermonPlaylistItem,
 } from '@/lib/sermon/sermonMediaUtils';
+import { SermonStudioTabs } from '@/components/sermon/SermonStudioTabs';
 import {
     allowLocalMediaFile,
     isTauriDesktop,
@@ -89,14 +95,17 @@ function loadYouTubeIframeApi(): Promise<any> {
 
 interface SermonMediaDockProps {
     compact?: boolean;
+    placement?: 'top' | 'left';
+    isSidebarResizing?: boolean;
 }
 
 const PLAYBACK_RATES = [1, 1.25, 1.5, 1.75, 2];
 const MEDIA_DOCK_HEIGHT_MIN = 120;
 const MEDIA_DOCK_HEIGHT_MAX = 560;
 
-function getDockHeightStorageKey(compact: boolean): string {
-    return compact ? 'parchments-media-dock-height-mini' : 'parchments-media-dock-height-desktop';
+function getDockHeightStorageKey(compact: boolean, placement: 'top' | 'left'): string {
+    if (compact) return 'parchments-media-dock-height-mini';
+    return placement === 'left' ? 'parchments-media-dock-height-left' : 'parchments-media-dock-height-desktop';
 }
 
 function clampDockVideoHeight(height: number): number {
@@ -105,11 +114,11 @@ function clampDockVideoHeight(height: number): number {
     return Math.max(MEDIA_DOCK_HEIGHT_MIN, Math.min(viewportCap, Math.round(height)));
 }
 
-function readPersistedDockHeight(compact: boolean): number {
-    const fallback = compact ? 225 : 280;
+function readPersistedDockHeight(compact: boolean, placement: 'top' | 'left'): number {
+    const fallback = compact ? 225 : placement === 'left' ? 205 : 280;
     if (typeof window === 'undefined') return fallback;
     try {
-        const raw = Number(localStorage.getItem(getDockHeightStorageKey(compact)));
+        const raw = Number(localStorage.getItem(getDockHeightStorageKey(compact, placement)));
         if (Number.isFinite(raw) && raw >= MEDIA_DOCK_HEIGHT_MIN) {
             return clampDockVideoHeight(raw);
         }
@@ -136,19 +145,27 @@ function buildTwitchEmbedUrl(videoId?: string): string | null {
     return null;
 }
 
-export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = false }) => {
-    const { currentNote, updateCurrentNoteMetadata } = useNoteStore();
+export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({
+    compact = false,
+    placement = 'top',
+    isSidebarResizing = false,
+}) => {
+    const { currentNote, updateCurrentNoteMetadata, createNote } = useNoteStore();
     const {
         isSermonMediaDockOpen,
         setSermonMediaDockOpen,
+        setSermonMediaPlacement,
+        setSermonMediaPlaybackTelemetry,
         pendingMediaSeekSeconds,
         requestMediaSeek,
         activeEditor,
         showToast,
         isMiniMode,
+        isMobile,
         enterMiniMode,
     } = useUIStore();
 
+    const isLeftPanel = placement === 'left' && !compact && !isMiniMode && !isMobile;
     const sermonMedia: SermonMediaSource | null = currentNote?.metadata?.sermonMedia || null;
 
     const [urlInput, setUrlInput] = useState('');
@@ -166,8 +183,9 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
     const [playbackRate, setPlaybackRate] = useState<number>(sermonMedia?.playbackRate || 1);
     const [mediaError, setMediaError] = useState<string | null>(null);
     const [localObjectUrl, setLocalObjectUrl] = useState<string | null>(null);
+    const [localFileBlob, setLocalFileBlob] = useState<Blob | null>(null);
     const [localIsAudioOnly, setLocalIsAudioOnly] = useState(false);
-    const [videoHeight, setVideoHeight] = useState<number>(() => readPersistedDockHeight(compact));
+    const [videoHeight, setVideoHeight] = useState<number>(() => readPersistedDockHeight(compact, placement));
     const [isResizingVideo, setIsResizingVideo] = useState(false);
 
     const dockContainerRef = useRef<HTMLDivElement | null>(null);
@@ -200,9 +218,20 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
 
     useEffect(() => () => revokePreviousBlob(), [revokePreviousBlob]);
 
-    // Sync persisted height when switching between Desktop & Mini Mode and keep clamped on window resize
+    // Broadcast live playing state + clock to uiStore so Left ActivityBar shows live playing indicator!
     useEffect(() => {
-        setVideoHeight(readPersistedDockHeight(compact));
+        setSermonMediaPlaybackTelemetry(isPlaying && Boolean(sermonMedia), currentTime);
+    }, [isPlaying, currentTime, sermonMedia, setSermonMediaPlaybackTelemetry]);
+
+    useEffect(() => {
+        return () => {
+            setSermonMediaPlaybackTelemetry(false, 0);
+        };
+    }, [setSermonMediaPlaybackTelemetry]);
+
+    // Sync persisted height when switching between Desktop Top, Left Panel & Mini Mode and keep clamped on window resize
+    useEffect(() => {
+        setVideoHeight(readPersistedDockHeight(compact, placement));
         const onWindowResize = () => {
             setVideoHeight((cur) => clampDockVideoHeight(cur));
         };
@@ -212,24 +241,24 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
             resizeCleanupRef.current?.();
             resizeCleanupRef.current = null;
         };
-    }, [compact]);
+    }, [compact, placement]);
 
     const persistDockHeight = useCallback(
         (h: number) => {
             const clamped = clampDockVideoHeight(h);
             setVideoHeight(clamped);
             try {
-                localStorage.setItem(getDockHeightStorageKey(compact), String(clamped));
+                localStorage.setItem(getDockHeightStorageKey(compact, placement), String(clamped));
             } catch {}
         },
-        [compact]
+        [compact, placement]
     );
 
     const handleSnap16By9 = useCallback(() => {
-        const width = dockContainerRef.current?.clientWidth || (compact ? 420 : 640);
+        const width = dockContainerRef.current?.clientWidth || (compact ? 420 : placement === 'left' ? 360 : 640);
         const natural16x9 = Math.round((width * 9) / 16);
         persistDockHeight(natural16x9);
-    }, [compact, persistDockHeight]);
+    }, [compact, placement, persistDockHeight]);
 
     const handleVideoResizePointerDown = useCallback(
         (e: React.PointerEvent<HTMLDivElement>) => {
@@ -342,9 +371,10 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
 
     const hasMediaError = Boolean(mediaError);
 
-    // Mount / destroy YouTube IFrame Player (VOD + Live DVR)
+    // Mount / destroy YouTube IFrame Player (VOD + Live DVR + Playlists)
     useEffect(() => {
-        if (!isSermonMediaDockOpen || hasMediaError || sermonMedia?.type !== 'youtube' || !sermonMedia.videoId) {
+        const hasYouTubeTarget = Boolean(sermonMedia?.videoId || sermonMedia?.playlistId);
+        if (!isSermonMediaDockOpen || hasMediaError || sermonMedia?.type !== 'youtube' || !hasYouTubeTarget) {
             if (ytPlayerRef.current) {
                 try {
                     ytPlayerRef.current.destroy();
@@ -382,18 +412,26 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                 playerHost.style.height = '100%';
                 ytMountRef.current.appendChild(playerHost);
 
-                ytPlayerRef.current = new YT.Player(playerHost, {
+                const playerVars: Record<string, any> = {
+                    rel: 0,
+                    modestbranding: 1,
+                    enablejsapi: 1,
+                    start: startSec,
+                    origin: window.location.origin.startsWith('http') ? window.location.origin : undefined,
+                };
+                if (sermonMedia.playlistId) {
+                    playerVars.listType = 'playlist';
+                    playerVars.list = sermonMedia.playlistId;
+                    if (typeof sermonMedia.playlistIndex === 'number' && sermonMedia.playlistIndex >= 0) {
+                        playerVars.index = sermonMedia.playlistIndex;
+                    }
+                }
+
+                const playerConfig: Record<string, any> = {
                     host: 'https://www.youtube-nocookie.com',
-                    videoId: sermonMedia.videoId,
                     width: '100%',
                     height: '100%',
-                    playerVars: {
-                        rel: 0,
-                        modestbranding: 1,
-                        enablejsapi: 1,
-                        start: startSec,
-                        origin: window.location.origin.startsWith('http') ? window.location.origin : undefined,
-                    },
+                    playerVars,
                     events: {
                         onReady: (ev: any) => {
                             if (cancelled) return;
@@ -410,6 +448,33 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                                 if (sermonMedia.playbackRate && sermonMedia.playbackRate !== 1) {
                                     ev.target.setPlaybackRate?.(sermonMedia.playbackRate);
                                 }
+                                // Fallback for Web CORS on playlists: harvest native YouTube playlist video IDs without forcing an iframe remount
+                                if (sermonMedia.playlistId && (!sermonMedia.playlistItems || sermonMedia.playlistItems.length === 0)) {
+                                    const nativeIds = ev.target.getPlaylist?.();
+                                    if (Array.isArray(nativeIds) && nativeIds.length > 0) {
+                                        const activeNow = useNoteStore.getState().currentNote;
+                                        const curMedia = activeNow?.metadata?.sermonMedia as SermonMediaSource | undefined;
+                                        if (
+                                            activeNow?.id === ownerNoteId &&
+                                            curMedia?.playlistId === sermonMedia.playlistId &&
+                                            (!curMedia.playlistItems || curMedia.playlistItems.length === 0)
+                                        ) {
+                                            const items: SermonPlaylistItem[] = nativeIds.slice(0, 50).map((id: string, idx: number) => ({
+                                                id,
+                                                videoId: id,
+                                                title: `Playlist Video ${idx + 1}`,
+                                                url: `https://www.youtube.com/watch?v=${id}&list=${sermonMedia.playlistId}`,
+                                            }));
+                                            updateCurrentNoteMetadata({
+                                                sermonMedia: {
+                                                    ...curMedia,
+                                                    playlistItems: items,
+                                                    playlistIndex: ev.target.getPlaylistIndex?.() ?? 0,
+                                                },
+                                            });
+                                        }
+                                    }
+                                }
                                 if (pendingMediaSeekSeconds !== null) {
                                     ev.target.seekTo?.(pendingMediaSeekSeconds, true);
                                     ev.target.playVideo?.();
@@ -422,6 +487,8 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                             if (ev.data === 1) {
                                 setIsPlaying(true);
                                 sermonMediaBus.notifyPlaybackStarted('sermon-media');
+                                const d = ev.target.getDuration?.() || 0;
+                                if (d > 0) setDuration(d);
                             } else if (ev.data === 2 || ev.data === 0) {
                                 setIsPlaying(false);
                                 const t = ev.target.getCurrentTime?.() || 0;
@@ -439,7 +506,12 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                             }
                         },
                     },
-                });
+                };
+                if (sermonMedia.videoId) {
+                    playerConfig.videoId = sermonMedia.videoId;
+                }
+
+                ytPlayerRef.current = new YT.Player(playerHost, playerConfig);
                 const createdIframe = ytMountRef.current.querySelector('iframe');
                 if (createdIframe) {
                     createdIframe.style.width = '100%';
@@ -467,7 +539,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                 ytMountRef.current.innerHTML = '';
             }
         };
-    }, [isSermonMediaDockOpen, hasMediaError, sermonMedia?.type, sermonMedia?.videoId]);
+    }, [isSermonMediaDockOpen, hasMediaError, sermonMedia?.type, sermonMedia?.videoId, sermonMedia?.playlistId]);
 
     // Mount / destroy Vimeo Player (lazy-loaded @vimeo/player)
     useEffect(() => {
@@ -896,9 +968,35 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
 
         if (parsed.source) {
             setMediaError(null);
+            let finalSource: SermonMediaSource = parsed.source;
+
+            // If this is a YouTube Playlist, try resolving titled tracks via public Atom XML feed (Desktop Rust!)
+            if (finalSource.type === 'youtube' && finalSource.playlistId) {
+                setIsResolvingFeed(true);
+                try {
+                    const resolvedList = await resolveYouTubePlaylistItems(finalSource.playlistId);
+                    if (resolvedList && resolvedList.items.length > 0) {
+                        const matchIdx = finalSource.videoId
+                            ? Math.max(0, resolvedList.items.findIndex((it) => it.videoId === finalSource.videoId))
+                            : 0;
+                        const activeItem = resolvedList.items[matchIdx] || resolvedList.items[0];
+                        finalSource = {
+                            ...finalSource,
+                            videoId: finalSource.videoId || activeItem.videoId,
+                            title: activeItem.title || resolvedList.playlistTitle,
+                            playlistTitle: resolvedList.playlistTitle,
+                            playlistItems: resolvedList.items,
+                            playlistIndex: matchIdx,
+                        };
+                    }
+                } finally {
+                    setIsResolvingFeed(false);
+                }
+            }
+
             updateCurrentNoteMetadata({
-                sermonMedia: parsed.source,
-                sourceUrl: parsed.source.url || urlInput.trim(),
+                sermonMedia: finalSource,
+                sourceUrl: finalSource.url || urlInput.trim(),
             });
             setUrlInput('');
             setIsCollapsed(false);
@@ -906,12 +1004,29 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
         }
     };
 
-    const handleSelectPodcastEpisode = (ep: PodcastEpisodeItem) => {
+    const handleSelectPodcastEpisode = (ep: PodcastEpisodeItem, idx?: number) => {
         setMediaError(null);
+        const seriesItems: SermonPlaylistItem[] | undefined = podcastPicker?.episodes.map((item, i) => ({
+            id: item.audioUrl || `ep-${i}`,
+            title: item.title,
+            url: item.audioUrl,
+            audioUrl: item.audioUrl,
+            duration: item.duration,
+            pubDate: item.pubDate,
+        }));
+        const chosenIndex =
+            typeof idx === 'number'
+                ? idx
+                : seriesItems
+                    ? Math.max(0, seriesItems.findIndex((it) => it.audioUrl === ep.audioUrl))
+                    : 0;
         const nextMedia: SermonMediaSource = {
             type: 'direct-media',
             url: ep.audioUrl,
             title: ep.title,
+            playlistTitle: podcastPicker?.title,
+            playlistItems: seriesItems,
+            playlistIndex: chosenIndex,
             isAudioOnly: true,
             lastPositionSeconds: 0,
             playbackRate: 1,
@@ -924,6 +1039,85 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
         setPodcastPicker(null);
         setIsCollapsed(false);
         showToast(`Loaded episode: ${ep.title}`, 'success');
+    };
+
+    const handleSelectPlaylistItem = (item: SermonPlaylistItem, index: number) => {
+        if (!sermonMedia) return;
+        setMediaError(null);
+        if (sermonMedia.type === 'youtube' && item.videoId) {
+            updateCurrentNoteMetadata({
+                sermonMedia: {
+                    ...sermonMedia,
+                    videoId: item.videoId,
+                    url: item.url,
+                    title: item.title,
+                    playlistIndex: index,
+                    lastPositionSeconds: 0,
+                    transcript: null,
+                },
+            });
+            return;
+        }
+        if (item.audioUrl) {
+            updateCurrentNoteMetadata({
+                sermonMedia: {
+                    ...sermonMedia,
+                    type: 'direct-media',
+                    url: item.audioUrl,
+                    title: item.title,
+                    playlistIndex: index,
+                    isAudioOnly: true,
+                    lastPositionSeconds: 0,
+                    transcript: null,
+                },
+            });
+        }
+    };
+
+    const handlePlaylistStep = (delta: -1 | 1) => {
+        if (!sermonMedia) return;
+        const items = sermonMedia.playlistItems || [];
+        if (items.length > 0) {
+            const curIdx =
+                typeof sermonMedia.playlistIndex === 'number'
+                    ? sermonMedia.playlistIndex
+                    : Math.max(
+                        0,
+                        items.findIndex(
+                            (it) =>
+                                (it.videoId && it.videoId === sermonMedia.videoId) ||
+                                (it.audioUrl && it.audioUrl === sermonMedia.url)
+                        )
+                    );
+            const nextIdx = Math.max(0, Math.min(items.length - 1, curIdx + delta));
+            if (nextIdx !== curIdx) {
+                handleSelectPlaylistItem(items[nextIdx], nextIdx);
+            }
+            return;
+        }
+        if (sermonMedia.type === 'youtube' && ytPlayerRef.current) {
+            if (delta > 0) ytPlayerRef.current.nextVideo?.();
+            else ytPlayerRef.current.previousVideo?.();
+        }
+    };
+
+    const handleSwitchPlacement = () => {
+        const nextPlacement = placement === 'left' ? 'top' : 'left';
+        if (sermonMedia) {
+            const liveSec = Math.max(0, Math.floor(getLiveTime()));
+            lastSavedPosRef.current = liveSec;
+            updateCurrentNoteMetadata({
+                sermonMedia: {
+                    ...sermonMedia,
+                    lastPositionSeconds: liveSec,
+                },
+            });
+        }
+        setSermonMediaPlacement(nextPlacement);
+        showToast(
+            nextPlacement === 'left' ? 'Docked Watch & Study to Left Panel' : 'Moved Watch & Study above note',
+            'info'
+        );
     };
 
     const handlePickLocalMedia = async () => {
@@ -982,6 +1176,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
         };
         const isAudio = file.type.startsWith('audio/') || isAudioFileExtension(file.name);
         setLocalObjectUrl(blobUrl);
+        setLocalFileBlob(file);
         setLocalIsAudioOnly(isAudio);
         setMediaError(null);
         updateCurrentNoteMetadata({
@@ -1024,7 +1219,9 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
         revokePreviousBlob();
         activeLocalMediaOwnerRef.current = null;
         setLocalObjectUrl(null);
+        setLocalFileBlob(null);
         setMediaError(null);
+        setSermonMediaPlaybackTelemetry(false, 0);
         updateCurrentNoteMetadata({ sermonMedia: null });
         showToast('Detached sermon media from note', 'info');
     };
@@ -1052,7 +1249,52 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
         setMediaError(detail);
     };
 
-    if (!isSermonMediaDockOpen || !currentNote) return null;
+    if (!isSermonMediaDockOpen) return null;
+
+    // No-blank-dead-end UX: if Left Panel Watch & Study is opened when no note is active, offer 1-click New Sermon Note!
+    if (!currentNote) {
+        if (!isLeftPanel) return null;
+        return (
+            <div
+                data-testid="sermon-media-dock-no-note"
+                className="h-full flex flex-col bg-light-surface dark:bg-dark-surface"
+            >
+                <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-light-border dark:border-dark-border bg-light-background/60 dark:bg-dark-background/60">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-light-text-primary dark:text-dark-text-primary">
+                        Watch &amp; Study
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => setSermonMediaDockOpen(false)}
+                        className="p-1 rounded hover:bg-light-border/40 dark:hover:bg-dark-border/40 text-light-text-secondary cursor-pointer"
+                        title="Close Watch & Study"
+                    >
+                        <X size={14} />
+                    </button>
+                </div>
+                <div className="flex-1 flex flex-col items-center justify-center p-5 text-center space-y-3">
+                    <div className="w-11 h-11 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
+                        <Youtube size={22} />
+                    </div>
+                    <div className="space-y-1">
+                        <p className="text-xs font-extrabold">Attach a Sermon or Podcast</p>
+                        <p className="text-[11px] opacity-70 leading-relaxed">
+                            Watch YouTube, playlists, podcasts, or local sermon files right beside your note with clickable timestamps, transcripts, and detected scriptures.
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        data-testid="sermon-media-create-note-btn"
+                        onClick={() => void createNote(null, 'Sermon Study')}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-[#121212] text-xs font-black uppercase tracking-wider hover:opacity-90 cursor-pointer"
+                    >
+                        <FilePlus2 size={14} />
+                        <span>New Sermon Note</span>
+                    </button>
+                </div>
+            </div>
+        );
+    }
 
     const activeHtmlSrc =
         sermonMedia?.type === 'local-file'
@@ -1104,7 +1346,12 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
         <div
             ref={dockContainerRef}
             data-testid="sermon-media-dock"
-            className="border-b border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface shrink-0"
+            data-placement={placement}
+            className={
+                isLeftPanel
+                    ? 'h-full flex flex-col bg-light-surface dark:bg-dark-surface overflow-hidden'
+                    : 'border-b border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface shrink-0'
+            }
         >
             <input
                 ref={fileInputRef}
@@ -1115,13 +1362,15 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
             />
 
             {/* Header strip */}
-            <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-light-border/60 dark:border-dark-border/60 bg-light-background/60 dark:bg-dark-background/60">
-                <div className="flex items-center gap-2 min-w-0">
+            <div className={`flex items-center justify-between gap-1.5 border-b border-light-border/60 dark:border-dark-border/60 bg-light-background/60 dark:bg-dark-background/60 shrink-0 ${isLeftPanel ? 'px-2.5 py-1.5' : 'px-3 py-1.5'}`}>
+                <div className="flex items-center gap-1.5 min-w-0">
                     {mediaIcon}
                     <span className="text-[11px] font-black uppercase tracking-wider text-light-text-primary dark:text-dark-text-primary truncate">
                         {sermonMedia
-                            ? sermonMedia.fileName || sermonMedia.title || 'Watch & Study Sermon'
-                            : 'Watch & Study — Attach Sermon or Podcast'}
+                            ? sermonMedia.fileName || sermonMedia.title || 'Watch & Study'
+                            : isLeftPanel
+                                ? 'Watch & Study'
+                                : 'Watch & Study — Attach Sermon or Podcast'}
                     </span>
                     {sermonMedia?.isLiveHint && (
                         <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-red-500/15 text-red-500 shrink-0">
@@ -1131,7 +1380,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                     {sermonMedia && (
                         <span
                             data-testid="sermon-media-clock"
-                            className="font-mono text-[11px] font-bold text-primary bg-primary/10 px-1.5 py-0.5 rounded shrink-0"
+                            className="font-mono text-[10px] font-bold text-primary bg-primary/10 px-1.5 py-0.5 rounded shrink-0"
                         >
                             {formatSermonTimestamp(currentTime)}
                             {duration > 0 ? ` / ${formatSermonTimestamp(duration)}` : ''}
@@ -1139,18 +1388,18 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                     )}
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-0.5 shrink-0">
                     {sermonMedia && (
                         <>
                             <button
                                 type="button"
                                 data-testid="sermon-insert-timestamp-btn"
                                 onClick={handleInsertTimestamp}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer"
+                                className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer"
                                 title="Insert clickable timestamp into note (Alt+T or Ctrl+Shift+T)"
                             >
                                 <Clock size={11} />
-                                <span>Timestamp</span>
+                                <span>{isLeftPanel ? 'Mark' : 'Timestamp'}</span>
                             </button>
                             <button
                                 type="button"
@@ -1171,12 +1420,23 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                             </button>
                         </>
                     )}
+                    {!compact && !isMiniMode && !isMobile && (
+                        <button
+                            type="button"
+                            data-testid={placement === 'left' ? 'sermon-dock-move-top-btn' : 'sermon-dock-move-left-btn'}
+                            onClick={handleSwitchPlacement}
+                            className="p-1 rounded hover:bg-light-border/40 dark:hover:bg-dark-border/40 text-light-text-secondary dark:text-dark-text-secondary hover:text-primary cursor-pointer"
+                            title={placement === 'left' ? 'Move Watch & Study above note' : 'Dock Watch & Study to Left Panel'}
+                        >
+                            {placement === 'left' ? <PanelTop size={14} /> : <PanelLeft size={14} />}
+                        </button>
+                    )}
                     <button
                         type="button"
                         data-testid="sermon-media-close-btn"
                         onClick={() => setSermonMediaDockOpen(false)}
                         className="p-1 rounded hover:bg-light-border/40 dark:hover:bg-dark-border/40 text-light-text-secondary dark:text-dark-text-secondary cursor-pointer"
-                        title="Hide Watch & Study dock"
+                        title="Stop and close Watch & Study"
                     >
                         <X size={14} />
                     </button>
@@ -1185,7 +1445,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
 
             {/* Attach Form when no media is attached yet */}
             {!sermonMedia ? (
-                <div className="p-3 space-y-2.5">
+                <div className={`p-3 space-y-2.5 ${isLeftPanel ? 'flex-1 min-h-0 overflow-y-auto' : ''}`}>
                     <form onSubmit={handleAttachUrl} className="flex items-center gap-2">
                         <input
                             type="text"
@@ -1227,11 +1487,11 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                                 </button>
                             </div>
                             <div className="max-h-40 overflow-y-auto space-y-1">
-                                {podcastPicker.episodes.map((ep) => (
+                                {podcastPicker.episodes.map((ep, epIdx) => (
                                     <button
                                         key={ep.audioUrl}
                                         type="button"
-                                        onClick={() => handleSelectPodcastEpisode(ep)}
+                                        onClick={() => handleSelectPodcastEpisode(ep, epIdx)}
                                         className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-light-surface dark:hover:bg-dark-surface text-xs flex items-center justify-between gap-2 cursor-pointer"
                                     >
                                         <span className="truncate font-semibold">{ep.title}</span>
@@ -1258,13 +1518,13 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                     </div>
                 </div>
             ) : (
-                <div>
+                <div className={isLeftPanel ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : ''}>
                     {/* Player Viewport — ALWAYS stays mounted when collapsed via CSS height:0 so audio NEVER stops! */}
                     <div
                         className={
                             isCollapsed
-                                ? 'h-0 overflow-hidden opacity-0 pointer-events-none'
-                                : `relative bg-black ${isResizingVideo ? 'pointer-events-none select-none' : ''}`
+                                ? 'h-0 overflow-hidden opacity-0 pointer-events-none shrink-0'
+                                : `relative bg-black shrink-0 ${isResizingVideo || isSidebarResizing ? 'pointer-events-none select-none' : ''}`
                         }
                     >
                         {mediaError ? (
@@ -1349,10 +1609,10 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                                 </div>
                             ) : (
                                 <div className="p-3.5 bg-light-background dark:bg-dark-background flex items-center justify-between gap-3 flex-wrap">
-                                    <div className="space-y-0.5 min-w-0">
+                                    <div className="space-y-0.5 min-w-0 flex-1">
                                         <p className="text-xs font-extrabold">Twitch Companion Timer</p>
-                                        <p className="text-[11px] opacity-70 truncate max-w-md">
-                                            Twitch embeds require HTTPS browser hosting. Open in your browser with Floating Mini Mode & use Start Timer below for Alt+T timestamps!
+                                        <p className="text-[11px] opacity-70 leading-relaxed">
+                                            Twitch embeds require HTTPS browser hosting. Open in your browser with Floating Mini Mode &amp; click Start Timer below for Alt+T timestamps.
                                         </p>
                                     </div>
                                     <button
@@ -1361,7 +1621,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-[#121212] text-[11px] font-black uppercase tracking-wider cursor-pointer shrink-0"
                                     >
                                         <ExternalLink size={12} />
-                                        <span>Open Stream & Float</span>
+                                        <span>Open Stream &amp; Float</span>
                                     </button>
                                 </div>
                             )
@@ -1378,10 +1638,10 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                             </div>
                         ) : sermonMedia.type === 'external-stopwatch' ? (
                             <div className="p-3.5 bg-light-background dark:bg-dark-background flex items-center justify-between gap-3 flex-wrap">
-                                <div className="space-y-0.5 min-w-0">
+                                <div className="space-y-0.5 min-w-0 flex-1">
                                     <p className="text-xs font-extrabold">External Stream Companion Timer</p>
-                                    <p className="text-[11px] opacity-70 truncate max-w-md">
-                                        Watch in your browser with Floating Mini Mode; click Play below to sync elapsed timestamps (Alt+T).
+                                    <p className="text-[11px] opacity-70 leading-relaxed">
+                                        Watch in your browser with Floating Mini Mode; click Start Timer below to sync elapsed timestamps (Alt+T).
                                     </p>
                                 </div>
                                 <button
@@ -1390,7 +1650,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-[#121212] text-[11px] font-black uppercase tracking-wider cursor-pointer shrink-0"
                                 >
                                     <ExternalLink size={12} />
-                                    <span>Open Stream & Float</span>
+                                    <span>Open Stream &amp; Float</span>
                                 </button>
                             </div>
                         ) : sermonMedia.type === 'hls' ? (
@@ -1404,6 +1664,15 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                                     sermonMediaBus.notifyPlaybackStarted('sermon-media');
                                 }}
                                 onPause={() => setIsPlaying(false)}
+                                onLoadedMetadata={(e) => {
+                                    const d = e.currentTarget.duration;
+                                    if (Number.isFinite(d) && d > 0) setDuration(d);
+                                    e.currentTarget.playbackRate = sermonMedia.playbackRate || 1;
+                                }}
+                                onDurationChange={(e) => {
+                                    const d = e.currentTarget.duration;
+                                    if (Number.isFinite(d) && d > 0) setDuration(d);
+                                }}
                                 onTimeUpdate={(e) => {
                                     const t = e.currentTarget.currentTime;
                                     setCurrentTime(t);
@@ -1534,14 +1803,16 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                         </div>
 
                         <div className="flex items-center gap-1.5">
-                            <button
-                                type="button"
-                                onClick={handleCycleRate}
-                                className="px-1.5 py-0.5 rounded border border-light-border dark:border-dark-border text-[10px] font-mono font-bold text-light-text-secondary dark:text-dark-text-secondary hover:border-primary hover:text-primary cursor-pointer"
-                                title="Cycle playback speed"
-                            >
-                                {playbackRate}x
-                            </button>
+                            {!isCompanionStopwatchType && (
+                                <button
+                                    type="button"
+                                    onClick={handleCycleRate}
+                                    className="px-1.5 py-0.5 rounded border border-light-border dark:border-dark-border text-[10px] font-mono font-bold text-light-text-secondary dark:text-dark-text-secondary hover:border-primary hover:text-primary cursor-pointer"
+                                    title="Cycle playback speed"
+                                >
+                                    {playbackRate}x
+                                </button>
+                            )}
                             {isResizableVideoViewport && (
                                 <button
                                     type="button"
@@ -1566,7 +1837,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                         </div>
                     </div>
 
-                    {/* Smooth Iframe-Safe Drag Resize Handle separating Watch & Study from Note Editor */}
+                    {/* Smooth Iframe-Safe Drag Resize Handle separating video player from controls/tabs/editor */}
                     {isResizableVideoViewport && (
                         <div
                             role="separator"
@@ -1576,7 +1847,7 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                             onPointerDown={handleVideoResizePointerDown}
                             onDoubleClick={handleSnap16By9}
                             title="Drag to resize video · Double-click to fit 16:9"
-                            className={`h-2 w-full flex items-center justify-center cursor-row-resize touch-none border-t border-light-border/60 dark:border-dark-border/60 transition-colors group ${
+                            className={`h-2 w-full flex items-center justify-center cursor-row-resize touch-none border-t border-light-border/60 dark:border-dark-border/60 transition-colors shrink-0 group ${
                                 isResizingVideo
                                     ? 'bg-primary/25'
                                     : 'bg-light-surface dark:bg-dark-surface hover:bg-primary/15'
@@ -1590,6 +1861,29 @@ export const SermonMediaDock: React.FC<SermonMediaDockProps> = ({ compact = fals
                                 }`}
                             />
                         </div>
+                    )}
+
+                    {/* Left-Panel Studio Tabs (Timestamps · Playlist/Episodes · Transcript · Auto-Detected Scriptures) */}
+                    {isLeftPanel && (
+                        <SermonStudioTabs
+                            sermonMedia={sermonMedia}
+                            currentTime={currentTime}
+                            localObjectUrl={localObjectUrl}
+                            localFileBlob={localFileBlob}
+                            onSeekTo={seekTo}
+                            onInsertTimestamp={handleInsertTimestamp}
+                            onSelectPlaylistItem={handleSelectPlaylistItem}
+                            onPlaylistPrev={
+                                (sermonMedia.playlistItems?.length || 0) > 1 || sermonMedia.playlistId
+                                    ? () => handlePlaylistStep(-1)
+                                    : undefined
+                            }
+                            onPlaylistNext={
+                                (sermonMedia.playlistItems?.length || 0) > 1 || sermonMedia.playlistId
+                                    ? () => handlePlaylistStep(1)
+                                    : undefined
+                            }
+                        />
                     )}
                 </div>
             )}

@@ -11,10 +11,18 @@
  * - Skips redundant Cache Storage scans once `ttsInstance` is warm in RAM.
  */
 
+import {
+    installTransformersFetchGuard,
+    purgePoisonedTransformersCache,
+    setAllowRemoteNetwork,
+} from '@/lib/ai/transformersCacheGuard';
+
 if (typeof self !== 'undefined') {
     (self as any).window = self;
     (self as any).global = self;
 }
+
+installTransformersFetchGuard();
 
 const KOKORO_MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX';
 const CURATED_VOICE_IDS = ['bm_george', 'am_michael', 'am_fenrir', 'af_heart', 'bf_emma', 'af_bella'];
@@ -58,7 +66,7 @@ async function probeOrtMultiThreadSafe(wasmDir: string): Promise<boolean> {
     }
 }
 
-async function configureTransformersEnv(allowRemote: boolean) {
+async function configureTransformersEnv(allowNetwork: boolean) {
     const { env } = await import('@huggingface/transformers');
     const origin =
         typeof self !== 'undefined' &&
@@ -68,9 +76,13 @@ async function configureTransformersEnv(allowRemote: boolean) {
             ? self.location.origin
             : '';
 
+    // CRITICAL: Keep allowLocalModels=false AND allowRemoteModels=true so transformers.js v3
+    // NEVER crashes with "both local and remote models are disabled" when loading cached models offline!
+    // Actual network egress is safely controlled by `setAllowRemoteNetwork(allowNetwork)`.
     env.allowLocalModels = false;
-    env.allowRemoteModels = allowRemote;
+    env.allowRemoteModels = true;
     env.useBrowserCache = true;
+    setAllowRemoteNetwork(allowNetwork);
 
     if (env.backends?.onnx?.wasm) {
         const wasmDir = origin ? `${origin}/ort/` : '/ort/';
@@ -159,8 +171,11 @@ async function inspectKokoroCache(): Promise<{
     if (typeof caches === 'undefined') {
         return { installed: false, cachedBytes: 0, voiceCount: 0, installedDtype: null };
     }
+    await purgePoisonedTransformersCache(['Kokoro-82M']);
+
     let hasQ8 = false;
     let hasFp16 = false;
+    let hasConfig = false;
     let cachedBytes = 0;
     let voiceCount = 0;
 
@@ -168,12 +183,16 @@ async function inspectKokoroCache(): Promise<{
         const modelCache = await caches.open('transformers-cache');
         const keys = await modelCache.keys();
         for (const req of keys) {
-            if (req.url.includes('Kokoro-82M')) {
+            if (req.url.startsWith('https://') && req.url.includes('Kokoro-82M')) {
                 const res = await modelCache.match(req);
-                const len = Number(res?.headers?.get('content-length') || 0);
+                if (!res?.ok) continue;
+                const ct = (res.headers.get('content-type') || '').toLowerCase();
+                if (ct.includes('text/html')) continue;
+                const len = Number(res.headers.get('content-length') || 0);
                 cachedBytes += len;
                 if (req.url.includes('model_quantized.onnx')) hasQ8 = true;
                 if (req.url.includes('model_fp16.onnx')) hasFp16 = true;
+                if (req.url.endsWith('/config.json')) hasConfig = true;
             }
         }
     } catch {}
@@ -190,7 +209,7 @@ async function inspectKokoroCache(): Promise<{
         }
     } catch {}
 
-    const installedDtype: 'q8' | 'fp16' | null = hasFp16 ? 'fp16' : hasQ8 ? 'q8' : null;
+    const installedDtype: 'q8' | 'fp16' | null = hasConfig ? (hasFp16 ? 'fp16' : hasQ8 ? 'q8' : null) : null;
     return {
         installed: Boolean(installedDtype),
         cachedBytes,
@@ -209,9 +228,10 @@ async function prefetchCuratedVoices(onProgress?: (pct: number, label: string) =
         if (!hit) {
             onProgress?.(88 + Math.round(((i + 1) / CURATED_VOICE_IDS.length) * 11), `Caching narrator: ${vid}...`);
             const res = await fetch(url);
-            if (res.ok) {
-                await voiceCache.put(url, res.clone());
+            if (!res.ok) {
+                throw new Error(`Failed to cache Kokoro narrator ${vid} (HTTP ${res.status})`);
             }
+            await voiceCache.put(url, res.clone());
         }
     }
 }
@@ -228,10 +248,13 @@ async function ensureKokoroLoaded(
     loadedDtype = dtype;
 
     initPromise = (async () => {
+        await purgePoisonedTransformersCache(['Kokoro-82M']);
         await configureTransformersEnv(allowRemote);
         const { KokoroTTS } = await import('kokoro-js');
 
+        const expectedMinBytes = (dtype === 'fp16' ? 156 : 88) * 1024 * 1024;
         const fileProgress = new Map<string, { loaded: number; total: number }>();
+        let maxPct = 2;
         const onProgress = (info: any) => {
             if (!progressCb || !info) return;
             if (info.file && typeof info.loaded === 'number' && typeof info.total === 'number' && info.total > 0) {
@@ -242,10 +265,12 @@ async function ensureKokoroLoaded(
                     sumLoaded += fp.loaded;
                     sumTotal += fp.total;
                 }
-                const pct = Math.min(88, Math.round((sumLoaded / Math.max(1, sumTotal)) * 88));
-                progressCb(pct, `Downloading ${info.file.split('/').pop()}...`);
+                const denom = Math.max(expectedMinBytes, sumTotal);
+                const rawPct = Math.min(88, Math.round((sumLoaded / Math.max(1, denom)) * 88));
+                maxPct = Math.max(maxPct, rawPct);
+                progressCb(maxPct, `Downloading ${info.file.split('/').pop()}...`);
             } else if (info.status === 'initiate' && info.file) {
-                progressCb(2, `Preparing ${info.file.split('/').pop()}...`);
+                progressCb(maxPct, `Preparing ${info.file.split('/').pop()}...`);
             }
         };
 
@@ -415,6 +440,9 @@ self.addEventListener('message', async (event: MessageEvent) => {
         }
 
         if (type === 'download-pack') {
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                throw new Error('You are currently offline. Connect to the internet to download Kokoro-82M.');
+            }
             const dtype: 'q8' | 'fp16' = msg.dtype === 'fp16' ? 'fp16' : 'q8';
             self.postMessage({ id, type: 'progress', progress: 1, label: `Initializing Kokoro-82M (${dtype.toUpperCase()} WASM)...` });
             await ensureKokoroLoaded(dtype, true, (progress, label) => {
@@ -424,6 +452,9 @@ self.addEventListener('message', async (event: MessageEvent) => {
                 self.postMessage({ id, type: 'progress', progress, label });
             });
             const info = await inspectKokoroCache();
+            if (!info.installed) {
+                throw new Error('Kokoro pack files did not finish caching cleanly. Please retry.');
+            }
             self.postMessage({
                 id,
                 type: 'download-complete',

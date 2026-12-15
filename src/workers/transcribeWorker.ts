@@ -18,12 +18,22 @@
  *   to Whisper — eliminating the 23–72% long-sermon truncation bug!
  */
 
+import {
+    installTransformersFetchGuard,
+    purgePoisonedTransformersCache,
+    setAllowRemoteNetwork,
+} from '@/lib/ai/transformersCacheGuard';
+
 console.info('[Worker] Transcription worker script loaded.');
 
 if (typeof self !== 'undefined') {
     (self as any).window = self;
     (self as any).global = self;
 }
+
+installTransformersFetchGuard();
+
+const REMOTE_REPO_SUBSTRINGS = ['whisper-small', 'moonshine-base-ONNX', 'Kokoro-82M'];
 
 export type TranscriptionTier = 'bundled-tiny' | 'moonshine-fast' | 'whisper-small-global';
 
@@ -66,8 +76,9 @@ const TIER_SPECS: Record<TranscriptionTier, TierModelSpec> = {
         isBundledLocal: false,
         isMoonshine: false,
         isMultilingual: true,
-        approxMb: 288,
-        dtype: { encoder_model: 'q4', decoder_model_merged: 'q4' },
+        approxMb: 241,
+        // q8 (`_quantized`) is 47 MB smaller than q4 (241 MB vs 288 MB), higher precision, and faster on WASM SIMD!
+        dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' },
     },
 };
 
@@ -106,7 +117,7 @@ async function probeOrtMultiThreadSafe(wasmDir: string): Promise<boolean> {
     }
 }
 
-async function initTransformers(allowRemote: boolean) {
+async function initTransformers(spec: TierModelSpec, allowNetwork: boolean) {
     if (!pipelineFn || !envObj) {
         const transformers = await import('@huggingface/transformers');
         pipelineFn = transformers.pipeline;
@@ -120,7 +131,6 @@ async function initTransformers(allowRemote: boolean) {
                 ? self.location.origin
                 : '';
 
-        envObj.allowLocalModels = true;
         envObj.localModelPath = origin ? `${origin}/models/` : '/models/';
         envObj.useBrowserCache = true;
 
@@ -135,8 +145,12 @@ async function initTransformers(allowRemote: boolean) {
         }
     }
 
-    // ALWAYS update allowRemoteModels on every call (fixes prewarm lock-out!)
-    envObj.allowRemoteModels = allowRemote;
+    // CRITICAL: Only probe local `/models/` for pre-bundled models!
+    // Remote tiers MUST set `allowLocalModels = false` so SPA hosts can never serve `index.html` as JSON,
+    // and `allowRemoteModels = true` so transformers.js can read `transformers-cache` offline cleanly!
+    envObj.allowLocalModels = spec.isBundledLocal;
+    envObj.allowRemoteModels = !spec.isBundledLocal;
+    setAllowRemoteNetwork(!spec.isBundledLocal && allowNetwork);
 }
 
 async function inspectModelCaches(): Promise<Record<TranscriptionTier, { installed: boolean; cachedBytes: number }>> {
@@ -148,27 +162,45 @@ async function inspectModelCaches(): Promise<Record<TranscriptionTier, { install
 
     if (typeof caches === 'undefined') return status;
 
+    await purgePoisonedTransformersCache(REMOTE_REPO_SUBSTRINGS);
+
     try {
         const cache = await caches.open('transformers-cache');
         const keys = await cache.keys();
-        let moonshineOnnxCount = 0;
-        let smallOnnxCount = 0;
+        let moonshineEnc = false;
+        let moonshineDec = false;
+        let moonshineCfg = false;
+        let smallEnc = false;
+        let smallDec = false;
+        let smallCfg = false;
 
         for (const req of keys) {
             const url = req.url;
+            if (!url.startsWith('https://')) continue;
+
             if (url.includes('moonshine-base-ONNX')) {
                 const res = await cache.match(req);
-                status['moonshine-fast'].cachedBytes += Number(res?.headers?.get('content-length') || 0);
-                if (url.endsWith('.onnx')) moonshineOnnxCount += 1;
+                if (!res?.ok) continue;
+                const ct = (res.headers.get('content-type') || '').toLowerCase();
+                if (ct.includes('text/html')) continue;
+                status['moonshine-fast'].cachedBytes += Number(res.headers.get('content-length') || 0);
+                if (url.includes('encoder_model_quantized.onnx')) moonshineEnc = true;
+                if (url.includes('decoder_model_merged_quantized.onnx')) moonshineDec = true;
+                if (url.endsWith('/config.json')) moonshineCfg = true;
             } else if (url.includes('whisper-small')) {
                 const res = await cache.match(req);
-                status['whisper-small-global'].cachedBytes += Number(res?.headers?.get('content-length') || 0);
-                if (url.endsWith('.onnx')) smallOnnxCount += 1;
+                if (!res?.ok) continue;
+                const ct = (res.headers.get('content-type') || '').toLowerCase();
+                if (ct.includes('text/html')) continue;
+                status['whisper-small-global'].cachedBytes += Number(res.headers.get('content-length') || 0);
+                if (url.includes('encoder_model_quantized.onnx')) smallEnc = true;
+                if (url.includes('decoder_model_merged_quantized.onnx')) smallDec = true;
+                if (url.endsWith('/config.json')) smallCfg = true;
             }
         }
 
-        status['moonshine-fast'].installed = moonshineOnnxCount >= 2;
-        status['whisper-small-global'].installed = smallOnnxCount >= 2;
+        status['moonshine-fast'].installed = moonshineEnc && moonshineDec && moonshineCfg;
+        status['whisper-small-global'].installed = smallEnc && smallDec && smallCfg;
     } catch {}
 
     return status;
@@ -207,8 +239,15 @@ async function getTranscriberInstance(
         return { transcriber: inst, spec };
     }
 
-    const allowRemote = allowRemoteOverride !== undefined ? allowRemoteOverride : !spec.isBundledLocal;
-    await initTransformers(allowRemote);
+    if (!spec.isBundledLocal) {
+        await purgePoisonedTransformersCache(REMOTE_REPO_SUBSTRINGS);
+    }
+
+    const allowNetwork =
+        allowRemoteOverride !== undefined
+            ? allowRemoteOverride
+            : !spec.isBundledLocal && (typeof navigator === 'undefined' || navigator.onLine !== false);
+    await initTransformers(spec, allowNetwork);
 
     loadingTier = tier;
     loadingPromise = (async () => {
@@ -460,7 +499,13 @@ self.addEventListener('message', async (event: MessageEvent) => {
     // 2. Opt-in Model Download (Settings UI)
     if (type === 'download-model') {
         try {
+            const spec = TIER_SPECS[tier];
+            if (!spec.isBundledLocal && typeof navigator !== 'undefined' && navigator.onLine === false) {
+                throw new Error('You are currently offline. Connect to the internet to download this AI model.');
+            }
+            const expectedMinBytes = spec.approxMb * 1024 * 1024;
             const fileMap = new Map<string, { loaded: number; total: number }>();
+            let maxPct = 2;
             await getTranscriberInstance(
                 tier,
                 (info: any) => {
@@ -472,20 +517,23 @@ self.addEventListener('message', async (event: MessageEvent) => {
                             sumL += f.loaded;
                             sumT += f.total;
                         }
-                        const pct = Math.min(99, Math.round((sumL / Math.max(1, sumT)) * 99));
+                        const denom = Math.max(expectedMinBytes, sumT);
+                        const rawPct = Math.min(99, Math.round((sumL / Math.max(1, denom)) * 99));
+                        maxPct = Math.max(maxPct, rawPct);
+                        const mbDone = (sumL / (1024 * 1024)).toFixed(1);
                         self.postMessage({
                             id,
                             type: 'download-progress',
                             tier,
-                            progress: pct,
-                            label: `Downloading ${info.file.split('/').pop()} (${pct}%)...`,
+                            progress: maxPct,
+                            label: `Downloading ${info.file.split('/').pop()} (${mbDone} MB)...`,
                         });
                     } else if (info?.status === 'initiate' && info.file) {
                         self.postMessage({
                             id,
                             type: 'download-progress',
                             tier,
-                            progress: 2,
+                            progress: maxPct,
                             label: `Preparing ${info.file.split('/').pop()}...`,
                         });
                     }
@@ -493,6 +541,9 @@ self.addEventListener('message', async (event: MessageEvent) => {
                 true
             );
             const models = await inspectModelCaches();
+            if (!spec.isBundledLocal && !models[tier].installed) {
+                throw new Error('Model files did not finish caching cleanly. Please retry.');
+            }
             self.postMessage({ id, type: 'download-complete', tier, models });
         } catch (err: any) {
             self.postMessage({ id, type: 'error', error: err?.message || String(err) });

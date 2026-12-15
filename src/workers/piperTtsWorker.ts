@@ -166,12 +166,18 @@ async function downloadPiperVoice(
     const spec = PIPER_VOICE_REGISTRY[voiceId];
     if (!spec) throw new Error(`Unknown Piper voice: ${voiceId}`);
 
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        throw new Error('You are currently offline. Connect to the internet to download this Piper voice.');
+    }
+
     const cache = await caches.open(PIPER_CACHE_NAME);
 
     onProgress?.(2, `Downloading ${voiceId} config...`);
     const cfgRes = await fetch(spec.configUrl);
     if (!cfgRes.ok) throw new Error(`Failed to download ${voiceId} config (HTTP ${cfgRes.status})`);
     const cfgText = await cfgRes.text();
+    // Validate JSON integrity before caching so corrupt/HTML error pages are never stored
+    JSON.parse(cfgText);
     await cache.put(
         spec.configUrl,
         new Response(cfgText, { headers: { 'content-type': 'application/json' } })
@@ -183,6 +189,9 @@ async function downloadPiperVoice(
         const mb = (loaded / (1024 * 1024)).toFixed(1);
         onProgress?.(pct, `Downloading ${voiceId} (${mb} MB)...`);
     });
+    if (modelBuf.byteLength < 1024 * 1024) {
+        throw new Error(`Downloaded ${voiceId} voice file was incomplete (${modelBuf.byteLength} bytes).`);
+    }
 
     await cache.put(
         spec.modelUrl,

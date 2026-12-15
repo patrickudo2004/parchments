@@ -57,6 +57,20 @@ function localOrtRuntime(): Plugin {
         res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
         fs.createReadStream(filePath).pipe(res)
       })
+      // Return genuine HTTP 404 for missing files under /models/ instead of Vite SPA index.html (200 OK),
+      // so Transformers.js NEVER attempts to JSON.parse('<!doctype html>...') on non-bundled models!
+      const publicModelsDir = path.resolve(__dirname, 'public', 'models')
+      server.middlewares.use('/models/', (req, res, next) => {
+        const rel = decodeURIComponent((req.url || '').split('?')[0]).replace(/^\/+/, '')
+        const candidate = path.resolve(publicModelsDir, rel)
+        if (!candidate.startsWith(publicModelsDir) || !fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) {
+          res.statusCode = 404
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+          res.end('Model file not found locally')
+          return
+        }
+        next()
+      })
     },
     closeBundle() {
       const outDir = path.resolve(__dirname, 'dist', 'ort')

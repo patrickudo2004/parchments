@@ -795,8 +795,8 @@ export const AudioSettingsTab: React.FC = () => {
                         {
                             tier: 'whisper-small-global' as TranscriptionTier,
                             title: 'Global Accents Studio',
-                            subtitle: 'Whisper Small Multilingual (q4)',
-                            size: '~288 MB download',
+                            subtitle: 'Whisper Small Multilingual (q8)',
+                            size: '~241 MB download',
                             badge: 'Best Accuracy',
                             desc: 'Strongest accuracy for West African, British, Indian & global accents + long sermons.',
                         },

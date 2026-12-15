@@ -376,7 +376,7 @@ export const OfflinePacksPromptModal: React.FC = () => {
                                             Best Accuracy
                                         </span>
                                     </div>
-                                    <p className="text-[10px] font-mono opacity-70">Whisper Small Multilingual · ~288 MB</p>
+                                    <p className="text-[10px] font-mono opacity-70">Whisper Small Multilingual · ~241 MB</p>
                                     <p className="text-[11px] opacity-80 leading-snug">
                                         Best for West African, British, Indian, Caribbean &amp; global accents + long voice sermons.
                                     </p>
@@ -402,7 +402,7 @@ export const OfflinePacksPromptModal: React.FC = () => {
                                         className="w-full py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 disabled:opacity-50 cursor-pointer"
                                     >
                                         {downloadingStt === 'whisper-small-global' ? <Loader2 size={11} className="animate-spin" /> : <Download size={11} />}
-                                        <span>Download (~288 MB)</span>
+                                        <span>Download (~241 MB)</span>
                                     </button>
                                 )}
                             </div>
@@ -511,10 +511,10 @@ export const OfflinePacksPromptModal: React.FC = () => {
                                 {installingBundle
                                     ? 'Installing...'
                                     : !hasPiperInstalled && !hasGlobalAccents
-                                        ? 'Install Best Pair (~348 MB)'
+                                        ? 'Install Best Pair (~301 MB)'
                                         : !hasPiperInstalled
                                             ? 'Install Piper Voice (~60 MB)'
-                                            : 'Install Global Accents (~288 MB)'}
+                                            : 'Install Global Accents (~241 MB)'}
                             </span>
                         </button>
                     ) : (

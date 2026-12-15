@@ -1,4 +1,8 @@
 import { db } from '@/lib/db';
+import {
+    installTransformersFetchGuard,
+    purgePoisonedTransformersCache,
+} from '@/lib/ai/transformersCacheGuard';
 
 let extractorPromise: Promise<any> | null = null;
 let extractorInstance: any = null;
@@ -13,13 +17,15 @@ export async function getExtractor(progressCallback?: (data: any) => void): Prom
     if (!extractorPromise) {
         extractorPromise = (async () => {
             console.info('[SemanticSearch] Initializing AI Embedding engine...');
+            installTransformersFetchGuard();
+            await purgePoisonedTransformersCache([]);
             const transformers = await import('@huggingface/transformers');
             
             const origin = (typeof window !== 'undefined' && window.location?.origin) ? window.location.origin : '';
 
-            // Enable local model loading from pre-bundled /models/ directory
+            // Enable local model loading from pre-bundled /models/ directory (Xenova/all-MiniLM-L6-v2 is bundled!)
             transformers.env.allowLocalModels = true;
-            transformers.env.allowRemoteModels = true;
+            transformers.env.allowRemoteModels = false;
             transformers.env.localModelPath = origin ? `${origin}/models/` : '/models/';
             transformers.env.useBrowserCache = true;
 

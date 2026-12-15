@@ -333,7 +333,7 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({
                                     onClick={(e) => {
                                         if (isTauriDesktop()) {
                                             e.preventDefault();
-                                            void openExternalUrlSafe('https://parchments.study/guide');
+                                            void openExternalUrlSafe('https://parchments-rust.vercel.app/guide');
                                         }
                                     }}
                                     className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-primary hover:bg-primary/10 transition-colors"

@@ -1,4 +1,4 @@
-# Parchments: The Complete User & Architectural Guide (v0.3.0)
+# Parchments: The Complete User & Architectural Guide (v0.4.0)
 
 Welcome to **Parchments**, the offline-first Bible study, exegesis, visual Scripture Atlas, and sermon composition workspace crafted for pastors, theologians, teachers, and serious students of Scripture across Windows, macOS, Linux, Android, and Zero-Install Web.
 
@@ -153,8 +153,18 @@ Click **Mini Mode** in the TopBar (or press `Ctrl+Shift+M` / `Cmd+Shift+M`) to e
 * **Web App (Chrome, Edge, Firefox, Safari)**: Click **Pop Out** to open an Always-on-Top **Document Picture-in-Picture** window (Chrome/Edge) or compact companion popup (Firefox/Safari).
 * **1-Click Sermon Starter & Scrollable Auto-Collected Passages (`Show All`)**: Start a structured sermon note (`Date, Speaker, Source URL, Primary Text`) in one click. Every passage you type or park collects automatically in the footer—scroll horizontally with your **mouse wheel** or **`<` / `>` arrows**, or click **`Show All`** to expand a wrapped multi-row scrollable drawer with search and **`All / In Note / Parked`** filters. Click any passage chip to highlight it, then click **`Atlas · <Passage>`** to open Scripture Atlas focused on that selected verse.
 
-### 2. Watch & Study Multi-Platform Media Studio
-Toggle the **Play (`▶`)** button in Mini Mode or the editor header to dock media right above your notes:
+### 2. Watch & Study Multi-Platform Media Studio (Left Panel, Mini & Above Note)
+Click the **Play (`▶`)** icon in the Left Activity Bar (Desktop) or inside Mini Mode / the editor header to open **Watch & Study**:
+
+![Three-Pane Watch & Study Left Studio Showing Sermon Video, Spoken Verses Tab, and Zechariah 2 Bible Reader](/screenshots/features-v030/feat_watch_study_left_studio.webp)
+
+* **Left-Panel Studio (Desktop Default) & Top ↔ Left Placement**: Docks cleanly inside the Left Sidebar with four dedicated tabs (**`Times`**, **`Series`**, **`Script`**, **`Verses`**) beside your full Note Editor and Right Bible Reader. Use the **Top ↔ Left** button anytime to move media above your note (or back to the Left Panel). Collapsing the Left Panel or switching sidebar tabs keeps audio playing seamlessly in the background while the Left Activity Bar shows a pulsing **`Radio`** badge with live playback time.
+* **Four Synchronized Studio Tabs**:
+  * **`Times`**: Navigable index of every `⏱ MM:SS` bookmark in your note with surrounding line context—click any moment to seek straight there.
+  * **`Series`**: Navigate playlists and episodes in **YouTube Playlists** and **Podcast RSS / Apple Podcasts** shows with **Prev / Next** controls.
+  * **`Script`**: Timestamped transcripts populated via **Fetch YouTube Captions** (Desktop), **Paste**, **`.srt` / `.vtt` / `.txt`** import, or offline **Whisper `AI Transcribe`**, complete with keyword search and 1-click **Insert Quote + Timestamp**.
+  * **`Verses`**: Auto-detects spoken Scripture references across transcripts and your note for 1-click **Open in Bible**, **Open in Scripture Atlas**, or **Insert into Note**.
+* **Draggable 16:9 Viewport (Mini & Top Dock)**: Drag the handle below the player (`140px–520px`) to resize smoothly or click **`16:9`** to snap cleanly back.
 
 ![Watch & Study Multi-Platform Media Dock and Auto-Collected Passages](/screenshots/features-v030/feat_watch_study_dock.webp)
 

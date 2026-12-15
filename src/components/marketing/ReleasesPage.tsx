@@ -16,9 +16,33 @@ interface ReleaseItem {
 
 const RELEASES: ReleaseItem[] = [
     {
+        version: "v0.4.0",
+        date: "December 15, 2026",
+        isLatest: true,
+        description: "Introducing Mini Companion Mode (Windows native unfocused opacity, Document Picture-in-Picture & sleep/wake persistence), Left-Panel Watch & Study Studio (4 interactive tabs: Times, Series playlists, Script transcripts/Whisper AI & spoken Verses detection across YouTube, Vimeo, HLS, SermonAudio, Apple Podcasts RSS & local files), Offline Multi-Format Study Docs & Presentation Slide Reader (PDF, EPUB, PPTX/ODP, DOCX, XLSX & images), Piper + Kokoro-82M Neural Audio Bible with 668-entry Biblical Pronunciation normalization, and Three-Tier Offline Theological Dictation AI (Whisper Tiny, Moonshine Base & Whisper Small Multilingual).",
+        features: [
+            "Mini Companion Mode (Ctrl+Shift+M): Compact distraction-free companion with Notes-First + Quick-Scripture Peek, Stacked Split, and Side-by-Side Split postures, Ctrl+J/Ctrl+L omnibar (Enter Peek · Shift+Enter Quote · Alt+Enter Park), 1-Click Sermon Starter, horizontally scrollable + Show All Auto-Collected Passages drawer with selective Atlas · <Passage> opening, Document Picture-in-Picture on web, 4-corner docking, Shade pill, and true Windows OS see-through unfocused opacity that persists reliably across sleep/wake cycles.",
+            "Left-Panel Watch & Study Studio (Times · Series · Script · Verses) & Top ↔ Left Toggle: Stream YouTube VOD/Live/Playlists, Vimeo, HLS (.m3u8) church broadcasts, SermonAudio, Open Podcast RSS & Apple Podcasts, or offline local video/audio files beside your full editor and Bible Reader—or drag the 16:9 viewport above your note. Collapsing the sidebar keeps audio playing seamlessly in the background with a pulsing Activity Bar Radio indicator and live clock.",
+            "Transcripts, Spoken Scripture Detection & Clickable Timestamps: Populate the Script tab via Desktop YouTube Captions fetch, Paste, .srt/.vtt/.txt import, or offline Whisper AI Transcribe, then use the Verses tab to auto-detect spoken passages across transcripts for 1-click Open in Bible, Open in Scripture Atlas, or Insert into Note alongside Alt+T clickable ⏱ MM:SS chips.",
+            "Offline Study Docs, E-Books & Presentation Slide Reader: Drag-and-drop PDF (with Night Reading Filter), EPUB/FB2 books, PPTX/ODP slides (with speaker notes & 1-click Import Full Deck), DOCX/ODT/RTF documents, XLSX/CSV tables, and diagrams side-by-side with tab-switch persistence, Desktop file auto-resume, and clickable 📄 p. X / 📖 Ch. X / 🎞 Slide X citation chips.",
+            "Offline Neural Audio Bible & Gapless Sermon Proof-Listening (Piper + Kokoro-82M): Listen to any Bible translation or your own sermon manuscripts using Tier 1 OS voices, Tier 2A Piper Fast Offline Neural (~60 MB/voice at 3–5× real-time), or Tier 2B Kokoro-82M Studio Neural (88 MB q8 / 156 MB fp16) with PCM Clarity Guard, priority instant start, Scroll-Yield karaoke tracking, A–B memorization loop, sleep timer, 668-entry Biblical Pronunciation Dictionary, liturgical Selah pause control, and distinct 2-voice Scripture quote narration.",
+            "Three-Tier Offline Dictation AI & Uncapped Voice Notes Studio: Choose between Bundled Whisper Tiny.en (0 MB), Fast Moonshine Base q8 (~64 MB, 25× real-time), and Global Accents Studio Whisper Small Multilingual q4 (~288 MB) paired with Adaptive VAD natural-pause segmentation (eliminating 30-second cutoffs) and Theological Speech Normalization."
+        ],
+        improvements: [
+            "Removed global COOP/COEP response isolation headers in favor of safe multi-threaded ONNX WASM fallback so third-party YouTube, Vimeo, SermonAudio, and podcast players embed reliably across Desktop and Web.",
+            "Added a unified one-time startup offline resource check prompt allowing new users to download recommended voice/dictation models cleanly on first launch.",
+            "Unified the Explorer Local Folder Picker inside NoFolderStorageModal with live note recovery and synced all desktop/web guides with 8+ new feature screenshots."
+        ],
+        fixes: [
+            "Fixed Mini Mode reverberating to desktop/transparent state after OS sleep/wake cycles and eliminated the stale ActivityBar horizontal drag offset (+48px) inside Left Panel resizing.",
+            "Fixed Kokoro ONNX audio distortion on CPU/GPU execution providers via explicit multi-threaded WASM + PCM Clarity Guard, priority active-verse synthesis queuing, and biblical proper-noun phonetic normalizers (Zechariah, Melchizedek, Job, etc.).",
+            "Fixed YouTube iframe Origin/Error 150/152/153 playback blockers, Frontmatter [object Object] metadata leakage, and spoken citation normalization (e.g., 'Zechariah chapter 2 verse 5' → Zechariah 2:5)."
+        ]
+    },
+    {
         version: "v0.3.0",
         date: "December 6, 2026",
-        isLatest: true,
+        isLatest: false,
         description: "Introducing Scripture Atlas — an 8-studio offline-first Visual Bible Explorer (Cross-Reference Halo, Arc & Canon Wall, 2D Natural Earth + OpenFreeMap Bible Map with 30 Journeys/6 Empires/26 Battles, 14/14 Illustrated Architectural Scale Cutaways & Currency Converter, Interactive Patriarch Lifespans with Fatherhood Markers & Timeline Scrubber, Master BC–AD Calendar & Study Vault), plus 6 App-Wide Sanctuary Themes, TipTap Markdown Tables, and Lectio Left/Right Swap & Floating Notes.",
         features: [
             "Scripture Atlas Cross-Reference Studios (Halo Ring, Linear Arc, Canonical Wall & Threads Reader): Explore 310,231 weighted biblical cross-reference links at 60 FPS across Protestant, Tanakh, and Septuagint (LXX) canon orderings with OT↔NT filtering and a side-by-side Threads Reader.",

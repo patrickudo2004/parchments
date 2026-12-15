@@ -9,8 +9,10 @@ const TOUR_CHAPTERS = [
     { label: '4. Scripture Atlas: Halo, Arc & Map', sec: 32.8 },
     { label: '5. Scale Cutaways & Patriarchs', sec: 44.2 },
     { label: '6. 6 Themes & Lectio Divina', sec: 53.6 },
-    { label: '7. Offline Dictation & Pulpit', sec: 61.6 },
-    { label: '8. Air-Gap QR & .md Export', sec: 69.2 },
+    { label: '7. Watch & Study Studio + Mini', sec: 61.6 },
+    { label: '8. Offline Study Docs & Slides', sec: 70.6 },
+    { label: '9. Audio Bible & 3-Tier Dictate', sec: 79.0 },
+    { label: '10. Pulpit, Air-Gap QR & Export', sec: 88.4 },
 ];
 
 export const ShowcaseVideoCard: React.FC = () => {
@@ -44,7 +46,7 @@ export const ShowcaseVideoCard: React.FC = () => {
                         <span className="w-2.5 h-2.5 rounded-full bg-amber-500/80" />
                         <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/80" />
                         <span className="ml-2 font-mono text-[11px] text-white/70 font-semibold">
-                            🎬 80-Second Complete Product Tour (v{APP_VERSION})
+                            🎬 104-Second Complete Product Tour (v{APP_VERSION})
                         </span>
                     </div>
 

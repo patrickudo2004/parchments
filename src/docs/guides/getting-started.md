@@ -1,4 +1,4 @@
-# Getting Started & Workspace Basics (v0.3.0)
+# Getting Started & Workspace Basics (v0.4.0)
 
 Welcome to **Parchments**, a high-performance, offline-first Bible study, visual Scripture Atlas, and sermon composition workspace crafted for pastors, scholars, and serious students of Scripture.
 

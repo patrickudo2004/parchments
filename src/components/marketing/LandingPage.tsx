@@ -125,7 +125,8 @@ const SCENARIO_ITEMS: ScenarioItem[] = [
         highlights: [
             'Theological Speech Processor accurately resolves biblical names (Melchizedek, Habakkuk, propitiation, Thessalonians)',
             'Spoken Scripture citation formatter ("First Corinthians chapter 13 verse 4 to 8" → 1 Corinthians 13:4-8)',
-            'Whisper WebAssembly (Tiny.en & Base.en) runs 100% offline in local Web Workers',
+            'Three selectable offline models: Whisper Tiny.en (0 MB bundled), Moonshine Base q8 (~64 MB), and Whisper Small Multilingual q4 (~288 MB) for global accents',
+            'Adaptive VAD pause-segmentation eliminates 30-second voice-note cutoffs across full-length sermons',
             'Streaming chunk boundary deduplication with acoustic microphone resonance feedback',
             'Zero audio streamed or uploaded to OpenAI, Google, or external cloud servers'
         ]
@@ -172,7 +173,7 @@ const SCENARIO_ITEMS: ScenarioItem[] = [
     {
         id: 'atlas',
         label: 'Scripture Atlas',
-        badge: 'New in v0.3.0',
+        badge: 'Visual Explorer',
         scenarioTitle: 'Scenario 8: Visual Bible Explorer — Halo, Maps, Scale & Lineages',
         device: 'Desktop & Tablet Workstation',
         image: '/screenshots/features-v030/atlas_arc_hover.webp',
@@ -186,6 +187,78 @@ const SCENARIO_ITEMS: ScenarioItem[] = [
             '14 original illustrated Scale Cutaways (Noah’s Ark, Tabernacle, Solomon’s & Ezekiel’s Temples)',
             'Interactive Patriarch Lifespan Scrubber with fatherhood markers, 10 Family Trees & 39 Kings',
             'Live Hebrew & Greek Calendar, 7 Feasts & Study Vault with spoken audio + 1-click Insert into Note'
+        ]
+    },
+    {
+        id: 'watch-studio',
+        label: 'Watch & Study Studio',
+        badge: 'New in v0.4.0',
+        scenarioTitle: 'Scenario 9: Left-Panel Watch & Study Studio with Spoken Verses',
+        device: 'Three-Pane Desktop Studio',
+        image: '/screenshots/features-v030/feat_watch_study_left_studio.webp',
+        headline: 'Sermon Video, Transcripts & Spoken Scripture Detection in One Pane',
+        caption: 'Dock YouTube VOD/Live/Playlists, Vimeo, HLS church broadcasts, SermonAudio, Apple Podcasts, or offline videos inside the Left Panel with Times, Series, Script & Verses tabs—while audio keeps playing in the background.',
+        altText: 'Three-pane Watch & Study Left Studio showing sermon video playback, auto-detected spoken Scriptures in the Verses tab, clickable timestamps in the note, and Zechariah 2:5 in the Bible reader.',
+        story: 'Never juggle browser tabs while outlining a sermon. The Left-Panel Watch & Study Studio pairs embedded playback with four live tabs—Times, Series, Script (Desktop YouTube Captions, Paste, .srt/.vtt & offline Whisper AI), and Verses (automatic spoken Scripture extraction)—so clicking any spoken reference opens Zechariah 2 or launches Scripture Atlas in one click.',
+        highlights: [
+            '4 Synchronized Studio Tabs: Times (note bookmarks), Series (playlists/podcasts), Script (Whisper/Captions) & Verses',
+            'Works across YouTube VOD/Live/Playlists, Vimeo, HLS (.m3u8), SermonAudio, Apple Podcasts RSS & local files',
+            'Persistent background playback with a live pulsing Radio clock badge on the Left Activity Bar',
+            '1-click Top ↔ Left placement toggle + Alt+T instant timestamp chips (⏱ MM:SS) while writing'
+        ]
+    },
+    {
+        id: 'mini-mode',
+        label: 'Mini Companion Mode',
+        badge: 'New in v0.4.0',
+        scenarioTitle: 'Scenario 10: Always-on-Top Floating Mini Companion',
+        device: 'Desktop Floating & Web PiP',
+        image: '/screenshots/features-v030/feat_watch_study_dock.webp',
+        headline: 'Compact Notes, Quick-Scripture Omnibar & Translucent Hover',
+        caption: 'Press Ctrl+Shift+M to enter a streamlined companion with Quick-Scripture Peek (Ctrl+J), draggable 16:9 media dock, 4-corner snap, Windows true unfocused OS transparency, and Auto-Collected Passages.',
+        altText: 'Parchments Mini Companion and Watch & Study dock showing draggable sermon player, clickable timestamps, omnibar lookup, and Auto-Collected Passages.',
+        story: 'Whether following a live YouTube stream, Zoom seminary class, or local recording, Mini Companion keeps your sermon editor and instant Scripture lookup right above your desktop—with Document Picture-in-Picture on web and true unfocused OS opacity on Windows that stays cleanly in Mini Mode across PC sleep and wake.',
+        highlights: [
+            'Quick-Scripture Omnibar (Ctrl+J): Enter to Peek · Shift+Enter to Quote · Alt+Enter to Park',
+            'True Windows unfocused see-through opacity (45%–100%) snapping instantly to 100% on focus or hover',
+            '1-Click Sermon Starter & scrollable Auto-Collected Passages (Show All + selective Atlas · <Passage>)',
+            'Persists reliably in Mini Mode across OS sleep/wake cycles; Official Document PiP on Chrome & Edge'
+        ]
+    },
+    {
+        id: 'study-docs',
+        label: 'Study Docs & Slides',
+        badge: 'PDF · EPUB · PPTX',
+        scenarioTitle: 'Scenario 11: Offline Seminary PDF, E-Book & Slide Reader',
+        device: 'Side-by-Side Research Desk',
+        image: '/screenshots/features-v030/feat_study_docs_slides.webp',
+        headline: 'Read Class Slides, E-Books & Seminary PDFs Side-by-Side Offline',
+        caption: 'Drag and drop .pdf, .epub, .pptx, .odp, .docx, .xlsx, and images directly onto Study Docs to read offline, inspect speaker notes, and insert clickable 📄 p. 42 or 🎞 Slide 5 citation chips.',
+        altText: 'Parchments Study Docs reader displaying an illustrated Covenant Theology presentation slide with speaker notes alongside linked sermon notes.',
+        story: 'Study primary sources, class slide decks, and commentaries alongside your sermon manuscript with zero cloud uploads. Switch tabs cleanly between Study Docs and your Bible Reader without losing your page or slide, and click any 📄 or 🎞 citation chip later to jump straight back to that exact spot.',
+        highlights: [
+            'Supports PDF (Night Reading Filter), EPUB/FB2, PPTX/ODP slides, DOCX/ODT/RTF, XLSX/CSV & Images',
+            'Native Explorer/Finder drag-and-drop with tab-switch persistence & Desktop file auto-resume',
+            'Clickable 📄 p. X, 📖 Ch. X & 🎞 Slide X citation pills + 1-click Import Full Slide Deck',
+            '100% local in-memory parsing — private class materials and PDFs never touch any server'
+        ]
+    },
+    {
+        id: 'audio-bible',
+        label: 'Neural Audio Bible',
+        badge: 'Piper + Kokoro AI',
+        scenarioTitle: 'Scenario 12: Offline Audio Bible & 2-Voice Sermon Proof-Listening',
+        device: 'Desktop, Mobile & Retreats',
+        image: '/screenshots/features-v030/feat_audio_bible_player.webp',
+        headline: 'Offline Piper & Kokoro-82M Narration + 668-Word Biblical Dictionary',
+        caption: 'Listen to any Bible translation or proof-listen to your own written sermon hands-free using crisp offline Piper (~60 MB) and Kokoro-82M neural voices tuned to pronounce Zechariah, Melchizedek & Habakkuk cleanly.',
+        altText: 'Parchments Audio Bible player narrating Scripture aloud with verse highlighting, speed control, A-B memorization loop, and sleep timer.',
+        story: 'Hear how Scripture and your own sermon sound out loud before Sunday morning. Our priority-queued player begins narrating the active verse cleanly, highlights verses with Scroll-Yield control, honors liturgical Selah pauses, and proof-listens sermons gaplessly using a distinct secondary narrator voice whenever you quote Scripture.',
+        highlights: [
+            'Tier 1 OS Voices (0 MB), Tier 2A Fast Piper TTS (~60 MB, 3–5× real-time) & Tier 2B Kokoro-82M Studio',
+            'Calibrated 668-entry Biblical Pronunciation Dictionary + custom user overrides & Selah pause control',
+            'A–B verse memorization loop, 15/30/60m sleep timer & Scroll-Yield verse-by-verse tracking',
+            'Rolling background proof-listening with dual narrator voices for blockquoted Scripture vs. commentary'
         ]
     }
 ];
@@ -265,10 +338,24 @@ const COMPARISON_DATA = [
     },
     {
         feature: 'Offline Theological Voice Dictation & Verse Formatting',
-        parchments: 'Built-in Whisper AI + Theological Normalizer',
+        parchments: '3-Tier AI (Whisper Tiny, Moonshine, Small + Normalizer)',
         logos: 'Not supported',
         obsidian: 'OS dictation only (mishears biblical names)',
         notion: 'Paid cloud AI add-on'
+    },
+    {
+        feature: 'Offline Neural Audio Bible & Proof-Listening',
+        parchments: 'Built-in Piper & Kokoro-82M + 668 Biblical Pronunciations',
+        logos: 'Limited licensed audio versions only',
+        obsidian: 'Not supported',
+        notion: 'Not supported'
+    },
+    {
+        feature: 'Mini Mode, Sermon Video Studio & Study Docs Reader',
+        parchments: 'Watch & Study (Transcripts/Verses) + PDF/EPUB/PPTX Dock',
+        logos: 'Heavy multi-window desktop layout',
+        obsidian: 'Community plugins needed for PDF/media',
+        notion: 'Embeds only (requires cloud)'
     },
     {
         feature: 'Live Sunday Pulpit Deck & Stage Prompter',

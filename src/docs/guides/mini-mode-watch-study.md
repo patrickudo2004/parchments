@@ -35,11 +35,24 @@ Switch layouts anytime from the Mini header:
 
 ---
 
-## ▶️ Watch & Study Multi-Platform Media Studio
+## ▶️ Watch & Study Multi-Platform Media Studio (Left Panel, Mini & Above Note)
 
-Click the **Play (`▶`)** button in the Mini Mode header or editor header to open the **Watch & Study** dock directly above your sermon note.
+Click the **Play (`▶`)** icon in the Left Activity Bar (Desktop) or inside Mini Mode / the editor header to open the **Watch & Study Studio**:
 
-![Watch & Study Multi-Platform Media Dock and Auto-Collected Passages](/screenshots/features-v030/feat_watch_study_dock.webp)
+![Three-Pane Watch & Study Left Studio Showing Sermon Video, Spoken Verses Tab, and Zechariah 2 Bible Reader](/screenshots/features-v030/feat_watch_study_left_studio.webp)
+
+### Flexible Placement & Background Playback
+* **Left-Panel Studio (Desktop Default)**: Docks cleanly in the Left Sidebar with four dedicated tabs (**`Times`**, **`Series`**, **`Script`**, **`Verses`**), keeping your sermon video, transcript, and detected verses beside your full Note Editor and Right Bible Reader. Use the **Top ↔ Left** toggle button in the studio header anytime to move media above your note (or back to the Left Panel). On mobile screens (`< 768px`), media adapts cleanly above your note.
+* **Persistent Background Playback**: Collapsing the Left Panel or switching tabs to **Explorer**, **Outline**, or **Voice Studio** keeps sermon audio running seamlessly in the background while the Left Activity Bar `▶` icon animates into a glowing **`Radio`** indicator showing live playback time (`Playing 04:18`).
+* **Draggable 16:9 Viewport (Mini & Top Dock)**: When docked above your note or in Mini Mode, drag the resize bar directly below the player smoothly (`140px–520px`) to frame speakers, slides, or YouTube captions, or click **`16:9`** to snap cleanly back.
+
+![Watch & Study Media Dock Above Note with Draggable Viewport and Auto-Collected Passages](/screenshots/features-v030/feat_watch_study_dock.webp)
+
+### Four Synchronized Studio Tabs (`Times` · `Series` · `Script` · `Verses`)
+* **`Times`**: Live navigable index of every `⏱ MM:SS` bookmark inserted anywhere in your note alongside its surrounding line of commentary—click any timestamp to jump straight back to that moment.
+* **`Series`**: Browse every episode or track in attached **YouTube Playlists** and **Podcast RSS / Apple Podcasts** shows with **Prev / Next** switcher controls.
+* **`Script`**: Inspect clickable, timestamped sermon transcripts with instant keyword filtering and 1-click **Insert Quote + Timestamp**. Populate transcripts by **Fetching YouTube Captions** (Desktop), **Pasting** text, uploading **`.srt` / `.vtt` / `.txt`** files, or running offline **Whisper `AI Transcribe`** on downloaded local sermon audio/video.
+* **`Verses`**: Automatically scans transcripts and your active note for spoken Scripture references (including spoken phrases normalized from speech), offering 1-click **Open in Bible**, **Open in Scripture Atlas**, or **Insert into Note**.
 
 ### Supported Platforms & Sources
 Paste any link and Parchments automatically picks the optimal player:

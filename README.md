@@ -31,9 +31,9 @@ Parchments is a premium, offline-first Bible study and sermon composition worksp
 
 ---
 
-## 📥 Download & Install (`v0.3.0`)
+## 📥 Download & Install (`v0.4.0`)
 
-To get started with **Parchments v0.3.0**, download the native installer for your platform or launch instantly in your browser:
+To get started with **Parchments v0.4.0**, download the native installer for your platform or launch instantly in your browser:
 
 | Platform | Download Link | File Type |
 | :--- | :--- | :--- |
@@ -75,6 +75,9 @@ To get started with **Parchments v0.3.0**, download the native installer for you
 
 ## ✨ Core Features
 
+- **Mini Companion Mode & Left-Panel Watch & Study Studio**: Switch cleanly into an Always-on-Top **Mini Companion Mode** (`Ctrl+Shift+M`, with Document Picture-in-Picture on web and true native OS transparency on Windows when unfocused + 4-corner docking & sleep/wake persistence), or study sermons full-screen in the **Left-Panel Watch & Study Studio** featuring **Times**, **Series**, **Script** (YouTube Captions on Desktop, Paste, `.srt`/`.vtt` & offline **Whisper `AI Transcribe`**), and **Verses** (spoken Scripture detection) across YouTube VOD/Live/Playlists, Vimeo, HLS `.m3u8`, SermonAudio, Apple Podcasts / RSS, local audio/video, and Companion Stopwatches—plus persistent background playback, clickable `⏱ MM:SS` timestamps (`Alt+T`), and Auto-Collected Passages.
+- **Offline Multi-Format Study Docs, Books & Presentation Slide Reader**: Open `.pdf` (with Night Reading Filter), `.epub`/`.fb2` books, `.pptx`/`.odp` presentation slide decks (with speaker notes & 1-click Import Full Deck), `.docx`/`.odt`/`.rtf`, `.xlsx`/`.csv` spreadsheets, and diagrams side-by-side via Explorer drag-and-drop, with Desktop auto-resume and clickable `📄 p. X` / `🎞 Slide X` citation chips.
+- **Offline Neural Audio Bible & Gapless Proof-Listening (Piper + Kokoro-82M)**: Listen to **any** translation hands-free—or proof-listen to your own written sermon manuscript—with Tier 1 instant OS voices, Tier 2A fast **Piper TTS** (~60 MB/voice, 3–5× real-time), or Tier 2B **Kokoro-82M Studio Neural** (`88 MB` q8 / `156 MB` fp16), featuring instant priority verse startup, 668-entry calibrated **Biblical Pronunciation Normalization**, *Selah* pause rules, A–B memorization loops, sleep timer, rolling multi-sentence proof-listening, and a distinct secondary narrator voice for blockquoted Scripture.
 - **Scripture Atlas — Interactive Visual Bible Explorer**: Explore Scripture spatially, chronologically, and structurally right inside your offline study workspace across **8 integrated studios** with **Unified Quick Search**, **Floating MiniNote Studio**, and 1-click **Insert into Note**:
   - **Cross-Reference Halo, Linear Arc, Canonical Library Wall & Threads Reader**: Visualize **310,231 weighted cross-reference links** across Protestant, Tanakh, and LXX orderings at 60 FPS with OT↔NT filters, book/chapter inspection, and a live side-by-side Threads Reader.
   - **2D Topographic Bible Map + Zero-Key Live Vector Underlay**: Pan and zoom a Natural Earth 50m offline Biblical World map (with optional **OpenFreeMap / MapLibre GL** live topographic underlay requiring zero API keys) featuring **30 whole-Bible journeys**, **6 ancient empires**, **12 Tribes & Cities of Refuge**, and **26 biblical battles**.
@@ -87,7 +90,7 @@ To get started with **Parchments v0.3.0**, download the native installer for you
 - **Two-Tier Bible Library (YouVersion Online Licensed + 1,500+ Offline Translations + XML/USFM Import)**: Stream publisher-licensed modern Bibles (**NIV, NASB 2020, AMP & 1,400+ global languages** via YouVersion Platform, RAM-only compliant with official copyright footers), download **1,500+ free & open-license offline Bibles** via HelloAO (including KJV, BSB, ASV, WEB, Greek TR, LXX, Hebrew WLC), or import church Bible files (**Zefania, OSIS, Beblia, OpenSong `.xml`/`.zip`, USFM `.zip`, and JSON**) directly into your AES-GCM encrypted local library—with hybrid Online + Offline **4-column Parallel Mode**.
 - **Smart Scripture Auto-Detection, Multi-Verse Selection & 500k+ TSK Cross-References**: Automatically links passages (including discontinuous verses like `1 Cor 14:4, 14-15` and chained chapters `Gen 6:13; 7:4`) with instant hover/tap popovers—or type `[[John 3:16]]` to insert formatted quotes inline. Select ranges (`Shift+Click`) or cherry-pick non-contiguous verses (`Ctrl/Cmd+Click` or touch `+1v`) across Bible Reader, Mini Bible, and Lectio Mode alongside **31,102 verses (500,000+ links)** of Treasury of Scripture Knowledge, Matthew Henry Commentary, and Easton's Dictionary.
 - **Editorial Studio, Document Tabs & Pulpit Presentation Prompter**: Write in an Obsidian-calibrated TipTap rich text & Markdown editor featuring **IDE-style Document Tabs** (drag-to-reorder, pin, per-tab scroll memory) synced directly to **Pulpit Mode's `Alt+1..4` Sunday Deck**, **Scriptures Cited** automatic outline indexing, countdown pacing with amber/red overtime cues, Stage Mini Bible (`Alt+B`), High-Contrast OLED Amber lighting, and presentation clicker protection.
-- **Offline Theological Whisper AI & Voice Notes Studio**: Capture standalone voice notes with waveform visualizations and variable-speed playback, or dictate directly into sermons using pre-bundled on-device Whisper WebAssembly (`Tiny`/`Base`) paired with our **Theological Speech Normalizer** (*Melchizedek*, *propitiation*, *Habakkuk*, spoken citations).
+- **Three-Tier Offline Theological Dictation & Voice Notes Studio**: Dictate directly at your cursor (`Ctrl+Shift+R`) or record unlimited-length offline voice memos (zero 30-second cutoff) using selectable local speech AI models—pre-bundled **Whisper Tiny.en** (`0 MB`), fast **Moonshine Base q8** (`~64 MB`), or **Whisper Small Multilingual q4** (`~288 MB`) for global accents—paired with Adaptive VAD and our **Theological Speech Normalizer** (*Melchizedek*, *propitiation*, *Habakkuk*, `"Hebrews chapter 7 verse 1 to 3"` → `Hebrews 7:1–3`).
 - **Local Folder Storage on Desktop & Android + 30-Day Trash Protection**: Store portable `.md` files with YAML frontmatter and `.assets/images/` diagrams directly on your hard drive, inside persistent `Documents/Parchments` (with automatic `External` Scoped Storage fallback) on Android, or in encrypted browser IndexedDB with 1-click non-destructive migration, touch drag-and-drop file organization, and blast-radius Delete Protection with 30-day Trash recovery.
 - **Canonical Command Palette Search & Lectio Divina**: Instant global search (`Ctrl/Cmd+K`) with **Group by Book** canonical density maps, offline neural semantic search (`all-MiniLM-L6-v2`), 5-stage **Lectio Divina** guided study plans with Left/Right pane swapping, **Floating Quick Note** studio, inline Mini Bible & Interlinear chips, WhatsApp schedules, and RFC 5545 `.ics` morning calendar reminders.
 - **Multi-Format Export & Custom Typography**: Customize Bible & editor text sizing (`12px–24px`), embed study diagrams/photos and GFM tables seamlessly, and export to **Markdown (`.md`)**, **Word (`.docx`)**, **PDF (`.pdf`)**, **HTML**, and **Plain Text**.
@@ -99,7 +102,7 @@ To get started with **Parchments v0.3.0**, download the native installer for you
 - **Frontend**: React 19 + TypeScript + Vite
 - **Desktop Runtime**: Tauri v2 (Rust + WebView2/WKWebView + Embedded Dual HTTP/WebSocket `tokio-tungstenite` Local Sync Server)
 - **Mobile Runtime**: Capacitor v8 Android (`@capacitor/filesystem`, custom `network_security_config`)
-- **Offline AI & Speech**: Hugging Face `transformers.js` + ONNX Runtime WASM (Pre-bundled Whisper & MiniLM models) + Web Speech API Phonetic Engine
+- **Offline AI, Speech & Document Engines**: Hugging Face `transformers.js` + ONNX Runtime WASM (Kokoro-82M, Piper VITS, Whisper Tiny/Small, Moonshine Base & MiniLM) + `pdfjs-dist` + `jszip` / Slide & EPUB Parsers + Web Speech Phonetic Normalizer
 - **Editor & Collaboration**: TipTap 3 (ProseMirror + Resizable Tables & GFM Markdown) + Yjs CRDTs (`y-websocket`) + `fflate` Air-Gap QR & `.parchment` Bundles
 - **Visual Atlas & Cartography**: HTML5 60 FPS Canvas + Natural Earth 50m Offline Vector GeoJSON + MapLibre GL (`OpenFreeMap` Zero-Key Underlay)
 - **Storage & Cryptography**: Dexie (IndexedDB) + WebCrypto AES-256-GCM (`ENC::v1::` & PBKDF2-SHA256 `.parchment` locking) + DOMPurify + Native Markdown/YAML FS
@@ -158,22 +161,23 @@ To get started with **Parchments v0.3.0**, download the native installer for you
 
 ---
 
-## 🆕 What's New in `v0.3.0`
+## 🆕 What's New in `v0.4.0`
 
-- **Scripture Atlas — 8 Visual Bible Studios Built Right Into Parchments**:
-  - **Cross-Reference Connections**: 60 FPS **Radial Halo Ring**, **Linear Arc**, **Canonical Library Wall** (Protestant, Tanakh & LXX), and **Threads Reader** powered by **310,231** offline cross-reference links.
-  - **2D Topographic Bible Map + Zero-Key Live Underlay**: Offline Natural Earth 50m Biblical World map paired with an optional zero-API-key **OpenFreeMap / MapLibre GL** live topographic underlay, **30 whole-Bible journeys**, **6 ancient empires**, **12 tribes & cities of refuge**, and **26 biblical battles**.
-  - **Orthographic Biblical Scale Studio (14/14 Illustrated Cutaways)**: Detailed architectural and prophetic cutaways with numbered callouts—from Noah's Ark, the Tabernacle, and all Temples to Daniel's Statue, Goliath & Og, Nebuchadnezzar's Image, Haman's Gallows, and Zechariah's Flying Scroll—plus a biblical **Weights, Measures & Currency** converter.
-  - **Patriarch Lifespans & Interactive Timeline Scrubber**: Overlapping bars from Adam to Joseph now show **fatherhood age markers** (e.g., Adam's age when Seth was born) plus a live **mouse timeline scrubber** calculating every overlapping patriarch's age simultaneously across the Flood and centuries, alongside full genealogies, Priesthood, Judges, Herods, and synchronized Kings & Prophets.
-  - **Master BC–AD Timeline, Live Calendar & Study Vault**: Live Hebrew & Greek 30-day calendar grid, 7 Feasts, 5 Offerings, deep Covenants, Temple Instruments, Metals & Gems, full-phrase YHWH/Hebrew/Greek audio, Met Museum / Wikimedia photography, Unified Quick Search, and a resizable **Floating MiniNote Studio**.
-- **6 App-Wide Sanctuary Themes & TipTap Tables**:
-  - Choose between **Linen Parchment**, **Crisp Paper**, **Warm Sepia**, **Cosmic Navy**, **Midnight Charcoal**, and **True Black (OLED)** from the TopBar or Settings.
-  - Insert, resize, and edit **TipTap Tables** directly from the editor toolbar with full **GFM pipe-table `.md`** round-trip saving.
-  - **Lectio Mode Upgrades**: Swap Scripture/Journal left-to-right sides (`Note Left` / `Note Right`) and open a **Float Note** overlay without losing your docked journal.
-- **Editor & Stability Hardening**: Fixed TipTap 3.35 destroyed-editor lifecycle transitions when launching Lectio Mode from an active note, hoisted toolbar buttons to eliminate click-detachment races, added `Escape` closing to Mini Bible & Strong's modals, and added a `Tools → Word Count` action.
+- **Mini Companion Mode (`Ctrl+Shift+M`)**:
+  - Compact distraction-free study window with **Notes-First + Quick-Scripture Peek**, **Stacked Split**, and **Side-by-Side Split** postures, `Ctrl+J`/`Ctrl+L` omnibar (`Enter` Peek · `Shift+Enter` Quote · `Alt+Enter` Park), **1-Click Sermon Starter**, horizontally & vertically expandable **Auto-Collected Passages (`Show All`)** with selective **Atlas · `<Passage>`**, Windows native unfocused transparency + sleep/wake persistence, and Web **Document Picture-in-Picture**.
+- **Left-Panel Watch & Study Studio & Multi-Platform Sermons**:
+  - Dedicated Left Sidebar studio with four tabs—**`Times`** (note bookmark index), **`Series`** (YouTube Playlist & Podcast RSS/Apple Podcasts episode switcher), **`Script`** (Desktop YouTube Captions fetch, Paste, `.srt`/`.vtt` import & offline **Whisper `AI Transcribe`**), and **`Verses`** (spoken Scripture auto-detection with 1-click Bible/Atlas jumps)—plus **Top ↔ Left** toggle, background playback with pulsing Activity Bar badge, draggable 16:9 viewport, and clickable `⏱ MM:SS` chips (`Alt+T`, `Alt+P`, `Alt+←/→`).
+- **Offline Study Docs, E-Books & Slide Reader**:
+  - Read **PDF**, **EPUB/FB2**, **PPTX/ODP** slides, **DOCX/ODT/RTF**, **XLSX/CSV** spreadsheets, and images side-by-side via drag-and-drop with tab-switch persistence, Desktop auto-resume, Night Reading Filter, and clickable **`📄 p. X`** / **`📖 Ch. X`** / **`🎞 Slide X`** citation chips.
+- **Offline Neural Audio Bible & Proof-Listening (Piper + Kokoro-82M)**:
+  - **Piper Fast Offline Neural** (`~60 MB`, 3–5× real-time) + **Kokoro-82M Studio Neural** (`88 MB` q8 / `156 MB` fp16) with PCM Clarity Guard, priority instant verse start, **668-entry Biblical Pronunciation Dictionary**, *Selah* pause control, A–B memorization loop, sleep timer, and gapless 2-voice sermon proof-listening.
+- **Three-Tier Offline Dictation AI & Voice Studio Uncap**:
+  - Select **Whisper Tiny.en** (`0 MB`), **Moonshine Base q8** (`~64 MB`), or **Whisper Small Multilingual q4** (`~288 MB`), with Adaptive VAD pause-segmentation eliminating 30-second voice note cutoffs and a one-time startup offline pack check.
 
 <details>
-<summary><b>Recent Releases (v0.2.21 – v0.2.24)</b></summary>
+<summary><b>Recent Releases (v0.2.21 – v0.3.0)</b></summary>
+
+- **`v0.3.0`**: **Scripture Atlas — 8 Visual Bible Studios** (60 FPS Radial Halo, Linear Arc & Canonical Wall over **310,231** cross-reference links; 2D Natural Earth + zero-key OpenFreeMap Bible Map with 31 journeys/6 empires/26 battles; **14/14** illustrated architectural & prophetic Scale Cutaways + Currency Converter; interactive Patriarch Lifespans with fatherhood markers & mouse scrubber; 10 clickable genealogies & 39 synchronized kings/prophets; Live Hebrew/Greek Calendar & Study Vault), plus **6 App-Wide Sanctuary Themes**, **TipTap Resizable GFM Tables**, and **Lectio Floating/Swappable Notes**.
 
 - **`v0.2.24`**: True STEPBible Hebrew & Greek Interlinear (`TAHOT` & `TAGNT`, 446,917 NFC tokens), Zero-Bloat Strong's Audio Pronunciation across 14,289 entries with clickable root history, and 100% In-App Zero-Third-Party Note Sharing (Air-Gap QR, AES-256-GCM `.parchment` bundles, hardened Live Wi-Fi Co-Edit & LAN Browser Reader, Pre-Sync Backups, and 1-tap Share/Receive).
 - **`v0.2.23`**: YouVersion Platform Online Licensed Bibles (NIV, NASB 2020, AMP & 1,400+ languages), Universal Copyright Compliance Footers, Zefania/OSIS/Beblia/OpenSong `.xml`/`.zip` Bible Importer, Hybrid Online + Offline Parallel Mode, and Pulpit offline fallback.

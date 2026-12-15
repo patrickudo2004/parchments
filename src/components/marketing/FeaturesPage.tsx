@@ -25,6 +25,7 @@ import {
     Table as TableIcon,
     Keyboard,
     Columns,
+    Headphones,
 } from 'lucide-react';
 
 interface GalleryImage {
@@ -79,12 +80,13 @@ interface FeatureDetailCard {
 
 const NAV_SECTIONS = [
     { id: 'editor', num: '01', label: 'Living Editor', icon: FileText },
-    { id: 'parallel', num: '02', label: 'Parallel & Library', icon: Columns },
-    { id: 'languages', num: '03', label: 'Languages & Search', icon: Languages },
+    { id: 'parallel', num: '02', label: 'Parallel Bibles', icon: Columns },
+    { id: 'languages', num: '03', label: 'Languages', icon: Languages },
     { id: 'atlas', num: '04', label: 'Scripture Atlas', icon: Compass },
-    { id: 'themes', num: '05', label: 'Sanctuary Themes', icon: Palette },
+    { id: 'themes', num: '05', label: 'Themes', icon: Palette },
     { id: 'pulpit', num: '06', label: 'Lectio & Pulpit', icon: Presentation },
-    { id: 'privacy', num: '07', label: 'Dictation, Share & Vault', icon: ShieldCheck },
+    { id: 'privacy', num: '07', label: 'Dictation & Vault', icon: ShieldCheck },
+    { id: 'companion', num: '08', label: 'Media, Docs & Audio', icon: Headphones },
 ] as const;
 
 const EDITOR_FEATURES: FeatureDetailCard[] = [
@@ -468,27 +470,43 @@ const PULPIT_FEATURES: FeatureDetailCard[] = [
 const PRIVACY_FEATURES: FeatureDetailCard[] = [
     {
         id: 'voice-dictation',
-        eyebrow: 'ON-DEVICE WHISPER WASM + THEOLOGICAL SPEECH NORMALIZER',
-        title: 'Live Inline Theological Dictation & Acoustic Voice Notes Studio',
+        eyebrow: '3-TIER ON-DEVICE SPEECH AI + THEOLOGICAL SPEECH NORMALIZER',
+        title: 'Live Inline Theological Dictation & Uncapped Voice Notes Studio',
         description:
-            'Click DICTATE (or press Ctrl+Shift+R) to speak sermon outlines straight at your cursor—or capture full audio memos in the docked Voice Transcription Studio—powered 100% on-device by pre-bundled Whisper WebAssembly (Tiny.en & Base.en). Unlike generic OS voice typing, Parchments’ Theological Speech Normalizer accurately spells biblical names (Melchizedek, Habakkuk, propitiation, Thessalonians) and formats spoken citations (*"Hebrews chapter 7 verse 1 to 3"* → Hebrews 7:1–3) in real time with zero audio ever uploaded to the cloud.',
+            'Click DICTATE (or press Ctrl+Shift+R) to speak sermon outlines straight at your cursor—or record long multi-minute voice memos in the docked Voice Notes Studio without 30-second cutoffs. Select from three offline ONNX models right inside Audio & Voices settings—Bundled Whisper Tiny.en (0 MB), Fast Moonshine Base q8 (~64 MB, 25× real-time), or Global Accents Studio Whisper Small Multilingual q4 (~288 MB)—paired with Adaptive VAD natural-pause segmentation and Parchments’ Theological Speech Normalizer (*Melchizedek*, *Habakkuk*, *propitiation*, *"Hebrews chapter 7 verse 1 to 3"* → Hebrews 7:1–3).',
         highlights: [
             'Live inline dictation (Ctrl+Shift+R) with pulsing acoustic microphone resonance right in the toolbar',
-            'Theological Speech Normalizer resolves tricky biblical names, Greek/Hebrew terms & spoken citations',
-            'Pre-bundled on-device Whisper WebAssembly — works in Airplane Mode with zero API fees or cloud uploads',
-            'Dedicated Voice Notes Studio with acoustic waveform playback & automatic folder transcription',
+            '3 selectable offline speech AI tiers (Whisper Tiny.en, Moonshine Base q8, Whisper Small Multilingual) + optional OS Speech',
+            'Adaptive VAD segments natural pauses so full-length sermons never get cropped after 30 seconds',
+            'Theological Speech Normalizer resolves tricky biblical names, Greek/Hebrew terms & spoken citations offline',
         ],
         image: '/screenshots/features-v030/feat_inline_dictation.webp',
         imageAlt: 'Parchments sermon editor with live red LISTENING dictation active, transcribing Melchizedek, propitiation, Habakkuk, and auto-linked Scripture references alongside the on-device Voice Studio.',
         imageCaption: 'Live on-device inline theological dictation capturing Melchizedek, propitiation & linked Scripture citations.',
-        badge: '100% On-Device AI',
+        badge: '3-Tier Offline AI',
         altView: {
             labelA: 'Live Inline Dictation',
-            labelB: 'Voice Notes Studio',
-            srcB: '/screenshots/features-v030/feat_voice_ai.webp',
-            altB: 'Parchments Voice Notes Studio panel docked beside the manuscript and John 3 Bible reader showing 100% on-device audio recording.',
-            captionB: 'Standalone Voice Notes Studio docked beside your manuscript for recording sermon memos offline.',
+            labelB: 'Voice Studio / 3-Tier Settings',
+            srcB: '/screenshots/features-v030/feat_dictation_ai_tiers.webp',
+            altB: 'Parchments Audio and Voices Settings displaying all three selectable offline Dictation AI tiers alongside custom pronunciation rules.',
+            captionB: 'Select Whisper Tiny.en, Moonshine Base q8, or Whisper Small Multilingual q4 right inside Audio & Voices Settings.',
         },
+    },
+    {
+        id: 'voice-notes-studio',
+        eyebrow: 'ON-DEVICE ACOUSTIC STUDIO · ZERO 30s CUTOFF',
+        title: 'Standalone Voice Notes Studio with Adaptive VAD & Re-Transcription',
+        description:
+            'Record full prayer reflections, sermon brainstorms, and field voice memos directly inside Parchments’ left Activity Bar studio. Adaptive Voice Activity Detection splits long recordings at natural breathing boundaries—so multi-minute sermons transcribe cleanly from start to finish with waveform playback and 1-click Re-transcribe using whichever Whisper or Moonshine tier you prefer.',
+        highlights: [
+            'Acoustic waveform player with full-length VAD boundary segmentation & 0 lost tail audio',
+            '1-click Insert Transcript or Re-transcribe later using higher-accuracy Whisper Small Multilingual',
+            '100% local IndexedDB or local disk attachment — zero cloud audio storage',
+        ],
+        image: '/screenshots/features-v030/feat_voice_ai.webp',
+        imageAlt: 'Parchments Voice Notes Studio panel docked beside the manuscript and John 3 Bible reader showing 100% on-device audio recording.',
+        imageCaption: 'Standalone Voice Notes Studio docked beside your manuscript for recording sermon memos offline.',
+        badge: 'Zero Cloud Uploads',
     },
     {
         id: 'sharing',
@@ -549,6 +567,99 @@ const PRIVACY_FEATURES: FeatureDetailCard[] = [
     },
 ];
 
+const COMPANION_AUDIO_FEATURES: FeatureDetailCard[] = [
+    {
+        id: 'watch-study-studio',
+        eyebrow: 'NEW IN v0.4.0 · MULTI-PLATFORM SERMON STUDIO',
+        title: 'Left-Panel Watch & Study Studio (Times · Series · Script · Verses)',
+        description:
+            'Stop alt-tabbing between browser windows while taking sermon notes. Open Watch & Study in the Left Activity Bar (or click Top ↔ Left anytime to dock above your note) to play YouTube VOD/Live/Playlists, Vimeo, HLS (.m3u8) church broadcasts, SermonAudio, Apple Podcasts / RSS shows, local MP4/MP3 files, or Companion Stopwatches. Four live tabs organize your study: Times (every ⏱ MM:SS bookmark in your note), Series (playlist/podcast switcher), Script (Desktop YouTube Captions, Paste, .srt/.vtt & offline Whisper AI Transcribe), and Verses (automatic spoken Scripture extraction with 1-click Bible or Scripture Atlas jumps)—and collapsing the sidebar keeps audio playing smoothly with a live pulsing Radio clock badge.',
+        highlights: [
+            '4 Synchronized Studio Tabs: Times · Series (playlists/podcasts) · Script (captions/Whisper) · Verses (spoken refs)',
+            'Top ↔ Left placement toggle + draggable 16:9 viewport resize handle (140px–520px) when docked above',
+            'Persistent background playback when switching to Explorer, Outline, or Voice tabs',
+            'Alt+T inserts clickable ⏱ MM:SS timestamp chips; Alt+P / Alt+←/→ controls playback without leaving notes',
+        ],
+        image: '/screenshots/features-v030/feat_watch_study_left_studio.webp',
+        imageAlt: 'Three-pane Parchments desktop studio showing the Watch and Study left panel with spoken Zechariah 2:5 detected in Verses tab, clickable timestamps in the center note, and Zechariah 2 decrypted in the right Bible reader.',
+        imageCaption: 'Three-pane Left-Panel Watch & Study Studio with spoken Zechariah 2:5 detection and synchronized Bible Reader.',
+        badge: 'Left Studio',
+        altView: {
+            labelA: '3-Pane Left Studio',
+            labelB: 'Docked Above Note & Passages',
+            srcB: '/screenshots/features-v030/feat_watch_study_dock.webp',
+            altB: 'Parchments Watch and Study dock positioned above the sermon note editor with draggable 16:9 handle and Auto-Collected Passages footer.',
+            captionB: 'Top-docked Watch & Study viewport with draggable height handle and Auto-Collected Passages.',
+        },
+    },
+    {
+        id: 'mini-companion',
+        eyebrow: 'NEW IN v0.4.0 · ALWAYS-ON-TOP & OS TRANSLUCENCY',
+        title: 'Mini Companion Mode, Quick-Scripture Omnibar & Document PiP',
+        description:
+            'Press Ctrl+Shift+M to enter a streamlined Mini Companion featuring just your Note Editor, Quick-Scripture Omnibar (Ctrl+J), Bible Reader, Watch & Study Dock, and Study Docs. Switch between Notes-First Peek, Stacked Split, and Side-by-Side postures, start structured sermons in 1 click, scroll through all Auto-Collected Passages (Show All drawer + selective Atlas · <Passage>), pop out an Always-on-Top Document Picture-in-Picture window on web, or use true Windows native unfocused see-through opacity (45%–100%) and 4-corner docking on Desktop with rock-solid sleep/wake restoration.',
+        highlights: [
+            'Quick-Scripture Omnibar (Ctrl+J): Enter Peek · Shift+Enter Quote · Alt+Enter Park verse into queue',
+            'Windows native see-through unfocused opacity snapping back to 100% on hover, click, keypress, or PC wake',
+            'Sleep/wake persistence stays locked cleanly inside Mini Mode until you explicitly return to Full Desk',
+            '1-Click Sermon Starter & horizontally scrollable + Show All Auto-Collected Passages drawer',
+        ],
+        image: '/screenshots/features-v030/feat_mini_companion_peek.webp',
+        imageAlt: 'Parchments Mini Companion Mode window showing Quick-Scripture Peek for Romans 8:28, sermon outlines, and Auto-Collected Passages footer.',
+        imageCaption: 'Compact Mini Companion with Quick-Scripture Peek Card, omnibar shortcuts, and collected passages.',
+        badge: 'Ctrl+Shift+M',
+        isPortrait: true,
+    },
+    {
+        id: 'study-docs-reader',
+        eyebrow: 'NEW IN v0.4.0 · 100% LOCAL DOCUMENT & SLIDE VIEWPORT',
+        title: 'Offline Study Docs, E-Books (.epub) & Slide Decks (.pptx/.odp)',
+        description:
+            'Drag and drop seminary PDFs, EPUB/FB2 theology books, PowerPoint or LibreOffice slide decks (.pptx/.odp), Word/RTF/Markdown documents, Excel/CSV tables, or reference diagrams directly onto Study Docs to read offline side-by-side. Enjoy HiDPI PDF zoom with Night Reading Filter, slide cards with Speaker Notes and 1-Click Import Full Deck Outline, tab-switch memory without closing your open book, Desktop file auto-resume, and clickable 📄 p. 42, 📖 Ch. 4, or 🎞 Slide 5 citation chips.',
+        highlights: [
+            'Supports PDF, EPUB, FB2, PPTX, ODP, DOCX, ODT, RTF, MD, XLSX, CSV & 7 image formats via drag-and-drop',
+            'PDF Night Reading Filter, EPUB adjustable sanctuary typography & PPTX speaker notes viewer',
+            'Clickable 📄 p. X, 📖 Ch. X, 🎞 Slide X, 📑 § Section & 📊 Row X chips link straight back into your document',
+            '100% local in-memory parsing — private seminary materials and books are never uploaded',
+        ],
+        image: '/screenshots/features-v030/feat_study_docs_slides.webp',
+        imageAlt: 'Parchments Study Docs reader displaying Covenant Theology presentation slides alongside speaker notes and slide citation chips.',
+        imageCaption: 'Study Docs 16:9 Slide Deck reader with embedded visuals, speaker notes, and 1-click Slide citations.',
+        badge: 'PDF · EPUB · PPTX',
+        altView: {
+            labelA: 'Presentation Slides (.pptx/.odp)',
+            labelB: 'Seminary PDF Handouts',
+            srcB: '/screenshots/features-v030/feat_study_docs_pdf.webp',
+            altB: 'Parchments Study Docs PDF viewer displaying Psalm 23 Seminary Handout alongside live page citation chips.',
+            captionB: 'HiDPI PDF reader with zoom, Night Filter, text extraction, and clickable page citations.',
+        },
+    },
+    {
+        id: 'audio-bible-tts',
+        eyebrow: 'NEW IN v0.4.0 · PIPER + KOKORO-82M OFFLINE NEURAL VOICES',
+        title: 'Offline Neural Audio Bible & Gapless Dual-Voice Proof-Listening',
+        description:
+            'Listen to any Bible translation in your library—or click Headphones inside any sermon note to proof-listen before Sunday morning—using Tier 1 instant OS voices, Tier 2A Piper Fast Offline Neural (~60 MB/voice at 3–5× real-time), or Tier 2B Kokoro-82M Studio Neural (88 MB q8 / 156 MB fp16) protected by our PCM Clarity Guard. Priority queuing begins speaking your chosen verse immediately while a 668-entry Biblical Pronunciation Dictionary handles hard names cleanly and a secondary narrator voice reads blockquoted Scripture gaplessly apart from your commentary.',
+        highlights: [
+            'Piper Fast Neural (~60 MB/voice, 3–5× real-time) + Kokoro-82M Studio Neural (6 narrators) offline packs',
+            'Calibrated 668-entry Biblical Pronunciation Dictionary + custom overrides & liturgical Selah pause control',
+            'Verse-by-verse highlighting with Scroll-Yield awareness, A–B memorization loop & 15/30/60m sleep timer',
+            'Rolling background proof-listening automatically separates commentary from quoted Scripture using 2 voices',
+        ],
+        image: '/screenshots/features-v030/feat_audio_bible_player.webp',
+        imageAlt: 'Parchments Audio Bible player narrating Scripture aloud with active verse highlight, speed switcher, A-B loop, and sleep timer.',
+        imageCaption: 'Offline Audio Bible player with instant priority verse synthesis, karaoke tracking & A–B loop.',
+        badge: 'Piper + Kokoro',
+        altView: {
+            labelA: 'Audio Bible Player',
+            labelB: 'Audio & Voices Settings',
+            srcB: '/screenshots/features-v030/feat_audio_bible_settings.webp',
+            altB: 'Parchments Audio and Voices Settings modal displaying Piper voice packs, Kokoro-82M packs, and Custom Biblical Pronunciation rules.',
+            captionB: 'Manage offline Piper (~60 MB) & Kokoro-82M voices, Selah timing & custom pronunciations in Settings.',
+        },
+    },
+];
+
 const ARCHITECTURE_SPECS = [
     {
         icon: ShieldCheck,
@@ -601,7 +712,7 @@ export const FeaturesPage: React.FC = () => {
     );
 
     const allDetailCards = useMemo(
-        () => [...EDITOR_FEATURES, ...PARALLEL_FEATURES, ...LANGUAGE_FEATURES, ...PULPIT_FEATURES, ...PRIVACY_FEATURES],
+        () => [...EDITOR_FEATURES, ...PARALLEL_FEATURES, ...LANGUAGE_FEATURES, ...PULPIT_FEATURES, ...PRIVACY_FEATURES, ...COMPANION_AUDIO_FEATURES],
         []
     );
 
@@ -623,7 +734,7 @@ export const FeaturesPage: React.FC = () => {
         for (const th of SANCTUARY_THEMES) {
             list.push({ src: th.image, title: `Sanctuary Theme · ${th.name} (${th.mode})`, category: '05 · Sanctuary Themes', caption: th.description });
         }
-        for (const f of [...PULPIT_FEATURES, ...PRIVACY_FEATURES]) {
+        for (const f of [...PULPIT_FEATURES, ...PRIVACY_FEATURES, ...COMPANION_AUDIO_FEATURES]) {
             list.push({ src: f.image, title: f.title, category: f.eyebrow, caption: f.imageCaption });
             if (f.altView) {
                 list.push({ src: f.altView.srcB, title: `${f.title} — ${f.altView.labelB}`, category: f.eyebrow, caption: f.altView.captionB });
@@ -871,7 +982,7 @@ export const FeaturesPage: React.FC = () => {
                                     key={sec.id}
                                     type="button"
                                     onClick={() => scrollToSection(sec.id)}
-                                    className={`shrink-0 inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded border transition-colors cursor-pointer touch-manipulation ${
+                                    className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded border transition-colors cursor-pointer touch-manipulation ${
                                         isActive
                                             ? 'bg-primary text-[#121212] border-primary'
                                             : 'bg-[#0c0c0f] text-white/65 border-white/10 hover:text-white hover:border-white/25'
@@ -1272,6 +1383,29 @@ export const FeaturesPage: React.FC = () => {
 
                     <div>
                         {PRIVACY_FEATURES.map((item, idx) => renderEditorialBlock(item, idx % 2 === 1))}
+                    </div>
+                </div>
+            </section>
+
+            {/* ================================================================= */}
+            {/* SECTION 08: MINI MODE, WATCH & STUDY STUDIO, DOCS & AUDIO BIBLE   */}
+            {/* ================================================================= */}
+            <section id="companion" className="py-16 sm:py-24 border-b border-white/10 bg-[#070709]">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6">
+                    <div className="max-w-3xl space-y-3 mb-14">
+                        <div className="text-xs font-mono font-bold uppercase tracking-widest text-primary">
+                            08 · Mini Companion, Watch &amp; Study, Study Docs &amp; Neural Audio
+                        </div>
+                        <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white">
+                            Sermon Media Studio, Local Documents &amp; Offline Audio Bible
+                        </h2>
+                        <p className="text-sm sm:text-base text-white/65 leading-relaxed">
+                            Built for watching live sermons, studying seminary PDFs and class slides, and listening to Scripture or proof-listening your own manuscript—100% locally inside one calm workspace.
+                        </p>
+                    </div>
+
+                    <div>
+                        {COMPANION_AUDIO_FEATURES.map((item, idx) => renderEditorialBlock(item, idx % 2 === 1))}
                     </div>
                 </div>
             </section>

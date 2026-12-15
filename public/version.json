@@ -1,6 +1,6 @@
 {
-  "latest": "0.3.0",
+  "latest": "0.4.0",
   "min_required": "0.1.0-beta.7",
   "download_url": "https://github.com/patrickudo2004/parchments/releases/latest",
-  "message": "Parchments v0.3.0: Introducing Scripture Atlas (Visual Cross-Reference Halo, Arc & Canon Wall, 2D Natural Earth + OpenFreeMap Bible Map with 30 Journeys/6 Empires/26 Battles, 14 Illustrated Architectural Scale Cutaways & Currency Converter, Interactive Patriarch Lifespans with Fatherhood Markers & Timeline Scrubber, Master BC-AD Calendar & Study Vault), plus 6 Sanctuary Themes, TipTap Markdown Tables, and Lectio Floating/Swappable Notes."
+  "message": "Parchments v0.4.0: Introducing Mini Companion Mode (Always-on-Top, Web Document PiP, Windows native unfocused transparency & sleep/wake persistence), Left-Panel Watch & Study Studio (Times, Series playlists, Script transcripts/Whisper AI & spoken Verses detection across YouTube, Vimeo, HLS, SermonAudio, Podcasts RSS & local files), Offline Multi-Format Study Docs & Slide Reader (PDF, EPUB, PPTX/ODP, DOCX, XLSX & images), Piper + Kokoro-82M Neural Audio Bible with 668-entry Biblical Pronunciation dictionary, and Three-Tier Offline Theological Dictation AI (Whisper Tiny, Moonshine Base & Whisper Small Multilingual)."
 }

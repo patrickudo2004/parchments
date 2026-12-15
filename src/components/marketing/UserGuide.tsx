@@ -66,11 +66,11 @@ export const UserGuide: React.FC = () => {
     return (
         <MarketingLayout>
             <div className="max-w-5xl mx-auto px-4 sm:px-6 py-14 sm:py-20 overflow-x-clip space-y-12">
-                {/* Embedded 80-Second Complete Product Video Tour */}
+                {/* Embedded 104-Second Complete Product Video Tour */}
                 <section aria-label="Guided Product Video Tour" className="space-y-4">
                     <div className="text-center space-y-2">
                         <span className="inline-flex items-center gap-2 px-3 py-1 bg-primary/10 border border-primary/20 rounded-full text-[11px] font-black uppercase tracking-widest text-primary">
-                            80-Second Video Walkthrough
+                            104-Second Video Walkthrough
                         </span>
                         <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
                             See Parchments in Action Before Reading

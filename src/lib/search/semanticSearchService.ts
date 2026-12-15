@@ -29,11 +29,12 @@ export async function getExtractor(progressCallback?: (data: any) => void): Prom
             transformers.env.localModelPath = origin ? `${origin}/models/` : '/models/';
             transformers.env.useBrowserCache = true;
 
-            // Configure local ONNX WASM runtime path
+            // Configure local ONNX WASM runtime path (single-threaded SIMD WASM — no COOP/COEP required)
             if (transformers.env.backends?.onnx?.wasm) {
                 const wasmDir = origin ? `${origin}/ort/` : '/ort/';
                 transformers.env.backends.onnx.wasm.wasmPaths = wasmDir;
                 transformers.env.backends.onnx.wasm.proxy = false;
+                transformers.env.backends.onnx.wasm.numThreads = 1;
             }
 
             extractorInstance = await transformers.pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2', {

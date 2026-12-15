@@ -25,11 +25,6 @@
       }
     ],
     "security": {
-      "headers": {
-        "Cross-Origin-Opener-Policy": "same-origin",
-        "Cross-Origin-Embedder-Policy": "credentialless",
-        "Cross-Origin-Resource-Policy": "same-origin"
-      },
       "assetProtocol": {
         "enable": true,
         "scope": [
@@ -42,7 +37,7 @@
           "$PUBLIC/**/*"
         ]
       },
-      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com https://s.ytimg.com https://player.vimeo.com; worker-src 'self' blob:; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com https://embed.sermonaudio.com https://open.spotify.com https://embed.podcasts.apple.com https://player.twitch.tv https://www.facebook.com https://rumble.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: http://asset.localhost https://asset.localhost https:; media-src 'self' blob: data: asset: http://asset.localhost https://asset.localhost tauri: http: https:; font-src 'self' data:; connect-src 'self' ws: wss: https: http: blob: data: asset: http://asset.localhost https://asset.localhost; object-src 'none'; base-uri 'self';"
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com https://s.ytimg.com https://player.vimeo.com; worker-src 'self' blob:; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com https://embed.sermonaudio.com https://open.spotify.com https://embed.podcasts.apple.com https://player.twitch.tv https://www.facebook.com https://rumble.com https://w.soundcloud.com https://*.soundcloud.com https://www.dailymotion.com https://geo.dailymotion.com https://subsplash.com https://*.subsplash.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: http://asset.localhost https://asset.localhost https:; media-src 'self' blob: data: asset: http://asset.localhost https://asset.localhost tauri: http: https:; font-src 'self' data:; connect-src 'self' ws: wss: https: http: blob: data: asset: http://asset.localhost https://asset.localhost; object-src 'none'; base-uri 'self';"
     }
   },
   "bundle": {

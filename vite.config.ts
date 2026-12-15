@@ -52,9 +52,6 @@ function localOrtRuntime(): Plugin {
         const filePath = findOrtFile(fileName)
         if (!filePath) return next()
         res.setHeader('Content-Type', fileName.endsWith('.wasm') ? 'application/wasm' : 'text/javascript')
-        res.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
-        res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless')
-        res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
         fs.createReadStream(filePath).pipe(res)
       })
       // Return genuine HTTP 404 for missing files under /models/ instead of Vite SPA index.html (200 OK),
@@ -106,10 +103,6 @@ export default defineConfig({
     port: 3000,
     host: '127.0.0.1',
     strictPort: true,
-    headers: {
-      'Cross-Origin-Opener-Policy': 'same-origin',
-      'Cross-Origin-Embedder-Policy': 'credentialless',
-    },
     watch: {
       ignored: ['**/src-tauri/**'],
     },

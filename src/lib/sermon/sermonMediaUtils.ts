@@ -14,6 +14,9 @@ export type SermonMediaType =
     | 'direct-media'
     | 'sermonaudio'
     | 'spotify'
+    | 'soundcloud'
+    | 'twitch'
+    | 'rumble'
     | 'external-stopwatch'
     | 'local-file';
 
@@ -120,7 +123,7 @@ export function parseYouTubeUrl(
         host === 'music.youtube.com' ||
         host === 'youtube-nocookie.com'
     ) {
-        if (url.pathname === '/watch') {
+        if (url.pathname === '/watch' || url.pathname === '/watch/') {
             videoId = url.searchParams.get('v');
         } else {
             const parts = url.pathname.split('/').filter(Boolean);
@@ -190,17 +193,24 @@ export function parseAnySermonMediaUrl(input: string): ParsedMediaUrlOutcome | n
     const host = url.hostname.replace(/^www\./, '').toLowerCase();
     const pathLower = url.pathname.toLowerCase();
 
-    // 2. Vimeo
+    // 2. Vimeo (public videos, channels, events, manage links, and unlisted privacy hashes)
     if (host === 'vimeo.com' || host === 'player.vimeo.com') {
-        const match = url.pathname.match(/\/(?:video\/|event\/|channels\/[^/]+\/)?(\d{5,12})/);
+        const match = url.pathname.match(
+            /\/(?:video\/|event\/|manage\/videos\/|channels\/[^/]+\/)?(\d{5,12})(?:\/([a-f0-9]{6,16}))?/i
+        );
         if (match) {
+            const vimeoId = match[1];
+            const privacyHash = match[2] || url.searchParams.get('h') || '';
+            const embedUrl = privacyHash
+                ? `https://player.vimeo.com/video/${vimeoId}?h=${encodeURIComponent(privacyHash)}`
+                : `https://player.vimeo.com/video/${vimeoId}`;
             return {
                 kind: 'source',
                 source: {
                     type: 'vimeo',
-                    url: `https://vimeo.com/${match[1]}`,
-                    embedUrl: `https://player.vimeo.com/video/${match[1]}`,
-                    videoId: match[1],
+                    url: privacyHash ? `https://vimeo.com/${vimeoId}/${privacyHash}` : `https://vimeo.com/${vimeoId}`,
+                    embedUrl,
+                    videoId: vimeoId,
                     lastPositionSeconds: 0,
                     playbackRate: 1,
                     addedAt: Date.now(),
@@ -246,22 +256,25 @@ export function parseAnySermonMediaUrl(input: string): ParsedMediaUrlOutcome | n
         };
     }
 
-    // 5. SermonAudio
+    // 5. SermonAudio (standard sermon pages, SID query links, and audio/video embed links)
     if (host.endsWith('sermonaudio.com')) {
+        const embedMatch = url.pathname.match(/\/player\/([av])\/(\d{6,18})/i);
         const sid =
+            embedMatch?.[2] ||
             url.searchParams.get('SID') ||
             url.searchParams.get('sid') ||
-            url.pathname.match(/\/sermons?\/(\d{6,16})/)?.[1];
+            url.pathname.match(/\/sermons?\/(\d{6,18})/)?.[1];
         if (sid) {
+            const isVideoEmbed = embedMatch?.[1]?.toLowerCase() === 'v';
             return {
                 kind: 'source',
                 source: {
                     type: 'sermonaudio',
                     url: url.toString(),
                     videoId: sid,
-                    embedUrl: `https://embed.sermonaudio.com/player/a/${sid}/`,
+                    embedUrl: `https://embed.sermonaudio.com/player/${isVideoEmbed ? 'v' : 'a'}/${sid}/`,
                     title: `SermonAudio #${sid}`,
-                    isAudioOnly: true,
+                    isAudioOnly: !isVideoEmbed,
                     lastPositionSeconds: 0,
                     playbackRate: 1,
                     addedAt: Date.now(),
@@ -282,9 +295,9 @@ export function parseAnySermonMediaUrl(input: string): ParsedMediaUrlOutcome | n
         }
     }
 
-    // 7. Spotify Episode / Show
+    // 7. Spotify Episode / Show / Track (including localized /intl-xx/ links)
     if (host === 'open.spotify.com') {
-        const epMatch = url.pathname.match(/\/(episode|show)\/([a-zA-Z0-9]+)/);
+        const epMatch = url.pathname.match(/\/(episode|show|track)\/([a-zA-Z0-9]+)/);
         if (epMatch) {
             return {
                 kind: 'source',
@@ -293,7 +306,12 @@ export function parseAnySermonMediaUrl(input: string): ParsedMediaUrlOutcome | n
                     url: url.toString(),
                     embedUrl: `https://open.spotify.com/embed/${epMatch[1]}/${epMatch[2]}?utm_source=generator`,
                     videoId: epMatch[2],
-                    title: epMatch[1] === 'episode' ? 'Spotify Episode' : 'Spotify Podcast',
+                    title:
+                        epMatch[1] === 'episode'
+                            ? 'Spotify Episode'
+                            : epMatch[1] === 'track'
+                                ? 'Spotify Audio'
+                                : 'Spotify Podcast',
                     isAudioOnly: true,
                     lastPositionSeconds: 0,
                     playbackRate: 1,
@@ -303,7 +321,7 @@ export function parseAnySermonMediaUrl(input: string): ParsedMediaUrlOutcome | n
         }
     }
 
-    // 8. Podcast RSS XML Feed
+    // 8. Podcast RSS XML Feed (checked before SoundCloud so SoundCloud RSS feeds parse as episodes!)
     if (
         pathLower.endsWith('.xml') ||
         pathLower.endsWith('.rss') ||
@@ -314,7 +332,18 @@ export function parseAnySermonMediaUrl(input: string): ParsedMediaUrlOutcome | n
         host.includes('libsyn.com') ||
         host.includes('podbean.com') ||
         host.includes('buzzsprout.com') ||
-        host.includes('transistor.fm')
+        host.includes('transistor.fm') ||
+        host.includes('simplecast.com') ||
+        host.includes('megaphone.fm') ||
+        host.includes('captivate.fm') ||
+        host.includes('spreaker.com') ||
+        host.includes('castos.com') ||
+        host.includes('blubrry.com') ||
+        host.includes('acast.com') ||
+        host.includes('omnycontent.com') ||
+        host.includes('fireside.fm') ||
+        host.includes('feedburner.com') ||
+        host.includes('podomatic.com')
     ) {
         return {
             kind: 'podcast-rss',
@@ -322,7 +351,78 @@ export function parseAnySermonMediaUrl(input: string): ParsedMediaUrlOutcome | n
         };
     }
 
-    // 9. Walled-garden live platforms (Twitch, Facebook Live, church web portals) ->
+    // 9. SoundCloud (track / playlist / sermon audio embeds via official widget)
+    if ((host === 'soundcloud.com' || host === 'm.soundcloud.com') && url.pathname.split('/').filter(Boolean).length >= 2) {
+        const canonicalScUrl = `https://soundcloud.com${url.pathname}`;
+        return {
+            kind: 'source',
+            source: {
+                type: 'soundcloud',
+                url: canonicalScUrl,
+                embedUrl: `https://w.soundcloud.com/player/?url=${encodeURIComponent(canonicalScUrl)}&color=%23d97706&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&show_teaser=false`,
+                title: 'SoundCloud Audio',
+                isAudioOnly: true,
+                lastPositionSeconds: 0,
+                playbackRate: 1,
+                addedAt: Date.now(),
+            },
+        };
+    }
+
+    // 10. Twitch (live channels & VODs — embeds live on HTTPS/localhost, falls back to Companion Timer on desktop HTTP)
+    if (host === 'twitch.tv' || host === 'm.twitch.tv') {
+        const parts = url.pathname.split('/').filter(Boolean);
+        if (parts.length >= 2 && parts[0].toLowerCase() === 'videos' && /^\d+$/.test(parts[1])) {
+            return {
+                kind: 'source',
+                source: {
+                    type: 'twitch',
+                    url: `https://www.twitch.tv/videos/${parts[1]}`,
+                    videoId: `video:${parts[1]}`,
+                    title: `Twitch VOD #${parts[1]}`,
+                    isLiveHint: false,
+                    lastPositionSeconds: 0,
+                    playbackRate: 1,
+                    addedAt: Date.now(),
+                },
+            };
+        }
+        if (parts.length >= 1 && !['directory', 'downloads', 'jobs', 'turbo', 'settings'].includes(parts[0].toLowerCase())) {
+            const channel = parts[0];
+            return {
+                kind: 'source',
+                source: {
+                    type: 'twitch',
+                    url: `https://www.twitch.tv/${channel}`,
+                    videoId: `channel:${channel}`,
+                    title: `Twitch · ${channel}`,
+                    isLiveHint: true,
+                    lastPositionSeconds: 0,
+                    playbackRate: 1,
+                    addedAt: Date.now(),
+                },
+            };
+        }
+    }
+
+    // 11. Rumble direct embed links (https://rumble.com/embed/v.../)
+    if (host === 'rumble.com' && pathLower.startsWith('/embed/')) {
+        return {
+            kind: 'source',
+            source: {
+                type: 'rumble',
+                url: url.toString(),
+                embedUrl: url.toString(),
+                title: 'Rumble Video',
+                isAudioOnly: false,
+                lastPositionSeconds: 0,
+                playbackRate: 1,
+                addedAt: Date.now(),
+            },
+        };
+    }
+
+    // 12. Walled-garden live platforms (Facebook Live, Rumble watch pages, church web portals) ->
     // Clean Companion Stopwatch + 1-click "Open Externally & Float Mini Mode"!
     return {
         kind: 'source',
@@ -330,7 +430,11 @@ export function parseAnySermonMediaUrl(input: string): ParsedMediaUrlOutcome | n
             type: 'external-stopwatch',
             url: url.toString(),
             title: `${host} Stream / Companion`,
-            isLiveHint: host.includes('twitch.tv') || host.includes('facebook.com'),
+            isLiveHint:
+                host.includes('twitch.tv') ||
+                host.includes('facebook.com') ||
+                host === 'fb.watch' ||
+                host.includes('rumble.com'),
             lastPositionSeconds: 0,
             playbackRate: 1,
             addedAt: Date.now(),

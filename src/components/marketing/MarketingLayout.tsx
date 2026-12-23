@@ -105,6 +105,9 @@ export const MarketingLayout: React.FC<MarketingLayoutProps> = ({ children }) =>
                             <p className="text-white/40 text-sm max-w-sm leading-relaxed">
                                 A premium, offline-first Bible study, sermon composition, and exegesis studio. Built for theologians, pastors, and scriptural researchers with complete data sovereignty.
                             </p>
+                            <p className="text-white/45 text-xs italic font-serif max-w-sm leading-relaxed">
+                                Named after Paul&rsquo;s request in 2 Timothy 4:13 (KJV) &mdash; &ldquo;but especially the parchments.&rdquo;
+                            </p>
                             <div className="flex items-center gap-4">
                                 <a
                                     href="mailto:patrickudo2004@gmail.com"

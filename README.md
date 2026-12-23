@@ -25,6 +25,8 @@
 
 Parchments is a premium, offline-first Bible study and sermon composition workspace. Built for theologians, pastors, and scriptural researchers, it combines a high-performance rich text & Markdown editor with deep Bible intelligence, offline Whisper AI speech transcription, local-first storage, and live Sunday Pulpit delivery tools.
 
+> *"The cloke that I left at Troas with Carpus, when thou comest, bring with thee, and the books, but especially the parchments."* — **2 Timothy 4:13 (KJV)**
+
 🌐 **Website & Guided Tour:** [https://parchments-rust.vercel.app](https://parchments-rust.vercel.app)  
 ✨ **Complete Features & Screenshots:** [https://parchments-rust.vercel.app/features](https://parchments-rust.vercel.app/features)  
 ⚡ **Zero-Install Web App:** [https://parchments-rust.vercel.app/app](https://parchments-rust.vercel.app/app)

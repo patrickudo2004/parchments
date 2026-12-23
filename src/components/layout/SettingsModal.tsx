@@ -1964,6 +1964,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
 
                                     {activeTab === 'support' && (
                                         <>
+                                            <section className="p-5 rounded-2xl border border-primary/20 bg-primary/5 text-center space-y-2">
+                                                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-primary">
+                                                    Why &ldquo;Parchments&rdquo;?
+                                                </p>
+                                                <blockquote className="font-serif italic text-sm text-light-text-primary dark:text-dark-text-primary leading-relaxed max-w-xl mx-auto">
+                                                    &ldquo;The cloke that I left at Troas with Carpus, when thou comest, bring with thee, and the books, but especially the parchments.&rdquo;
+                                                </blockquote>
+                                                <p className="text-[10px] font-mono uppercase tracking-widest text-primary/90">
+                                                    2 Timothy 4:13 &middot; KJV
+                                                </p>
+                                            </section>
+
                                             <section className="space-y-6">
                                                 {/* Header Banner */}
                                                 <div className="flex items-start gap-4 p-5 bg-primary/5 border border-primary/20 rounded-2xl">

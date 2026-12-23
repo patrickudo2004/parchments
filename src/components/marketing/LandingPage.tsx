@@ -1014,8 +1014,29 @@ export const LandingPage: React.FC = () => {
                 </div>
             </section>
 
+            {/* Origin Epigraph: Why "Parchments"? (2 Timothy 4:13 KJV) */}
+            <section className="py-20 md:py-28 relative border-t border-white/5" aria-labelledby="origin-heading">
+                <div className="max-w-3xl mx-auto px-6 text-center space-y-6">
+                    <div className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-primary/10 border border-primary/20 rounded-full">
+                        <BookOpen size={14} className="text-primary" aria-hidden="true" />
+                        <span id="origin-heading" className="text-xs font-black uppercase tracking-widest text-primary">
+                            Why &ldquo;Parchments&rdquo;?
+                        </span>
+                    </div>
+                    <blockquote className="font-serif italic text-xl md:text-3xl text-white/90 leading-relaxed">
+                        &ldquo;The cloke that I left at Troas with Carpus, when thou comest, bring with thee, and the books, but especially the parchments.&rdquo;
+                    </blockquote>
+                    <p className="text-xs font-mono uppercase tracking-[0.2em] text-primary">
+                        2 Timothy 4:13 &middot; King James Version
+                    </p>
+                    <p className="text-sm md:text-base text-white/60 leading-relaxed max-w-2xl mx-auto">
+                        Near the end of his life, Paul asked Timothy for his most treasured possessions&mdash;his books and handwritten study parchments. We named this app after that moment: a quiet, enduring place for your own study notes, sermons, and reflections&mdash;kept close on your device, offline, and yours forever.
+                    </p>
+                </div>
+            </section>
+
             {/* Final CTA */}
-            <section className="py-32 md:py-44 relative overflow-hidden" aria-labelledby="cta-heading">
+            <section className="py-28 md:py-40 relative overflow-hidden border-t border-white/5" aria-labelledby="cta-heading">
                 <div className="max-w-5xl mx-auto px-6 text-center space-y-10">
                     <div className="space-y-4">
                         <h2 id="cta-heading" className="text-4xl md:text-7xl lg:text-8xl font-black leading-tight tracking-tight">

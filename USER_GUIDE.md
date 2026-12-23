@@ -1,5 +1,7 @@
 # Parchments: The Complete User & Architectural Guide (v0.4.0)
 
+> *"The cloke that I left at Troas with Carpus, when thou comest, bring with thee, and the books, but especially the parchments."* — **2 Timothy 4:13 (KJV)**
+
 Welcome to **Parchments**, the offline-first Bible study, exegesis, visual Scripture Atlas, and sermon composition workspace crafted for pastors, theologians, teachers, and serious students of Scripture across Windows, macOS, Linux, Android, and Zero-Install Web.
 
 ---

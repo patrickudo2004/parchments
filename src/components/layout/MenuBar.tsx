@@ -111,7 +111,15 @@ export const MenuBar: React.FC = () => {
                 liveEditor?.chain().focus().redo().run();
                 break;
             case 'Find in Note':
-                showToast('Use Ctrl+F to find in browser', 'info');
+                useUIStore.getState().requestOpenFind();
+                break;
+            case 'Show Page Guides': {
+                const ui = useUIStore.getState();
+                ui.updateSettings({ showPageGuides: !ui.showPageGuides });
+                break;
+            }
+            case 'Page Break':
+                liveEditor?.chain().focus().setPageBreak().run();
                 break;
             case 'Current Date':
                 liveEditor?.chain().focus().insertContent(new Date().toLocaleDateString()).run();
@@ -192,6 +200,7 @@ export const MenuBar: React.FC = () => {
                 { label: 'Toggle Sidebar', shortcut: 'Ctrl+B' },
                 { label: 'Toggle Bible Panel', shortcut: 'Ctrl+]' },
                 { type: 'separator' },
+                { label: 'Show Page Guides', shortcut: '' },
                 { label: 'Pulpit Presentation Mode', shortcut: 'F5' },
                 { label: 'Focus Mode', shortcut: 'F11' },
                 { type: 'separator' },
@@ -209,6 +218,7 @@ export const MenuBar: React.FC = () => {
                 { label: 'Sermon Template', shortcut: '' },
                 { type: 'separator' },
                 { label: 'Footnote', shortcut: 'Ctrl+Alt+F' },
+                { label: 'Page Break', shortcut: 'Ctrl+Enter' },
                 { label: 'Horizontal Line', shortcut: 'Ctrl+Shift+-' },
             ]
         },
@@ -248,7 +258,7 @@ export const MenuBar: React.FC = () => {
     }, []);
 
     return (
-        <div className="h-12 bg-light-surface dark:bg-dark-surface border-b border-light-border dark:border-dark-border flex items-center justify-between px-4 shrink-0 relative z-[100] overflow-visible gap-2">
+        <div className="print:hidden h-12 bg-light-surface dark:bg-dark-surface border-b border-light-border dark:border-dark-border flex items-center justify-between px-4 shrink-0 relative z-[100] overflow-visible gap-2">
             {/* Left: Traditional Menu */}
             <div className="flex items-center gap-0.5 shrink-0" ref={menuRef}>
                 {MENU_STRUCTURE.map((menu) => (

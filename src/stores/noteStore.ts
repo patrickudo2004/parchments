@@ -2622,10 +2622,12 @@ export const useNoteStore = create<NoteStore>((set, get) => {
                     parsedFrontmatter = parsed.frontmatter;
                 } else if (MarkdownService.isHtmlFile(item.name)) {
                     editorContent = DOMPurify.sanitize(rawContent, {
-                        ADD_TAGS: ['mark', 'u', 's', 'sup', 'sub'],
+                        ADD_TAGS: ['mark', 'u', 's', 'sup', 'sub', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'colgroup', 'col', 'input', 'label'],
                         ADD_ATTR: [
                             'data-book', 'data-chapter', 'data-verse', 'data-verse-end',
                             'data-segments', 'data-scripture', 'data-asset-name',
+                            'data-type', 'data-checked', 'type', 'checked',
+                            'colspan', 'rowspan', 'colwidth',
                             'target', 'rel', 'class', 'style'
                         ]
                     });

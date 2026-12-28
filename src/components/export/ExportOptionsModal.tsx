@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { db } from '@/lib/db';
 import type { BibleVersion } from '@/types/database';
+import { useUIStore } from '@/stores/uiStore';
+import { PAPER_SPECS, type PaperSize } from '@/lib/editor/pageMetrics';
 
 interface ExportOptionsModalProps {
     isOpen: boolean;
     format: 'docx' | 'pdf' | 'md' | 'html' | 'txt';
-    onConfirm: (options: { includeScripture: boolean; bibleVersion: string }) => void;
+    onConfirm: (options: { includeScripture: boolean; bibleVersion: string; paperSize: PaperSize }) => void;
     onCancel: () => void;
 }
 
@@ -23,9 +25,18 @@ export const ExportOptionsModal: React.FC<ExportOptionsModalProps> = ({
     onConfirm,
     onCancel
 }) => {
+    const storePaperSize = useUIStore((s) => s.paperSize);
+    const updateSettings = useUIStore((s) => s.updateSettings);
     const [includeScripture, setIncludeScripture] = useState(false);
     const [selectedVersion, setSelectedVersion] = useState('KJV');
+    const [paperSize, setPaperSize] = useState<PaperSize>(storePaperSize);
     const [availableVersions, setAvailableVersions] = useState<BibleVersion[]>([]);
+
+    useEffect(() => {
+        if (isOpen) {
+            setPaperSize(storePaperSize);
+        }
+    }, [isOpen, storePaperSize]);
 
     useEffect(() => {
         const loadVersions = async () => {
@@ -49,9 +60,13 @@ export const ExportOptionsModal: React.FC<ExportOptionsModalProps> = ({
     if (!isOpen) return null;
 
     const handleConfirm = () => {
+        if (format === 'docx' || format === 'pdf') {
+            updateSettings({ paperSize });
+        }
         onConfirm({
             includeScripture,
-            bibleVersion: selectedVersion
+            bibleVersion: selectedVersion,
+            paperSize,
         });
     };
 
@@ -70,6 +85,32 @@ export const ExportOptionsModal: React.FC<ExportOptionsModalProps> = ({
 
                 {/* Body */}
                 <div className="px-6 py-6 space-y-6">
+                    {/* Paper Size Selector (A4 / US Letter synced for PDF & Word) */}
+                    {(format === 'pdf' || format === 'docx') && (
+                        <div className="space-y-2">
+                            <label className="block text-sm font-medium text-light-text dark:text-dark-text">
+                                Paper Size
+                            </label>
+                            <div className="flex gap-2">
+                                {(['a4', 'letter'] as const).map((sz) => (
+                                    <button
+                                        key={sz}
+                                        type="button"
+                                        data-testid={`export-paper-${sz}`}
+                                        onClick={() => setPaperSize(sz)}
+                                        className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                                            paperSize === sz
+                                                ? 'bg-primary/15 border-primary text-primary'
+                                                : 'border-light-border dark:border-dark-border text-light-text-secondary dark:text-dark-text-secondary hover:border-primary/50'
+                                        }`}
+                                    >
+                                        {PAPER_SPECS[sz].label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
                     {/* Include Scripture Checkbox */}
                     <label className="flex items-start gap-3 cursor-pointer group">
                         <input

@@ -164,7 +164,7 @@ export const DocumentTabBar: React.FC = () => {
             {/* Desktop & Tablet Horizontal Tab Bar (>= 768px) */}
             <div
                 data-testid="document-tab-bar"
-                className="hidden md:flex items-stretch h-9 shrink-0 bg-light-surface/80 dark:bg-dark-surface/80 border-b border-light-border dark:border-dark-border select-none relative z-20"
+                className="hidden md:flex print:hidden items-stretch h-9 shrink-0 bg-light-surface/80 dark:bg-dark-surface/80 border-b border-light-border dark:border-dark-border select-none relative z-20"
             >
                 <div
                     ref={stripRef}

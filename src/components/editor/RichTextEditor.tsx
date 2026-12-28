@@ -33,6 +33,11 @@ import { FocusExtension } from './extensions/FocusExtension';
 import { EnterKeyExtension } from './extensions/EnterKeyExtension';
 import { ManualSaveExtension } from './extensions/ManualSaveExtension';
 import { TextCaseExtension } from './extensions/TextCaseExtension';
+import { FindReplaceExtension } from './extensions/FindReplaceExtension';
+import { PageBreakExtension } from './extensions/PageBreakExtension';
+import { LineSpacingExtension } from './extensions/LineSpacingExtension';
+import { FindReplaceBar } from './FindReplaceBar';
+import { getEffectivePageHeightPx } from '@/lib/editor/pageMetrics';
 import { useNoteStore } from '@/stores/noteStore';
 import { useUIStore } from '@/stores/uiStore';
 import Collaboration from '@tiptap/extension-collaboration';
@@ -49,17 +54,89 @@ interface RichTextEditorProps {
     shouldSync: boolean;
 }
 
+const ALLOWED_PASTE_STYLE_PROPS = new Set([
+    'font-weight',
+    'font-style',
+    'text-decoration',
+    'text-align',
+    'line-height',
+    'margin-top',
+    'margin-bottom',
+    'color',
+    'background-color',
+    'width',
+    'min-width',
+    'vertical-align',
+    'page-break-before',
+    'page-break-after',
+    'break-before',
+    'break-after',
+]);
+
+function sanitizePastedHTML(html: string): string {
+    // Strip Word/Google Docs junk styles while keeping safe inline formatting (bold, italic, align, color, highlight, table widths)
+    return html.replace(/\sstyle=(["'])([\s\S]*?)\1/gi, (_m, _q, rawStyle: string) => {
+        const safeDecls = rawStyle
+            .split(';')
+            .map((part) => part.trim())
+            .filter(Boolean)
+            .filter((decl) => {
+                const colon = decl.indexOf(':');
+                if (colon <= 0) return false;
+                const prop = decl.slice(0, colon).trim().toLowerCase();
+                const val = decl.slice(colon + 1).trim();
+                if (!ALLOWED_PASTE_STYLE_PROPS.has(prop)) return false;
+                if (/expression|url\s*\(|javascript:/i.test(val)) return false;
+                if (prop === 'font-weight' && (val === '400' || val === 'normal')) return false;
+                if (prop === 'font-style' && val === 'normal') return false;
+                if (prop === 'background-color' && /transparent|inherit|initial|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\)|#fff(?:fff)?$/i.test(val)) return false;
+                if (prop === 'color' && /inherit|initial/i.test(val)) return false;
+                if (prop === 'line-height') {
+                    const num = parseFloat(val);
+                    if (/px|pt|em|rem|%/i.test(val) || !Number.isFinite(num) || num < 0.8 || num > 4) return false;
+                }
+                if (prop === 'margin-top' || prop === 'margin-bottom') {
+                    const emMatch = val.match(/^([\d.]+)\s*em$/i);
+                    if (!emMatch) return false;
+                    const num = parseFloat(emMatch[1]);
+                    if (!Number.isFinite(num) || num < 0 || num > 4) return false;
+                }
+                return true;
+            });
+        return safeDecls.length > 0 ? ` style="${safeDecls.join('; ')}"` : '';
+    });
+}
+
+function hasMeaningfulContent(html: string | undefined | null): boolean {
+    if (!html) return false;
+    const stripped = html
+        .replace(/<!--\s*(?:parchments-meta:|audio-link:)[\s\S]*?-->/gi, '')
+        .replace(/<p[^>]*>\s*(?:<br\s*\/?>)?\s*<\/p>/gi, '')
+        .trim();
+    return stripped.length > 0;
+}
+
 export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, identity, shouldSync }) => {
     const { currentNote, saveCurrentNote, saveLocalAsset, updateCurrentNoteMetadata, updateNoteTranscript, saveTabScrollPosition } = useNoteStore();
     const titleRef = React.useRef<HTMLTextAreaElement>(null);
     const editorScrollRef = React.useRef<HTMLDivElement>(null);
     const latestScrollTopRef = React.useRef<number>(0);
+    const scrollThrottleRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+    const yjsMirrorTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+    const statsTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
     const editorInstanceRef = React.useRef<Editor | null>(null);
     const {
         writingLayout,
         editorFontFamily,
         editorFontSize,
         editorLineSpacing,
+        editorParagraphSpacing,
+        paperSize,
+        showPageGuides,
+        pageJumpTarget,
+        findRequestNonce,
+        clearPageJumpTarget,
+        setPageEstimate,
         setEditorStats,
         updateSettings,
         focusedHeadingPos,
@@ -74,6 +151,13 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
     const titleValueRef = useRef(title);
     titleValueRef.current = title;
     const [isSaving, setIsSaving] = useState(false);
+    const [isDirty, setIsDirty] = useState(false);
+    const [isFindOpen, setIsFindOpen] = useState(false);
+    const [findShowReplace, setFindShowReplace] = useState(false);
+    const [pageGuideBreaks, setPageGuideBreaks] = useState<Array<{ page: number; y: number }>>([]);
+    const pageOffsetsRef = useRef<number[]>([0]);
+    const pageCalcTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const lastFindNonceRef = useRef(findRequestNonce);
 
     // Guards against double-seeding race: ensures IndexedDB has finished loading
     // before we seed Yjs with local content.
@@ -150,7 +234,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
         if (!syncedTitle && currentNote.title) {
             metadata.set('title', currentNote.title);
             console.log('[Title Sync] Seeded title to Yjs:', currentNote.title);
-        } else if (syncedTitle && syncedTitle !== title) {
+        } else if (syncedTitle && syncedTitle !== titleValueRef.current) {
             // Update local state if Yjs has a different title
             setTitle(syncedTitle);
             console.log('[Title Sync] Updated local title from Yjs:', syncedTitle);
@@ -160,10 +244,10 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
         const observer = (event: any) => {
             if (event.keysChanged.has('title')) {
                 const newTitle = metadata.get('title');
-                if (newTitle && newTitle !== title) {
+                if (newTitle && newTitle !== titleValueRef.current) {
                     setTitle(newTitle);
                     // Also update the note in the database
-                    saveCurrentNote(newTitle, currentNote.content);
+                    saveCurrentNote(newTitle, editorInstanceRef.current?.getHTML() || currentNote.content);
                     console.log('[Title Sync] Received title update from collaborator:', newTitle);
                 }
             }
@@ -171,7 +255,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
 
         metadata.observe(observer);
         return () => metadata.unobserve(observer);
-    }, [shouldSync, ydoc, currentNote?.id, currentNote?.content, saveCurrentNote, title]);
+    }, [shouldSync, ydoc, currentNote?.id, saveCurrentNote]);
 
     const {
         updateRoomTitle,
@@ -254,9 +338,21 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
         }
     }, [currentNote?.id]);
 
-    // On unmount, flush any remaining pending save and persist scroll position
+    // On unmount, flush any remaining pending save, throttled timers, and scroll position
     useEffect(() => {
         return () => {
+            if (scrollThrottleRef.current) {
+                clearTimeout(scrollThrottleRef.current);
+                scrollThrottleRef.current = null;
+            }
+            if (yjsMirrorTimerRef.current) {
+                clearTimeout(yjsMirrorTimerRef.current);
+                yjsMirrorTimerRef.current = null;
+            }
+            if (statsTimerRef.current) {
+                clearTimeout(statsTimerRef.current);
+                statsTimerRef.current = null;
+            }
             if (activeNoteIdRef.current) {
                 saveTabScrollPosition(activeNoteIdRef.current, latestScrollTopRef.current);
             }
@@ -282,6 +378,9 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
             if (pendingSaveRef.current?.noteId === idToSave) {
                 pendingSaveRef.current = null;
             }
+            if (activeNoteIdRef.current === idToSave) {
+                setIsDirty(false);
+            }
         } finally {
             setIsSaving(false);
         }
@@ -290,11 +389,13 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
     // Debounce Save (respects user autoSaveFrequency setting, min 500ms)
     const debouncedSave = useCallback(
         (t: string, c: string) => {
-            if (!enableAutoSave) return;
             const targetId = activeNoteIdRef.current || currentNote?.id;
             if (!targetId) return;
 
             pendingSaveRef.current = { title: t, content: c, noteId: targetId };
+            setIsDirty(true);
+
+            if (!enableAutoSave) return;
 
             if (saveTimeoutRef.current) {
                 clearTimeout(saveTimeoutRef.current);
@@ -312,6 +413,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
     const editor = useEditor({
         extensions: [
             StarterKit.configure({
+                // Disable StarterKit's UndoRedo whenever Collaboration owns history (TipTap v3)
+                ...(shouldSync && ydoc ? { undoRedo: false } : {}),
                 // Ensure none of our manual ones conflict with StarterKit defaults
                 bulletList: false,
                 orderedList: false,
@@ -345,8 +448,11 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
 
                             const parentNode = $from.node(-1);
                             if (parentNode && parentNode.type.name === 'listItem') {
+                                // Only lift when at offset 0 of the FIRST paragraph inside the list item
+                                // (preserve normal paragraph deletion inside multi-paragraph bullets)
+                                const isFirstChild = $from.index(-1) === 0;
                                 const isParagraphEmpty = $from.parent.content.size === 0;
-                                if (isParagraphEmpty) {
+                                if (isFirstChild && isParagraphEmpty) {
                                     return commands.liftListItem('listItem');
                                 }
                             }
@@ -388,10 +494,14 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
             FocusExtension,
             EnterKeyExtension,
             TextCaseExtension,
+            FindReplaceExtension,
+            PageBreakExtension,
+            LineSpacingExtension,
             ManualSaveExtension.configure({
                 onSave: () => {
-                    if (editor && currentNote) {
-                        saveToDB(title, editor.getHTML());
+                    const liveEditor = editorInstanceRef.current;
+                    if (liveEditor && !liveEditor.isDestroyed && activeNoteIdRef.current) {
+                        saveToDB(titleValueRef.current, liveEditor.getHTML(), activeNoteIdRef.current);
                     }
                 },
             }),
@@ -430,9 +540,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
         ],
         editorProps: {
             transformPastedHTML(html) {
-                return html
-                    .replace(/ style="[^"]*"/gi, '')
-                    .replace(/ style='[^']*'/gi, '');
+                return sanitizePastedHTML(html);
             },
             handlePaste: (view, event) => {
                 const items = Array.from(event.clipboardData?.items || []);
@@ -444,6 +552,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                         const file = item.getAsFile();
                         if (file) {
                             const result = await saveLocalAsset(file);
+                            if (view.isDestroyed) return;
                             if (result) {
                                 const { url, fileName } = result;
                                 view.dispatch(view.state.tr.replaceSelectionWith(
@@ -455,7 +564,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                             } else {
                                 const reader = new FileReader();
                                 reader.onload = () => {
-                                    if (typeof reader.result === 'string') {
+                                    if (!view.isDestroyed && typeof reader.result === 'string') {
                                         view.dispatch(view.state.tr.replaceSelectionWith(
                                             view.state.schema.nodes.image.create({
                                                 src: reader.result
@@ -478,33 +587,31 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
 
                     if (images.length > 0) {
                         event.preventDefault();
+                        const dropCoords = view.posAtCoords({ left: event.clientX, top: event.clientY });
                         images.forEach(async file => {
                             const result = await saveLocalAsset(file);
+                            if (view.isDestroyed) return;
                             if (result) {
                                 const { url, fileName } = result;
                                 const { schema } = view.state;
-                                const coordinates = view.posAtCoords({ left: event.clientX, top: event.clientY });
-                                if (coordinates) {
-                                    const node = schema.nodes.image.create({
-                                        src: url,
-                                        'data-asset-name': fileName
-                                    });
-                                    const transaction = view.state.tr.insert(coordinates.pos, node);
-                                    view.dispatch(transaction);
-                                }
+                                const rawPos = dropCoords?.pos ?? view.state.selection.from;
+                                const safePos = Math.max(0, Math.min(rawPos, view.state.doc.content.size));
+                                const node = schema.nodes.image.create({
+                                    src: url,
+                                    'data-asset-name': fileName
+                                });
+                                view.dispatch(view.state.tr.insert(safePos, node));
                             } else {
                                 const reader = new FileReader();
                                 reader.onload = () => {
-                                    if (typeof reader.result === 'string') {
+                                    if (!view.isDestroyed && typeof reader.result === 'string') {
                                         const { schema } = view.state;
-                                        const coordinates = view.posAtCoords({ left: event.clientX, top: event.clientY });
-                                        if (coordinates) {
-                                            const node = schema.nodes.image.create({
-                                                src: reader.result
-                                            });
-                                            const transaction = view.state.tr.insert(coordinates.pos, node);
-                                            view.dispatch(transaction);
-                                        }
+                                        const rawPos = dropCoords?.pos ?? view.state.selection.from;
+                                        const safePos = Math.max(0, Math.min(rawPos, view.state.doc.content.size));
+                                        const node = schema.nodes.image.create({
+                                            src: reader.result
+                                        });
+                                        view.dispatch(view.state.tr.insert(safePos, node));
                                     }
                                 };
                                 reader.readAsDataURL(file);
@@ -527,14 +634,29 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
             if (editor.isDestroyed) return;
             const html = editor.getHTML();
             debouncedSave(titleValueRef.current, html);
-            if (shouldSync && ydoc) {
-                const text = ydoc.getText('content');
-                if (text.toString() !== html) {
-                    ydoc.transact(() => {
-                        text.delete(0, text.length);
-                        text.insert(0, html);
-                    }, 'rich-text-editor-sync');
-                }
+
+            // Only mirror full HTML into ydoc.getText('content') when room/LAN/local-folder sync actually reads it,
+            // and debounce it so solo Browser DB notes avoid full-document CRDT tombstone bloat on every keypress!
+            const syncState = useSyncStore.getState();
+            const isLocalModeActive = useNoteStore.getState().isLocalMode;
+            const needsTextMirror =
+                shouldSync &&
+                ydoc &&
+                (Boolean(activeRoom) || syncState.isLocalSyncActive || isLocalModeActive);
+            if (needsTextMirror) {
+                if (yjsMirrorTimerRef.current) clearTimeout(yjsMirrorTimerRef.current);
+                yjsMirrorTimerRef.current = setTimeout(() => {
+                    yjsMirrorTimerRef.current = null;
+                    if (editor.isDestroyed) return;
+                    const latestHtml = editor.getHTML();
+                    const text = ydoc.getText('content');
+                    if (text.toString() !== latestHtml) {
+                        ydoc.transact(() => {
+                            text.delete(0, text.length);
+                            text.insert(0, latestHtml);
+                        }, 'rich-text-editor-sync');
+                    }
+                }, 350);
             }
         },
         onDestroy: () => {
@@ -571,7 +693,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
             });
 
             // Seed only if the fragment is genuinely empty after IndexedDB has loaded
-            if ((fragment.length === 0 || isEditorEmpty) && currentNote?.content) {
+            // AND currentNote.content contains real content (not just <!-- parchments-meta: ... -->!)
+            if ((fragment.length === 0 || isEditorEmpty) && hasMeaningfulContent(currentNote?.content)) {
                 console.log('[RichTextEditor] Seeding Yjs doc with local content (post-persistence sync)');
                 editor.commands.setContent(currentNote.content);
             }
@@ -626,11 +749,20 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
         }
     }, [editor, currentNote?.id, currentNote?.content, shouldSync]);
 
-    // Zoom Keyboard Shortcuts
+    // Zoom & Find/Replace Keyboard Shortcuts
     useEffect(() => {
-        const handleZoom = (e: KeyboardEvent) => {
+        const handleKey = (e: KeyboardEvent) => {
             if (e.ctrlKey || e.metaKey) {
-                if (e.key === '=' || e.key === '+') {
+                const lower = e.key.toLowerCase();
+                if (lower === 'f' && !e.shiftKey && !pulpitMode) {
+                    e.preventDefault();
+                    setFindShowReplace(false);
+                    setIsFindOpen(true);
+                } else if (lower === 'h' && !e.shiftKey && !pulpitMode) {
+                    e.preventDefault();
+                    setFindShowReplace(true);
+                    setIsFindOpen(true);
+                } else if (e.key === '=' || e.key === '+') {
                     e.preventDefault();
                     updateSettings({ editorFontSize: Math.min(32, editorFontSize + 1) });
                 } else if (e.key === '-') {
@@ -638,30 +770,152 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                     updateSettings({ editorFontSize: Math.max(12, editorFontSize - 1) });
                 } else if (e.key === '0') {
                     e.preventDefault();
-                    updateSettings({ editorFontSize: 18 });
+                    updateSettings({ editorFontSize: 16 });
                 }
             }
         };
 
-        window.addEventListener('keydown', handleZoom);
-        return () => window.removeEventListener('keydown', handleZoom);
-    }, [editorFontSize, updateSettings]);
+        window.addEventListener('keydown', handleKey);
+        return () => window.removeEventListener('keydown', handleKey);
+    }, [editorFontSize, updateSettings, pulpitMode]);
 
-    // Update word count stats
+    // Respond to MenuBar -> Edit -> Find in Note
+    useEffect(() => {
+        if (findRequestNonce !== lastFindNonceRef.current) {
+            lastFindNonceRef.current = findRequestNonce;
+            if (!pulpitMode) {
+                setFindShowReplace(false);
+                setIsFindOpen(true);
+            }
+        }
+    }, [findRequestNonce, pulpitMode]);
+
+    // Live Page Estimator & Non-Mutating Visual Page Guides (respects A4/US Letter + manual PageBreaks!)
+    const recomputePages = useCallback(() => {
+        if (!editor || editor.isDestroyed) return;
+        const pm = editor.view?.dom as HTMLElement | undefined;
+        const sc = editorScrollRef.current;
+        if (!pm || !sc) return;
+
+        const pmWidth = pm.clientWidth || 720;
+        const effectivePageH = getEffectivePageHeightPx(paperSize, pmWidth);
+        const children = Array.from(pm.children) as HTMLElement[];
+
+        const guides: Array<{ page: number; y: number }> = [];
+        const offsets: number[] = [0];
+        let nextBreakY = effectivePageH;
+        let pageNum = 1;
+
+        for (const child of children) {
+            const top = child.offsetTop;
+            const bottom = top + child.offsetHeight;
+            const isManualBreak =
+                child.getAttribute('data-type') === 'page-break' ||
+                child.classList.contains('page-break');
+
+            if (isManualBreak) {
+                pageNum += 1;
+                const breakAnchor = top + child.offsetHeight;
+                offsets.push(breakAnchor);
+                nextBreakY = breakAnchor + effectivePageH;
+                continue;
+            }
+
+            while (bottom > nextBreakY && top < nextBreakY + effectivePageH * 10) {
+                const guideY = top > nextBreakY - 28 ? top : nextBreakY;
+                pageNum += 1;
+                guides.push({ page: pageNum, y: guideY });
+                offsets.push(guideY);
+                nextBreakY = guideY + effectivePageH;
+                if (pageNum > 200) break;
+            }
+            if (pageNum > 200) break;
+        }
+
+        // Also guarantee trailing page guides if scroll height exceeds last child
+        const pmHeight = pm.scrollHeight || 0;
+        while (pmHeight > nextBreakY + 40 && pageNum < 200) {
+            pageNum += 1;
+            guides.push({ page: pageNum, y: nextBreakY });
+            offsets.push(nextBreakY);
+            nextBreakY += effectivePageH;
+        }
+
+        pageOffsetsRef.current = offsets;
+        setPageGuideBreaks(guides);
+
+        // Compute current visible page relative to scroll container
+        const pmTopInScroll = pm.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+        const probeY = sc.scrollTop + Math.min(180, sc.clientHeight * 0.25) - pmTopInScroll;
+        let current = 1;
+        for (let i = 0; i < offsets.length; i++) {
+            if (probeY >= offsets[i] - 12) current = i + 1;
+        }
+        setPageEstimate(Math.min(pageNum, Math.max(1, current)), pageNum);
+    }, [editor, paperSize, setPageEstimate]);
+
+    useEffect(() => {
+        if (!editor || editor.isDestroyed) return;
+        const schedule = () => {
+            if (pageCalcTimerRef.current) clearTimeout(pageCalcTimerRef.current);
+            pageCalcTimerRef.current = setTimeout(recomputePages, 120);
+        };
+        recomputePages();
+        editor.on('update', schedule);
+        const pm = editor.view?.dom as HTMLElement | undefined;
+        let ro: ResizeObserver | null = null;
+        if (pm && typeof ResizeObserver !== 'undefined') {
+            ro = new ResizeObserver(schedule);
+            ro.observe(pm);
+        }
+        return () => {
+            editor.off('update', schedule);
+            if (ro) ro.disconnect();
+            if (pageCalcTimerRef.current) {
+                clearTimeout(pageCalcTimerRef.current);
+                pageCalcTimerRef.current = null;
+            }
+        };
+    }, [editor, recomputePages, editorFontSize, editorLineSpacing, editorParagraphSpacing, writingLayout]);
+
+    // Handle Click-to-Jump from StatusBar page popover
+    useEffect(() => {
+        if (!pageJumpTarget || !editor || editor.isDestroyed) return;
+        const sc = editorScrollRef.current;
+        const pm = editor.view?.dom as HTMLElement | undefined;
+        if (!sc || !pm) return;
+        const offsets = pageOffsetsRef.current;
+        const targetIdx = Math.max(0, Math.min(offsets.length - 1, pageJumpTarget.page - 1));
+        const pmTopInScroll = pm.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+        const targetScrollTop = targetIdx === 0 ? 0 : Math.max(0, pmTopInScroll + offsets[targetIdx] - 24);
+        sc.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
+        clearPageJumpTarget();
+    }, [pageJumpTarget, editor, clearPageJumpTarget]);
+
+    // Update word count stats (debounced so large 10-page notes don't rescan on every single keypress)
     useEffect(() => {
         if (editor && !editor.isDestroyed) {
-            const updateStats = () => {
+            const computeStats = () => {
                 if (editor.isDestroyed) return;
                 const words = editor.storage.characterCount.words();
                 const characters = editor.storage.characterCount.characters();
                 setEditorStats(words || 0, characters || 0);
             };
 
-            updateStats(); // Initial update
-            editor.on('update', updateStats);
+            const scheduleStats = () => {
+                if (statsTimerRef.current) clearTimeout(statsTimerRef.current);
+                statsTimerRef.current = setTimeout(computeStats, 250);
+            };
+
+            computeStats(); // Initial update
+            editor.on('update', scheduleStats);
 
             return () => {
-                editor.off('update', updateStats);
+                editor.off('update', scheduleStats);
+                if (statsTimerRef.current) {
+                    clearTimeout(statsTimerRef.current);
+                    statsTimerRef.current = null;
+                }
             };
         }
     }, [editor, setEditorStats]);
@@ -691,8 +945,14 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
     }
 
     return (
-        <div className="flex-1 flex flex-col h-full bg-white dark:bg-dark-surface overflow-hidden">
-            <EditorToolbar editor={editor} />
+        <div className="flex-1 flex flex-col h-full bg-white dark:bg-dark-surface overflow-hidden relative">
+            <EditorToolbar
+                editor={editor}
+                onOpenFind={() => {
+                    setFindShowReplace(false);
+                    setIsFindOpen(true);
+                }}
+            />
 
             {focusedHeadingPos !== null && (
                 <div className="bg-primary/5 border-b border-primary/10 px-6 py-2 flex items-center justify-between animate-in slide-in-from-top duration-300">
@@ -710,26 +970,40 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                     </button>
                 </div>
             )}
-            <div
-                ref={editorScrollRef}
-                data-testid="editor-scroll-container"
-                onScroll={(e) => {
-                    const top = e.currentTarget.scrollTop;
-                    latestScrollTopRef.current = top;
-                    if (activeNoteIdRef.current) {
-                        saveTabScrollPosition(activeNoteIdRef.current, top);
-                    }
-                }}
-                className="flex-1 overflow-y-auto custom-scrollbar"
-            >
+            <div className="flex-1 min-h-0 relative flex flex-col">
+                <FindReplaceBar
+                    editor={editor}
+                    isOpen={isFindOpen}
+                    onClose={() => setIsFindOpen(false)}
+                    initialShowReplace={findShowReplace}
+                />
+                <div
+                    ref={editorScrollRef}
+                    data-testid="editor-scroll-container"
+                    onScroll={(e) => {
+                        const top = e.currentTarget.scrollTop;
+                        latestScrollTopRef.current = top;
+                        const noteId = activeNoteIdRef.current;
+                        if (noteId && !scrollThrottleRef.current) {
+                            scrollThrottleRef.current = setTimeout(() => {
+                                scrollThrottleRef.current = null;
+                                if (activeNoteIdRef.current === noteId) {
+                                    saveTabScrollPosition(noteId, latestScrollTopRef.current);
+                                }
+                                recomputePages();
+                            }, 160);
+                        }
+                    }}
+                    className="flex-1 overflow-y-auto custom-scrollbar"
+                >
                 <div
                     className={`mx-auto min-h-full transition-all duration-300 ${
                         isMiniMode
-                            ? 'py-3 px-3.5 max-w-none'
-                            : `py-8 px-4 md:py-16 md:px-8 ${writingLayout === 'centered' ? 'max-w-4xl shadow-sm bg-light-surface dark:bg-dark-background/30' : 'max-w-none'}`
+                            ? 'py-3 px-3.5 pb-24 max-w-none'
+                            : `pt-8 pb-[40vh] px-4 md:pt-16 md:px-8 ${writingLayout === 'centered' ? 'max-w-4xl shadow-sm bg-light-surface dark:bg-dark-background/30' : 'max-w-none'}`
                     }`}
                     style={{
-                        fontFamily: editorFontFamily === 'serif' ? '"Source Serif 4", Georgia, serif' : 'Inter, sans-serif',
+                        fontFamily: editorFontFamily === 'serif' ? '"Merriweather", Georgia, serif' : 'Inter, sans-serif',
                     }}
                 >
                     {/* Collaborative Import Banner */}
@@ -759,7 +1033,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                         onKeyDown={(e) => {
                             if (e.key === 'Enter') {
                                 e.preventDefault();
-                                editor?.chain().focus().run(); // Focus editor on Enter
+                                editor?.chain().focus('start').run(); // Focus start of document on Enter
                             }
                         }}
                         placeholder="Note Title"
@@ -770,12 +1044,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
 
                     {/* Meta Info */}
                     {!isMiniMode && (
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6 border-b border-light-border dark:border-dark-border pb-4">
+                    <div className="print:hidden flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6 border-b border-light-border dark:border-dark-border pb-4">
                         <div className="flex flex-wrap items-center gap-2 sm:gap-4 text-xs font-bold text-light-text-disabled uppercase tracking-widest">
                             <span>Created: {new Date(currentNote.createdAt).toLocaleDateString()}</span>
                             <span>•</span>
-                            <span className={isSaving ? 'text-primary animate-pulse' : ''}>
-                                {isSaving ? 'Saving...' : 'All Saved'}
+                            <span className={isSaving ? 'text-primary animate-pulse' : isDirty ? 'text-amber-600 dark:text-amber-400' : ''} data-testid="editor-save-status">
+                                {isSaving ? 'Saving...' : isDirty ? 'Unsaved changes' : 'All Saved'}
                             </span>
                             {/* Real-time Sync Connection Badge (only shown during active LAN Wi-Fi sync or room collaboration) */}
                             {shouldSync && (isLocalSyncActive || !!activeRoom) && (
@@ -938,16 +1212,39 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({ activeRoom, iden
                     {/* Tiptap Editor — Always visible & editable (including on Voice Notes for continued typing, formatting & inline dictation) */}
                     <ScriptureTooltipProvider>
                         <div
-                            className={`prose dark:prose-invert max-w-none tiptap-editor ${focusedHeadingPos !== null ? 'focus-active' : ''} ${pulpitMode ? 'pulpit-active select-none' : ''}`}
+                            className={`prose dark:prose-invert max-w-none tiptap-editor relative ${focusedHeadingPos !== null ? 'focus-active' : ''} ${pulpitMode ? 'pulpit-active select-none' : ''}`}
                             style={{
                                 fontSize: pulpitMode ? `${Math.max(editorFontSize * 1.35, 24)}px` : `${editorFontSize}px`,
                                 lineHeight: pulpitMode ? 1.8 : editorLineSpacing,
+                                ['--editor-line-spacing' as any]: pulpitMode ? 1.8 : editorLineSpacing,
+                                ['--editor-paragraph-spacing' as any]: `${editorParagraphSpacing}em`,
                             }}
                         >
+                            {showPageGuides && !isMiniMode && !pulpitMode && pageGuideBreaks.length > 0 && (
+                                <div
+                                    aria-hidden="true"
+                                    data-testid="editor-page-guides"
+                                    className="print:hidden pointer-events-none select-none absolute inset-x-0 top-0 bottom-0 z-[1]"
+                                >
+                                    {pageGuideBreaks.map((g) => (
+                                        <div
+                                            key={`${g.page}-${Math.round(g.y)}`}
+                                            data-page-guide={g.page}
+                                            className="absolute inset-x-0 border-t border-dashed border-primary/40 flex justify-end"
+                                            style={{ top: `${g.y}px` }}
+                                        >
+                                            <span className="-mt-2.5 mr-1 px-1.5 py-0.5 rounded bg-light-surface/95 dark:bg-dark-surface/95 border border-primary/25 text-[9px] font-black uppercase tracking-wider text-primary/80">
+                                                Page {g.page}
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                             <EditorContent editor={editor} />
                         </div>
                     </ScriptureTooltipProvider>
                 </div>
+            </div>
             </div>
 
 

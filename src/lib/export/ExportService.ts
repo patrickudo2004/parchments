@@ -7,12 +7,32 @@ import DOMPurify from 'dompurify';
 import { parseScriptureReference } from '@/lib/scriptureParser';
 import { dbHelpers } from '@/lib/db';
 import { MarkdownService } from '@/lib/markdown/MarkdownService';
+import { PAPER_SPECS, type PaperSize } from '@/lib/editor/pageMetrics';
+import { useUIStore } from '@/stores/uiStore';
 
 export interface ExportOptions {
     includeScripture?: boolean;
     bibleVersion?: string;
     author?: string;
+    paperSize?: PaperSize;
 }
+
+function applyBidiAndPrintPolish(html: string): string {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html, 'text/html');
+    const rtlRe = /[\u0590-\u05FF\u0600-\u06FF]/;
+    doc.body.querySelectorAll('p, h1, h2, h3, h4, li, td, th, blockquote').forEach((el) => {
+        if (!el.getAttribute('dir') && rtlRe.test(el.textContent || '')) {
+            el.setAttribute('dir', 'auto');
+        }
+    });
+    return doc.body.innerHTML;
+}
+
+const SAFE_EXPORT_SANITIZE = {
+    ADD_TAGS: ['mark', 'u', 's', 'sup', 'sub', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'colgroup', 'col'],
+    ADD_ATTR: ['colspan', 'rowspan', 'style', 'dir', 'data-type', 'data-checked'],
+};
 
 export class ExportService {
 
@@ -64,15 +84,42 @@ export class ExportService {
             htmlContent = await this.enrichContentWithScripture(htmlContent, options.bibleVersion);
         }
         try {
-            const sanitizedTitle = DOMPurify.sanitize(title);
-            const sanitizedBody = DOMPurify.sanitize(htmlContent);
-            // html-to-docx expects a complete HTML document structure or at least body content
-            const fullHtml = `<!DOCTYPE html><html><head><title>${sanitizedTitle}</title></head><body>${sanitizedBody}</body></html>`;
+            const sanitizedTitle = DOMPurify.sanitize(title, { ALLOWED_TAGS: [] });
+            const sanitizedBody = applyBidiAndPrintPolish(DOMPurify.sanitize(htmlContent, SAFE_EXPORT_SANITIZE));
+            // html-to-docx expects a complete HTML document with explicit styles for headings, tables & quotes
+            const fullHtml = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${sanitizedTitle}</title><style>
+                body { font-family: Georgia, serif; font-size: 11pt; line-height: 1.5; color: #111111; }
+                h1 { font-size: 18pt; margin-top: 16pt; margin-bottom: 6pt; page-break-after: avoid; }
+                h2 { font-size: 14pt; margin-top: 14pt; margin-bottom: 5pt; page-break-after: avoid; }
+                h3 { font-size: 12pt; margin-top: 12pt; margin-bottom: 4pt; page-break-after: avoid; }
+                p { margin-top: 0; margin-bottom: 8pt; }
+                blockquote { border-left: 3px solid #999999; padding-left: 10pt; margin: 10pt 0; font-style: italic; color: #333333; }
+                table { border-collapse: collapse; width: 100%; margin: 10pt 0; }
+                th, td { border: 1px solid #cccccc; padding: 6pt 8pt; text-align: left; vertical-align: top; }
+                th { background-color: #f3f1ea; font-weight: bold; }
+            </style></head><body><h1>${sanitizedTitle}</h1>${sanitizedBody}</body></html>`;
 
+            const paperSpec = PAPER_SPECS[options?.paperSize || useUIStore.getState().paperSize || 'a4'];
             const data = await htmlToDocx(fullHtml, null, {
                 title: title,
                 author: options?.author || 'Parchments User',
                 orientation: 'portrait',
+                pageSize: { width: paperSpec.widthTwips, height: paperSpec.heightTwips },
+                margins: {
+                    top: paperSpec.marginTwips,
+                    right: paperSpec.marginTwips,
+                    bottom: paperSpec.marginTwips,
+                    left: paperSpec.marginTwips,
+                    header: 450,
+                    footer: 450,
+                    gutter: 0,
+                },
+                font: 'Georgia',
+                fontSize: 22,
+                table: { row: { cantSplit: true } },
+                footer: true,
+                pageNumber: true,
+                decodeUnicode: true,
             });
 
             // Ensure data is a Blob (it might be a Node Buffer due to polyfills)
@@ -94,8 +141,10 @@ export class ExportService {
             elementOrHtml = await this.enrichContentWithScripture(elementOrHtml, options.bibleVersion);
         }
         try {
+            const pdfPaperSpec = PAPER_SPECS[options?.paperSize || useUIStore.getState().paperSize || 'a4'];
+            const pdfPrintableWidthMm = pdfPaperSpec.widthMm - pdfPaperSpec.marginMm * 2;
             const opt = {
-                margin: [15, 15, 15, 15] as [number, number, number, number], // top, right, bottom, left in mm
+                margin: [pdfPaperSpec.marginMm, pdfPaperSpec.marginMm, pdfPaperSpec.marginMm, pdfPaperSpec.marginMm] as [number, number, number, number], // top, right, bottom, left in mm
                 filename: `${title}.pdf`,
                 image: { type: 'jpeg' as const, quality: 0.98 },
                 html2canvas: {
@@ -106,15 +155,15 @@ export class ExportService {
                 },
                 jsPDF: {
                     unit: 'mm',
-                    format: 'a4',
+                    format: pdfPaperSpec.jsPdfFormat,
                     orientation: 'portrait' as const,
                     compress: true
                 },
                 pagebreak: {
-                    mode: ['avoid-all', 'css', 'legacy'] as any,
+                    mode: ['css', 'legacy'] as any,
                     before: '.page-break-before',
-                    after: '.page-break-after',
-                    avoid: ['img', 'table', 'tr', 'td']
+                    after: ['.page-break', '.page-break-after'],
+                    avoid: ['img', 'tr', 'blockquote']
                 }
             };
 
@@ -141,12 +190,12 @@ export class ExportService {
                 container.appendChild(heading);
 
                 const bodyDiv = document.createElement('div');
-                bodyDiv.innerHTML = DOMPurify.sanitize(elementOrHtml);
+                bodyDiv.innerHTML = applyBidiAndPrintPolish(DOMPurify.sanitize(elementOrHtml, SAFE_EXPORT_SANITIZE));
                 container.appendChild(bodyDiv);
 
                 // Apply styles to prevent clipping
-                container.style.width = '180mm'; // A4 width minus margins
-                container.style.maxWidth = '180mm';
+                container.style.width = `${pdfPrintableWidthMm}mm`; // A4 width minus margins
+                container.style.maxWidth = `${pdfPrintableWidthMm}mm`;
                 container.style.color = '#000000';
                 container.style.background = '#ffffff';
                 container.style.padding = '0';
@@ -169,13 +218,32 @@ export class ExportService {
 
                     // Fix specific elements
                     if (el.tagName === 'P') {
-                        el.style.marginBottom = '12px';
-                        el.style.lineHeight = '1.6';
+                        if (!el.style.marginBottom) el.style.marginBottom = '12px';
+                        if (!el.style.lineHeight) el.style.lineHeight = '1.6';
                     }
                     if (el.tagName === 'H1' || el.tagName === 'H2' || el.tagName === 'H3') {
                         el.style.pageBreakAfter = 'avoid';
+                        el.style.breakAfter = 'avoid';
                         el.style.marginTop = '16px';
                         el.style.marginBottom = '8px';
+                    }
+                    if (el.tagName === 'TABLE') {
+                        el.style.width = '100%';
+                        el.style.borderCollapse = 'collapse';
+                        el.style.margin = '12px 0';
+                    }
+                    if (el.tagName === 'TH' || el.tagName === 'TD') {
+                        el.style.border = '1px solid #cccccc';
+                        el.style.padding = '6px 8px';
+                        el.style.verticalAlign = 'top';
+                    }
+                    if (el.tagName === 'TH') {
+                        el.style.backgroundColor = '#f3f1ea';
+                        el.style.fontWeight = 'bold';
+                    }
+                    if (el.tagName === 'TR' || el.tagName === 'BLOCKQUOTE') {
+                        el.style.pageBreakInside = 'avoid';
+                        el.style.breakInside = 'avoid';
                     }
                 }
 
@@ -187,8 +255,8 @@ export class ExportService {
                 container.appendChild(clone);
 
                 // Force styles on container and children
-                container.style.width = '180mm';
-                container.style.maxWidth = '180mm';
+                container.style.width = `${pdfPrintableWidthMm}mm`;
+                container.style.maxWidth = `${pdfPrintableWidthMm}mm`;
                 container.style.color = '#000000';
                 container.style.background = '#ffffff';
                 container.style.padding = '0';
@@ -210,13 +278,32 @@ export class ExportService {
                     el.style.overflowWrap = 'break-word';
 
                     if (el.tagName === 'P') {
-                        el.style.marginBottom = '12px';
-                        el.style.lineHeight = '1.6';
+                        if (!el.style.marginBottom) el.style.marginBottom = '12px';
+                        if (!el.style.lineHeight) el.style.lineHeight = '1.6';
                     }
                     if (el.tagName === 'H1' || el.tagName === 'H2' || el.tagName === 'H3') {
                         el.style.pageBreakAfter = 'avoid';
+                        el.style.breakAfter = 'avoid';
                         el.style.marginTop = '16px';
                         el.style.marginBottom = '8px';
+                    }
+                    if (el.tagName === 'TABLE') {
+                        el.style.width = '100%';
+                        el.style.borderCollapse = 'collapse';
+                        el.style.margin = '12px 0';
+                    }
+                    if (el.tagName === 'TH' || el.tagName === 'TD') {
+                        el.style.border = '1px solid #cccccc';
+                        el.style.padding = '6px 8px';
+                        el.style.verticalAlign = 'top';
+                    }
+                    if (el.tagName === 'TH') {
+                        el.style.backgroundColor = '#f3f1ea';
+                        el.style.fontWeight = 'bold';
+                    }
+                    if (el.tagName === 'TR' || el.tagName === 'BLOCKQUOTE') {
+                        el.style.pageBreakInside = 'avoid';
+                        el.style.breakInside = 'avoid';
                     }
                 }
 
@@ -263,7 +350,7 @@ export class ExportService {
             htmlContent = await this.enrichContentWithScripture(htmlContent, options.bibleVersion);
         }
         const safeTitle = DOMPurify.sanitize(title, { ALLOWED_TAGS: [] });
-        const safeBody = DOMPurify.sanitize(htmlContent);
+        const safeBody = applyBidiAndPrintPolish(DOMPurify.sanitize(htmlContent, SAFE_EXPORT_SANITIZE));
         const fullHtml = `
 <!DOCTYPE html>
 <html>
@@ -271,9 +358,16 @@ export class ExportService {
     <meta charset="utf-8">
     <title>${safeTitle}</title>
     <style>
-        body { font-family: system-ui, sans-serif; max-width: 800px; margin: 40px auto; padding: 20px; line-height: 1.6; }
+        body { font-family: Georgia, serif; max-width: 800px; margin: 40px auto; padding: 20px; line-height: 1.6; color: #111; }
         img { max-width: 100%; }
-        blockquote { border-left: 4px solid #ccc; margin: 0; padding-left: 16px; }
+        h1, h2, h3 { break-after: avoid; page-break-after: avoid; }
+        blockquote { border-left: 4px solid #ccc; margin: 12px 0; padding-left: 16px; font-style: italic; break-inside: avoid; }
+        table { border-collapse: collapse; width: 100%; margin: 16px 0; }
+        th, td { border: 1px solid #ccc; padding: 8px 10px; vertical-align: top; }
+        th { background: #f3f1ea; text-align: left; }
+        tr { break-inside: avoid; }
+        .page-break { page-break-after: always; break-after: page; height: 0; margin: 0; }
+        @media print { body { margin: 0; max-width: none; } }
     </style>
 </head>
 <body>

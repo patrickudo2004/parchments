@@ -94,20 +94,51 @@ export const ScriptureExtension = Mark.create({
                         const { tr, schema } = state;
                         let modified = false;
 
-                        // Iterate through textblocks to scan full content across inline nodes
+                        // Iterate through textblocks, mapping text offsets to true PM positions
+                        // across <br>, timestamp, and documentRef atom nodes so marks never drift.
                         state.doc.descendants((node, pos) => {
                             if (!node.isTextblock) return;
-                            const text = node.textContent;
-                            if (!text) return;
+
+                            let text = '';
+                            const offsetMap: Array<{ start: number; end: number; docPos: number }> = [];
+                            node.forEach((child, offset) => {
+                                const childDocPos = pos + 1 + offset;
+                                if (child.isText && child.text) {
+                                    offsetMap.push({
+                                        start: text.length,
+                                        end: text.length + child.text.length,
+                                        docPos: childDocPos,
+                                    });
+                                    text += child.text;
+                                } else {
+                                    // Non-text inline/atom nodes (hardBreak, timestamp, etc.) act as a separator
+                                    // so matches don't erroneously fuse words on opposite sides of <br>.
+                                    text += '\n';
+                                }
+                            });
+
+                            if (!text.trim()) return;
+
+                            const mapTextOffsetToDocPos = (idx: number, isEnd: boolean): number | null => {
+                                for (const seg of offsetMap) {
+                                    if (!isEnd && idx >= seg.start && idx < seg.end) {
+                                        return seg.docPos + (idx - seg.start);
+                                    }
+                                    if (isEnd && idx > seg.start && idx <= seg.end) {
+                                        return seg.docPos + (idx - seg.start);
+                                    }
+                                }
+                                return null;
+                            };
 
                             const matches = scanScriptureReferences(text);
                             if (matches.length === 0) return;
 
                             matches.forEach((match) => {
-                                const from = pos + 1 + match.startIndex;
-                                const to = pos + 1 + match.endIndex;
+                                const from = mapTextOffsetToDocPos(match.startIndex, false);
+                                const to = mapTextOffsetToDocPos(match.endIndex, true);
+                                if (from === null || to === null || to <= from) return;
 
-                                // Remove any partial/outdated marks on this range
                                 tr.removeMark(from, to, schema.marks.scripture);
 
                                 const segmentsStr = match.ref.segments && match.ref.segments.length > 1
@@ -158,12 +189,21 @@ export const ScriptureExtension = Mark.create({
                     const parsed2 = parseScriptureReference(`${parsed1.book} ${continuationText}`);
                     if (!parsed2 || parsed2.verse === null) return null;
 
+                    // Reject ambiguous lowercase 2-letter English words like "is 10:30"
+                    const rawBookCheck = scanScriptureReferences(ref1Text);
+                    if (rawBookCheck.length === 0) return null;
+
                     const ref1Index = fullMatch.indexOf(ref1Text);
                     const contIndex = fullMatch.lastIndexOf(continuationText);
-                    const delimiter = fullMatch.substring(ref1Index + ref1Text.length, contIndex);
 
                     const { tr } = state;
-                    tr.delete(range.from, range.to);
+                    const ref1From = range.from + ref1Index;
+                    const ref1To = ref1From + ref1Text.length;
+                    const contFrom = range.from + contIndex;
+                    const contTo = contFrom + continuationText.length;
+
+                    // Append the triggering trailing space while preserving active marks (bold/italic/color)
+                    tr.insertText(' ', range.to, range.to);
 
                     const seg1Str = parsed1.segments && parsed1.segments.length > 1
                         ? parsed1.segments.map(s => s.verseEnd ? `${s.verse}-${s.verseEnd}` : `${s.verse}`).join(',')
@@ -187,17 +227,9 @@ export const ScriptureExtension = Mark.create({
                         segments: seg2Str,
                     });
 
-                    let insertPos = range.from;
-                    tr.insert(insertPos, state.schema.text(ref1Text, [mark1]));
-                    insertPos += ref1Text.length;
-
-                    tr.insert(insertPos, state.schema.text(delimiter));
-                    insertPos += delimiter.length;
-
-                    tr.insert(insertPos, state.schema.text(continuationText, [mark2]));
-                    insertPos += continuationText.length;
-
-                    tr.insert(insertPos, state.schema.text(' '));
+                    // Use addMark instead of delete+insert so bold/italic/underline/color survive!
+                    tr.addMark(ref1From, ref1To, mark1);
+                    tr.addMark(contFrom, contTo, mark2);
                 },
             }),
             // Standard and discontinuous references: "John 3:16 ", "1 Cor 14:4, 14-15 "
@@ -209,45 +241,54 @@ export const ScriptureExtension = Mark.create({
                         return null;
                     }
                     const refText = match[1];   // e.g., "John 3:16" or "1 Cor 14:4, 14-15"
-                    const { tr } = state;
+
+                    // Guard against lowercase English false positives ("meeting is 10:30 ")
+                    if (scanScriptureReferences(refText).length === 0) return null;
 
                     const parsed = parseScriptureReference(refText);
                     if (!parsed || parsed.verse === null) return null;
 
-                    // Remove the trigger text (fullMatch)
-                    tr.delete(range.from, range.to);
-
+                    const { tr } = state;
                     const segmentsStr = parsed.segments && parsed.segments.length > 1
                         ? parsed.segments.map(s => s.verseEnd ? `${s.verse}-${s.verseEnd}` : `${s.verse}`).join(',')
                         : null;
 
-                    // Insert text with mark
-                    const textNode = state.schema.text(refText, [
+                    const refStart = range.from + match[0].indexOf(refText);
+                    const refEnd = refStart + refText.length;
+
+                    // Preserve existing inline marks (bold, italic, underline, color, highlight) via addMark
+                    tr.addMark(
+                        refStart,
+                        refEnd,
                         state.schema.marks.scripture.create({
                             book: parsed.book,
                             chapter: parsed.chapter,
                             verse: parsed.verse,
                             verseEnd: parsed.verseEnd,
                             segments: segmentsStr,
-                        }),
-                    ]);
-
-                    tr.insert(range.from, textNode);
-
-                    // Insert the trailing space as plain text
-                    tr.insert(range.from + textNode.nodeSize, state.schema.text(' '));
+                        })
+                    );
+                    // Insert trailing space with non-scripture marks inherited
+                    tr.insertText(' ', refEnd, range.to);
+                    tr.removeMark(refEnd, refEnd + 1, state.schema.marks.scripture);
                 },
             }),
             // Chained chapter continuations after semicolon: "; 7:4 " or ";7:4 "
             new InputRule({
                 find: /;\s*(\d+:[\d\s,–—-]+)\s$/,
                 handler: ({ state, range, match }) => {
+                    if (state.doc.rangeHasMark(range.from, range.to, state.schema.marks.scripture)) {
+                        return null;
+                    }
                     const continuationText = match[1]?.trim();
                     if (!continuationText) return null;
 
-                    // Scan backward before range.from for the nearest scripture mark to inherit its book
+                    // Only search backward inside the CURRENT paragraph/textblock (never across paragraphs!)
+                    const $from = state.doc.resolve(range.from);
+                    const blockStart = $from.start();
+                    const searchStart = Math.max(blockStart, range.from - 200);
+
                     let precedingBook: string | null = null;
-                    const searchStart = Math.max(0, range.from - 200);
                     state.doc.nodesBetween(searchStart, range.from, (node) => {
                         const scriptureMark = node.marks?.find(m => m.type.name === 'scripture');
                         if (scriptureMark?.attrs?.book) {
@@ -255,7 +296,7 @@ export const ScriptureExtension = Mark.create({
                         }
                     });
 
-                    // If not found in a mark, inspect the raw text before the semicolon
+                    // If not found in a mark, inspect the raw text before the semicolon in this block
                     if (!precedingBook) {
                         const textBefore = state.doc.textBetween(searchStart, range.from);
                         const matches = scanScriptureReferences(textBefore);
@@ -273,26 +314,27 @@ export const ScriptureExtension = Mark.create({
                     const fullMatch = match[0];
                     const digitsOffset = fullMatch.indexOf(continuationText);
                     const markFrom = range.from + digitsOffset;
+                    const markTo = markFrom + continuationText.length;
 
                     const { tr } = state;
-                    tr.delete(markFrom, range.to);
-
                     const segmentsStr = parsed.segments && parsed.segments.length > 1
                         ? parsed.segments.map(s => s.verseEnd ? `${s.verse}-${s.verseEnd}` : `${s.verse}`).join(',')
                         : null;
 
-                    const textNode = state.schema.text(continuationText, [
+                    // Preserve bold/italic/underline/color marks via addMark
+                    tr.addMark(
+                        markFrom,
+                        markTo,
                         state.schema.marks.scripture.create({
                             book: parsed.book,
                             chapter: parsed.chapter,
                             verse: parsed.verse,
                             verseEnd: parsed.verseEnd,
                             segments: segmentsStr,
-                        }),
-                    ]);
-
-                    tr.insert(markFrom, textNode);
-                    tr.insert(markFrom + textNode.nodeSize, state.schema.text(' '));
+                        })
+                    );
+                    tr.insertText(' ', markTo, range.to);
+                    tr.removeMark(markTo, markTo + 1, state.schema.marks.scripture);
                 },
             }),
         ];

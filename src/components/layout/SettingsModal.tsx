@@ -1888,13 +1888,65 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                                                                 />
                                                             </div>
                                                             <div className="flex-1">
-                                                                <label className="text-xs font-medium mb-1.5 block text-light-text-primary dark:text-dark-text-primary">Line Spacing ({settings.editorLineSpacing})</label>
+                                                                <label className="text-xs font-medium mb-1.5 block text-light-text-primary dark:text-dark-text-primary">Default Line Spacing ({settings.editorLineSpacing})</label>
                                                                 <input
                                                                     type="range" min="1" max="2.5" step="0.1"
                                                                     value={settings.editorLineSpacing}
                                                                     onChange={(e) => updateSettings({ editorLineSpacing: Number(e.target.value) })}
                                                                     className="w-full h-1.5 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none cursor-pointer accent-primary"
                                                                 />
+                                                            </div>
+                                                            <div className="flex-1">
+                                                                <label className="text-xs font-medium mb-1.5 block text-light-text-primary dark:text-dark-text-primary">Default Paragraph Gap ({settings.editorParagraphSpacing.toFixed(2)}em)</label>
+                                                                <input
+                                                                    type="range" min="0.15" max="1.6" step="0.05"
+                                                                    value={settings.editorParagraphSpacing}
+                                                                    onChange={(e) => updateSettings({ editorParagraphSpacing: Number(e.target.value) })}
+                                                                    className="w-full h-1.5 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none cursor-pointer accent-primary"
+                                                                />
+                                                            </div>
+                                                        </div>
+                                                        <div className="pt-2 space-y-3 border-t border-light-border dark:border-dark-border">
+                                                            <div>
+                                                                <label className="text-xs font-medium mb-1.5 block text-light-text-primary dark:text-dark-text-primary">Paper Size (Page Guides, PDF & Word)</label>
+                                                                <div className="flex bg-light-background dark:bg-dark-background p-1 rounded-lg border border-light-border dark:border-dark-border gap-1">
+                                                                    {([
+                                                                        { id: 'a4', label: 'A4 (210 × 297 mm)' },
+                                                                        { id: 'letter', label: 'US Letter (8.5 × 11 in)' },
+                                                                    ] as const).map((opt) => (
+                                                                        <button
+                                                                            key={opt.id}
+                                                                            type="button"
+                                                                            data-testid={`settings-paper-${opt.id}`}
+                                                                            onClick={() => updateSettings({ paperSize: opt.id })}
+                                                                            className={`flex-1 py-1.5 px-2 text-xs font-bold rounded transition-all cursor-pointer ${
+                                                                                settings.paperSize === opt.id
+                                                                                    ? 'bg-light-surface dark:bg-dark-surface shadow-sm text-primary'
+                                                                                    : 'text-light-text-secondary hover:text-light-text-primary'
+                                                                            }`}
+                                                                        >
+                                                                            {opt.label}
+                                                                        </button>
+                                                                    ))}
+                                                                </div>
+                                                            </div>
+                                                            <div className="flex items-center justify-between">
+                                                                <div>
+                                                                    <p className="text-xs font-bold text-light-text-primary dark:text-dark-text-primary">Show Visual Page Guides</p>
+                                                                    <p className="text-[11px] text-light-text-secondary">Subtle dashed Page 2, Page 3… lines while writing</p>
+                                                                </div>
+                                                                <button
+                                                                    type="button"
+                                                                    data-testid="settings-toggle-page-guides"
+                                                                    onClick={() => updateSettings({ showPageGuides: !settings.showPageGuides })}
+                                                                    className={`px-3 py-1 rounded-lg text-[11px] font-black uppercase cursor-pointer transition-colors ${
+                                                                        settings.showPageGuides
+                                                                            ? 'bg-primary text-[#121212]'
+                                                                            : 'border border-light-border dark:border-dark-border text-light-text-secondary'
+                                                                    }`}
+                                                                >
+                                                                    {settings.showPageGuides ? 'On' : 'Off'}
+                                                                </button>
                                                             </div>
                                                         </div>
                                                     </div>

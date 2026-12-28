@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Editor } from '@tiptap/react';
+import { Editor, useEditorState } from '@tiptap/react';
 import {
     Mic,
     Bold,
@@ -16,6 +16,7 @@ import {
     AlignRight,
     Quote,
     SeparatorHorizontal,
+    ScissorsLineDashed,
     Table as TableIcon,
     Link as LinkIcon,
     Image as ImageIcon,
@@ -28,6 +29,9 @@ import {
     Heading1,
     Heading2,
     Heading3,
+    Pilcrow,
+    Search,
+    MoveVertical,
     CaseSensitive,
     Play,
     Save,
@@ -41,6 +45,7 @@ import { inlineDictation } from '@/lib/voice/inlineDictationService';
 
 interface EditorToolbarProps {
     editor: Editor | null;
+    onOpenFind?: () => void;
 }
 
 const HIGHLIGHT_SWATCHES = [
@@ -98,8 +103,17 @@ const Button: React.FC<ToolbarButtonProps> = ({
     );
 };
 
-export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
-    const { showToast, pulpitMode, togglePulpitMode, isMobile, isMiniMode } = useUIStore();
+export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor, onOpenFind }) => {
+    const {
+        showToast,
+        pulpitMode,
+        togglePulpitMode,
+        isMobile,
+        isMiniMode,
+        editorLineSpacing,
+        editorParagraphSpacing,
+        updateSettings,
+    } = useUIStore();
     const { saveLocalAsset, currentNote, saveCurrentNote } = useNoteStore();
     const toolbarContainerRef = React.useRef<HTMLDivElement | null>(null);
     const [toolbarWidth, setToolbarWidth] = useState<number>(typeof window !== 'undefined' ? window.innerWidth : 1280);
@@ -108,8 +122,86 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
     const [isCaseMenuExpanded, setIsCaseMenuExpanded] = useState(false);
     const [openColorMenu, setOpenColorMenu] = useState<'highlight' | 'text' | null>(null);
     const [openTableMenu, setOpenTableMenu] = useState(false);
+    const [openSpacingMenu, setOpenSpacingMenu] = useState(false);
     const [showAdvanced, setShowAdvanced] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
+
+    // Subscribe to TipTap selection/transaction changes so toolbar active states NEVER go stale on arrow keys!
+    const edState = useEditorState({
+        editor,
+        selector: ({ editor: ed }) => {
+            if (!ed || ed.isDestroyed) {
+                return {
+                    canUndo: false,
+                    canRedo: false,
+                    bold: false,
+                    italic: false,
+                    underline: false,
+                    strike: false,
+                    highlight: false,
+                    textColor: '',
+                    bulletList: false,
+                    orderedList: false,
+                    taskList: false,
+                    h1: false,
+                    h2: false,
+                    h3: false,
+                    paragraph: false,
+                    alignLeft: false,
+                    alignCenter: false,
+                    alignRight: false,
+                    blockquote: false,
+                    table: false,
+                    link: false,
+                    blockLineHeight: null as number | null,
+                    blockParagraphSpacing: null as number | null,
+                };
+            }
+            return {
+                canUndo: ed.can().undo(),
+                canRedo: ed.can().redo(),
+                bold: ed.isActive('bold'),
+                italic: ed.isActive('italic'),
+                underline: ed.isActive('underline'),
+                strike: ed.isActive('strike'),
+                highlight: ed.isActive('highlight'),
+                textColor: String(ed.getAttributes('textStyle')?.color || ''),
+                bulletList: ed.isActive('bulletList'),
+                orderedList: ed.isActive('orderedList'),
+                taskList: ed.isActive('taskList'),
+                h1: ed.isActive('heading', { level: 1 }),
+                h2: ed.isActive('heading', { level: 2 }),
+                h3: ed.isActive('heading', { level: 3 }),
+                paragraph: ed.isActive('paragraph') && !ed.isActive('heading'),
+                alignLeft: ed.isActive({ textAlign: 'left' }),
+                alignCenter: ed.isActive({ textAlign: 'center' }),
+                alignRight: ed.isActive({ textAlign: 'right' }),
+                blockquote: ed.isActive('blockquote'),
+                table: ed.isActive('table'),
+                link: ed.isActive('link'),
+                blockLineHeight: ((): number | null => {
+                    const { $from } = ed.state.selection;
+                    for (let d = $from.depth; d >= 1; d--) {
+                        const n = $from.node(d);
+                        if (['paragraph', 'heading', 'listItem', 'blockquote'].includes(n.type.name)) {
+                            return n.attrs?.lineHeight ?? null;
+                        }
+                    }
+                    return null;
+                })(),
+                blockParagraphSpacing: ((): number | null => {
+                    const { $from } = ed.state.selection;
+                    for (let d = $from.depth; d >= 1; d--) {
+                        const n = $from.node(d);
+                        if (['paragraph', 'heading', 'listItem', 'blockquote'].includes(n.type.name)) {
+                            return n.attrs?.paragraphSpacing ?? null;
+                        }
+                    }
+                    return null;
+                })(),
+            };
+        },
+    });
     const [isDictating, setIsDictating] = useState(false);
     const [dictateLevel, setDictateLevel] = useState(0);
     const [dictateActivity, setDictateActivity] = useState<{
@@ -164,7 +256,9 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
         if (!currentNote || !editor || editor.isDestroyed) return;
         setIsSaving(true);
         try {
-            await saveCurrentNote(currentNote.title, editor.getHTML());
+            const titleInput = document.querySelector<HTMLTextAreaElement>('textarea[placeholder="Note Title"]');
+            const liveTitle = titleInput ? titleInput.value : currentNote.title;
+            await saveCurrentNote(liveTitle, editor.getHTML());
             showToast('Note saved successfully', 'success');
         } catch (e) {
             console.error('[Toolbar Save] Error saving note:', e);
@@ -220,8 +314,25 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
     };
 
     const handleScan = () => {
-        editor.chain().focus().scanScriptures().run();
-        showToast('Scripture scan complete', 'success');
+        const countMarks = () => {
+            let count = 0;
+            editor.state.doc.descendants((node) => {
+                if (node.isText && node.marks?.some((m) => m.type.name === 'scripture')) {
+                    count++;
+                }
+            });
+            return count;
+        };
+        const before = countMarks();
+        const changed = editor.chain().focus().scanScriptures().run();
+        const after = countMarks();
+        if (changed && after > before) {
+            showToast(`Linked ${after - before} scripture reference${after - before === 1 ? '' : 's'}`, 'success');
+        } else if (changed) {
+            showToast(`Scripture references refreshed (${after} linked)`, 'success');
+        } else {
+            showToast('No new scripture references found', 'info');
+        }
     };
 
     const handleImageClick = async () => {
@@ -301,9 +412,10 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
             <Button
                 onClick={() => {
                     setOpenTableMenu(false);
+                    setOpenSpacingMenu(false);
                     setOpenColorMenu(prev => (prev === 'highlight' ? null : 'highlight'));
                 }}
-                isActive={editor.isActive('highlight') || openColorMenu === 'highlight'}
+                isActive={Boolean(edState?.highlight) || openColorMenu === 'highlight'}
                 icon={Highlighter}
                 title="Highlight Color"
                 testId="toolbar-highlight-btn"
@@ -311,9 +423,10 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
             <Button
                 onClick={() => {
                     setOpenTableMenu(false);
+                    setOpenSpacingMenu(false);
                     setOpenColorMenu(prev => (prev === 'text' ? null : 'text'));
                 }}
-                isActive={Boolean(editor.getAttributes('textStyle')?.color) || openColorMenu === 'text'}
+                isActive={Boolean(edState?.textColor) || openColorMenu === 'text'}
                 icon={Palette}
                 title="Text Color"
                 testId="toolbar-color-btn"
@@ -321,12 +434,12 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
         </div>
     );
 
-    // Compact overflow mode triggers cleanly when in Mini Mode, Mobile, OR narrow Desktop editor pane (< 1180px)
-    // so Desktop NEVER wraps or clips icons at 1440px (with default left sidebar open = 1060px toolbar width),
-    // and Mini Mode (440px) moves secondary list buttons into the expandable More tray for 0px clipping!
-    const useCompactOverflow = isMiniMode || isMobile || toolbarWidth < 1180;
+    // Keep Normal/H1/H2/H3 directly visible on 1440px laptops (toolbarWidth ~1060px),
+    // while moving secondary controls into the More tray cleanly below 1280px so nothing ever wraps or clips!
+    const useCompactOverflow = isMiniMode || isMobile || toolbarWidth < 1280;
+    const showInlineHeadings = !isMiniMode && !isMobile && toolbarWidth >= 880;
     const collapseSecondaryLists = isMiniMode || isMobile || toolbarWidth < 540;
-    const showDictateLabel = !isMiniMode && !isMobile && toolbarWidth >= 1240;
+    const showDictateLabel = !isMiniMode && !isMobile && toolbarWidth >= 1340;
     const showPulpitInBar = !isMiniMode;
 
     return (
@@ -417,13 +530,13 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                     <div className="flex items-center gap-0.5 pr-1.5 border-r border-light-border dark:border-dark-border mr-0.5 shrink-0">
                         <Button
                             onClick={() => editor.chain().focus().undo().run()}
-                            disabled={!editor.can().undo()}
+                            disabled={!edState?.canUndo}
                             icon={Undo}
                             title="Undo (Ctrl+Z)"
                         />
                         <Button
                             onClick={() => editor.chain().focus().redo().run()}
-                            disabled={!editor.can().redo()}
+                            disabled={!edState?.canRedo}
                             icon={Redo}
                             title="Redo (Ctrl+Y)"
                         />
@@ -433,36 +546,70 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                     <div className="flex items-center gap-0.5 pr-1.5 border-r border-light-border dark:border-dark-border mr-0.5 shrink-0">
                         <Button
                             onClick={() => editor.chain().focus().toggleBold().run()}
-                            isActive={editor.isActive('bold')}
+                            isActive={Boolean(edState?.bold)}
                             icon={Bold}
                             title="Bold (Ctrl+B)"
                         />
                         <Button
                             onClick={() => editor.chain().focus().toggleItalic().run()}
-                            isActive={editor.isActive('italic')}
+                            isActive={Boolean(edState?.italic)}
                             icon={Italic}
                             title="Italic (Ctrl+I)"
                         />
                         <Button
                             onClick={() => editor.chain().focus().toggleUnderline().run()}
-                            isActive={editor.isActive('underline')}
+                            isActive={Boolean(edState?.underline)}
                             icon={Underline}
                             title="Underline (Ctrl+U)"
                         />
                         {renderHighlightAndColorControls()}
                     </div>
 
+                    {/* Inline Normal + H1 / H2 / H3 on standard desktop (>= 880px toolbar, e.g., 1440px laptop!) */}
+                    {showInlineHeadings && (
+                        <div className="flex items-center gap-0.5 pr-1.5 border-r border-light-border dark:border-dark-border mr-0.5 shrink-0">
+                            <Button
+                                onClick={() => editor.chain().focus().setParagraph().run()}
+                                isActive={Boolean(edState?.paragraph)}
+                                icon={Pilcrow}
+                                title="Normal Text / Paragraph"
+                                testId="toolbar-normal-btn"
+                            />
+                            <Button
+                                onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
+                                isActive={Boolean(edState?.h1)}
+                                icon={Heading1}
+                                title="Heading 1"
+                                testId="toolbar-h1-btn"
+                            />
+                            <Button
+                                onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
+                                isActive={Boolean(edState?.h2)}
+                                icon={Heading2}
+                                title="Heading 2"
+                                testId="toolbar-h2-btn"
+                            />
+                            <Button
+                                onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
+                                isActive={Boolean(edState?.h3)}
+                                icon={Heading3}
+                                title="Heading 3"
+                                testId="toolbar-h3-btn"
+                            />
+                        </div>
+                    )}
+
                     {/* Lists & Outlining */}
                     <div className="flex items-center gap-0.5 shrink-0">
                         <Button
                             onClick={() => editor.chain().focus().toggleBulletList().run()}
-                            isActive={editor.isActive('bulletList')}
+                            isActive={Boolean(edState?.bulletList)}
                             icon={List}
                             title="Bullet List"
                         />
                         <Button
                             onClick={() => editor.chain().focus().toggleOrderedList().run()}
-                            isActive={editor.isActive('orderedList')}
+                            isActive={Boolean(edState?.orderedList)}
                             icon={ListOrdered}
                             title="Numbered List"
                         />
@@ -470,7 +617,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                             <>
                                 <Button
                                     onClick={() => editor.chain().focus().toggleTaskList().run()}
-                                    isActive={editor.isActive('taskList')}
+                                    isActive={Boolean(edState?.taskList)}
                                     icon={ListChecks}
                                     title="Checklist"
                                     testId="toolbar-tasklist-btn"
@@ -491,53 +638,53 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                         )}
                     </div>
 
+                    {/* Quick Spacing & Find in Note (accessible on desktop) */}
+                    {!isMiniMode && !isMobile && (
+                        <div className="flex items-center gap-0.5 pl-1 ml-1 border-l border-light-border dark:border-dark-border shrink-0">
+                            <Button
+                                onClick={() => {
+                                    setOpenColorMenu(null);
+                                    setOpenTableMenu(false);
+                                    setOpenSpacingMenu((prev) => !prev);
+                                }}
+                                isActive={openSpacingMenu}
+                                icon={MoveVertical}
+                                title="Line & Paragraph Spacing"
+                                testId="toolbar-spacing-btn"
+                            />
+                            {onOpenFind && (
+                                <Button
+                                    onClick={onOpenFind}
+                                    icon={Search}
+                                    title="Find & Replace in Note (Ctrl+F)"
+                                    testId="toolbar-find-btn"
+                                />
+                            )}
+                        </div>
+                    )}
+
                     {/* Full-Width Single-Row Desktop Extended Actions */}
                     {!useCompactOverflow && (
                         <>
                             <div className="w-[1px] h-4 bg-light-border dark:bg-dark-border mx-1 shrink-0" />
 
-                            {/* Headings H1 / H2 / H3 */}
-                            <div className="flex items-center gap-0.5 pr-1.5 border-r border-light-border dark:border-dark-border mr-0.5 shrink-0">
-                                <Button
-                                    onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
-                                    isActive={editor.isActive('heading', { level: 1 })}
-                                    icon={Heading1}
-                                    title="Heading 1"
-                                    testId="toolbar-h1-btn"
-                                />
-                                <Button
-                                    onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-                                    isActive={editor.isActive('heading', { level: 2 })}
-                                    icon={Heading2}
-                                    title="Heading 2"
-                                    testId="toolbar-h2-btn"
-                                />
-                                <Button
-                                    onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
-                                    isActive={editor.isActive('heading', { level: 3 })}
-                                    icon={Heading3}
-                                    title="Heading 3"
-                                    testId="toolbar-h3-btn"
-                                />
-                            </div>
-
                             {/* Alignments */}
                             <div className="flex items-center gap-0.5 pr-1.5 border-r border-light-border dark:border-dark-border mr-0.5 shrink-0">
                                 <Button
                                     onClick={() => editor.chain().focus().setTextAlign('left').run()}
-                                    isActive={editor.isActive({ textAlign: 'left' })}
+                                    isActive={Boolean(edState?.alignLeft)}
                                     icon={AlignLeft}
                                     title="Align Left"
                                 />
                                 <Button
                                     onClick={() => editor.chain().focus().setTextAlign('center').run()}
-                                    isActive={editor.isActive({ textAlign: 'center' })}
+                                    isActive={Boolean(edState?.alignCenter)}
                                     icon={AlignCenter}
                                     title="Align Center"
                                 />
                                 <Button
                                     onClick={() => editor.chain().focus().setTextAlign('right').run()}
-                                    isActive={editor.isActive({ textAlign: 'right' })}
+                                    isActive={Boolean(edState?.alignRight)}
                                     icon={AlignRight}
                                     title="Align Right"
                                 />
@@ -547,7 +694,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                             <div className="flex items-center gap-0.5 pr-1.5 border-r border-light-border dark:border-dark-border mr-0.5 shrink-0">
                                 <Button
                                     onClick={() => editor.chain().focus().toggleBlockquote().run()}
-                                    isActive={editor.isActive('blockquote')}
+                                    isActive={Boolean(edState?.blockquote)}
                                     icon={Quote}
                                     title="Blockquote"
                                 />
@@ -558,18 +705,25 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                                     testId="toolbar-hr-btn"
                                 />
                                 <Button
+                                    onClick={() => editor.chain().focus().setPageBreak().run()}
+                                    icon={ScissorsLineDashed}
+                                    title="Insert Page Break (Ctrl+Enter)"
+                                    testId="toolbar-pagebreak-btn"
+                                />
+                                <Button
                                     onClick={() => {
                                         setOpenColorMenu(null);
+                                        setOpenSpacingMenu(false);
                                         setOpenTableMenu((prev) => !prev);
                                     }}
-                                    isActive={editor.isActive('table') || openTableMenu}
+                                    isActive={Boolean(edState?.table) || openTableMenu}
                                     icon={TableIcon}
                                     title="Insert or Edit Table"
                                     testId="toolbar-table-btn"
                                 />
                                 <Button
                                     onClick={() => editor.chain().focus().toggleStrike().run()}
-                                    isActive={editor.isActive('strike')}
+                                    isActive={Boolean(edState?.strike)}
                                     icon={Strikethrough}
                                     title="Strikethrough"
                                 />
@@ -642,7 +796,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                                 />
                                 <Button
                                     onClick={setLink}
-                                    isActive={editor.isActive('link')}
+                                    isActive={Boolean(edState?.link)}
                                     icon={LinkIcon}
                                     title="Insert/Edit Link"
                                 />
@@ -717,6 +871,135 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                         type="button"
                         onClick={() => setOpenColorMenu(null)}
                         className="ml-auto px-2 py-0.5 text-[10px] font-bold text-light-text-disabled hover:text-primary shrink-0"
+                    >
+                        Done
+                    </button>
+                </div>
+            )}
+
+            {/* Per-Paragraph Line & Paragraph Spacing Popover Bar */}
+            {openSpacingMenu && (
+                <div
+                    data-testid="toolbar-spacing-menu"
+                    className="px-3 py-1.5 border-t border-light-border dark:border-dark-border bg-light-background/95 dark:bg-dark-background/95 flex flex-wrap items-center gap-2 text-[10px]"
+                >
+                    <span className="font-black uppercase tracking-widest text-primary shrink-0">
+                        Selected Paragraph
+                    </span>
+                    <span className="text-light-text-secondary dark:text-dark-text-secondary font-bold shrink-0">
+                        Line:
+                    </span>
+                    <button
+                        type="button"
+                        data-testid="spacing-line-default"
+                        onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
+                        onClick={() => editor.chain().focus().setBlockLineHeight(null).run()}
+                        className={`px-2 py-0.5 rounded-md font-bold cursor-pointer transition-colors ${
+                            edState?.blockLineHeight === null || edState?.blockLineHeight === undefined
+                                ? 'bg-primary text-[#121212]'
+                                : 'border border-light-border dark:border-dark-border hover:border-primary'
+                        }`}
+                        title={`Inherit global default (${editorLineSpacing})`}
+                    >
+                        Default
+                    </button>
+                    {[1.0, 1.15, 1.35, 1.5, 1.8, 2.0].map((val) => {
+                        const isSelected =
+                            edState?.blockLineHeight !== null &&
+                            edState?.blockLineHeight !== undefined &&
+                            Math.abs(edState.blockLineHeight - val) < 0.02;
+                        return (
+                            <button
+                                key={val}
+                                type="button"
+                                data-testid={`spacing-line-${val}`}
+                                onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
+                                onClick={() => editor.chain().focus().setBlockLineHeight(val).run()}
+                                className={`px-2 py-0.5 rounded-md font-bold cursor-pointer transition-colors ${
+                                    isSelected
+                                        ? 'bg-primary text-[#121212]'
+                                        : 'border border-light-border dark:border-dark-border hover:border-primary'
+                                }`}
+                            >
+                                {val.toFixed(val === 1 || val === 2 || val === 1.5 ? 1 : 2)}
+                            </button>
+                        );
+                    })}
+                    <div className="w-[1px] h-4 bg-light-border dark:border-dark-border mx-1 hidden sm:block" />
+                    <span className="text-light-text-secondary dark:text-dark-text-secondary font-bold shrink-0">
+                        Gap:
+                    </span>
+                    <button
+                        type="button"
+                        data-testid="spacing-gap-default"
+                        onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
+                        onClick={() => editor.chain().focus().setBlockParagraphSpacing(null).run()}
+                        className={`px-2 py-0.5 rounded-md font-bold cursor-pointer transition-colors ${
+                            edState?.blockParagraphSpacing === null || edState?.blockParagraphSpacing === undefined
+                                ? 'bg-primary text-[#121212]'
+                                : 'border border-light-border dark:border-dark-border hover:border-primary'
+                        }`}
+                        title={`Inherit global default (${editorParagraphSpacing}em)`}
+                    >
+                        Default
+                    </button>
+                    {[
+                        { label: 'Tight', val: 0.25 },
+                        { label: 'Normal', val: 0.55 },
+                        { label: 'Relaxed', val: 0.9 },
+                        { label: 'Wide', val: 1.3 },
+                    ].map((opt) => {
+                        const isSelected =
+                            edState?.blockParagraphSpacing !== null &&
+                            edState?.blockParagraphSpacing !== undefined &&
+                            Math.abs(edState.blockParagraphSpacing - opt.val) < 0.05;
+                        return (
+                            <button
+                                key={opt.label}
+                                type="button"
+                                data-testid={`spacing-gap-${opt.label.toLowerCase()}`}
+                                onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
+                                onClick={() => editor.chain().focus().setBlockParagraphSpacing(opt.val).run()}
+                                className={`px-2 py-0.5 rounded-md font-bold cursor-pointer transition-colors ${
+                                    isSelected
+                                        ? 'bg-primary text-[#121212]'
+                                        : 'border border-light-border dark:border-dark-border hover:border-primary'
+                                }`}
+                            >
+                                {opt.label}
+                            </button>
+                        );
+                    })}
+                    <div className="w-[1px] h-4 bg-light-border dark:border-dark-border mx-1 hidden sm:block" />
+                    <button
+                        type="button"
+                        data-testid="spacing-apply-default"
+                        onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
+                        onClick={() => {
+                            const nextLine = edState?.blockLineHeight ?? editorLineSpacing;
+                            const nextGap = edState?.blockParagraphSpacing ?? editorParagraphSpacing;
+                            updateSettings({
+                                editorLineSpacing: nextLine,
+                                editorParagraphSpacing: nextGap,
+                            });
+                            editor
+                                .chain()
+                                .focus()
+                                .applyBlockLineHeightToAll(null)
+                                .applyBlockParagraphSpacingToAll(null)
+                                .run();
+                            showToast('Applied spacing as default for all notes', 'success');
+                        }}
+                        className="px-2 py-0.5 rounded-md font-bold border border-primary/40 text-primary hover:bg-primary/10 shrink-0 cursor-pointer"
+                        title="Apply this paragraph's spacing as the default across all notes"
+                    >
+                        Apply as default
+                    </button>
+                    <button
+                        type="button"
+                        onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
+                        onClick={() => setOpenSpacingMenu(false)}
+                        className="ml-auto px-2 py-0.5 font-bold text-light-text-disabled hover:text-primary shrink-0 cursor-pointer"
                     >
                         Done
                     </button>
@@ -867,36 +1150,45 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                         </div>
                     )}
 
-                    {/* Headings H1 / H2 / H3 */}
-                    <div className="flex items-center gap-0.5 pr-2 border-r border-light-border dark:border-dark-border shrink-0">
-                        <Button
-                            onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
-                            isActive={editor.isActive('heading', { level: 1 })}
-                            icon={Heading1}
-                            title="Heading 1"
-                            testId="mobile-toolbar-h1-btn"
-                        />
-                        <Button
-                            onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-                            isActive={editor.isActive('heading', { level: 2 })}
-                            icon={Heading2}
-                            title="Heading 2"
-                            testId="mobile-toolbar-h2-btn"
-                        />
-                        <Button
-                            onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
-                            isActive={editor.isActive('heading', { level: 3 })}
-                            icon={Heading3}
-                            title="Heading 3"
-                            testId="mobile-toolbar-h3-btn"
-                        />
-                    </div>
+                    {/* Headings Normal / H1 / H2 / H3 (shown in tray when not inline) */}
+                    {!showInlineHeadings && (
+                        <div className="flex items-center gap-0.5 pr-2 border-r border-light-border dark:border-dark-border shrink-0">
+                            <Button
+                                onClick={() => editor.chain().focus().setParagraph().run()}
+                                isActive={Boolean(edState?.paragraph)}
+                                icon={Pilcrow}
+                                title="Normal Text / Paragraph"
+                                testId="mobile-toolbar-normal-btn"
+                            />
+                            <Button
+                                onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
+                                isActive={Boolean(edState?.h1)}
+                                icon={Heading1}
+                                title="Heading 1"
+                                testId="mobile-toolbar-h1-btn"
+                            />
+                            <Button
+                                onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
+                                isActive={Boolean(edState?.h2)}
+                                icon={Heading2}
+                                title="Heading 2"
+                                testId="mobile-toolbar-h2-btn"
+                            />
+                            <Button
+                                onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
+                                isActive={Boolean(edState?.h3)}
+                                icon={Heading3}
+                                title="Heading 3"
+                                testId="mobile-toolbar-h3-btn"
+                            />
+                        </div>
+                    )}
 
                     {/* Quote, Divider, Strike, Clear */}
                     <div className="flex items-center gap-0.5 pr-2 border-r border-light-border dark:border-dark-border shrink-0">
                         <Button
                             onClick={() => editor.chain().focus().toggleBlockquote().run()}
-                            isActive={editor.isActive('blockquote')}
+                            isActive={Boolean(edState?.blockquote)}
                             icon={Quote}
                             title="Quote"
                         />
@@ -907,18 +1199,25 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                             testId="mobile-toolbar-hr-btn"
                         />
                         <Button
+                            onClick={() => editor.chain().focus().setPageBreak().run()}
+                            icon={ScissorsLineDashed}
+                            title="Insert Page Break (Ctrl+Enter)"
+                            testId="mobile-toolbar-pagebreak-btn"
+                        />
+                        <Button
                             onClick={() => {
                                 setOpenColorMenu(null);
+                                setOpenSpacingMenu(false);
                                 setOpenTableMenu((prev) => !prev);
                             }}
-                            isActive={editor.isActive('table') || openTableMenu}
+                            isActive={Boolean(edState?.table) || openTableMenu}
                             icon={TableIcon}
                             title="Insert or Edit Table"
                             testId="mobile-toolbar-table-btn"
                         />
                         <Button
                             onClick={() => editor.chain().focus().toggleStrike().run()}
-                            isActive={editor.isActive('strike')}
+                            isActive={Boolean(edState?.strike)}
                             icon={Strikethrough}
                             title="Strikethrough"
                         />
@@ -933,19 +1232,19 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                     <div className="flex items-center gap-0.5 pr-2 border-r border-light-border dark:border-dark-border shrink-0">
                         <Button
                             onClick={() => editor.chain().focus().setTextAlign('left').run()}
-                            isActive={editor.isActive({ textAlign: 'left' })}
+                            isActive={Boolean(edState?.alignLeft)}
                             icon={AlignLeft}
                             title="Align Left"
                         />
                         <Button
                             onClick={() => editor.chain().focus().setTextAlign('center').run()}
-                            isActive={editor.isActive({ textAlign: 'center' })}
+                            isActive={Boolean(edState?.alignCenter)}
                             icon={AlignCenter}
                             title="Align Center"
                         />
                         <Button
                             onClick={() => editor.chain().focus().setTextAlign('right').run()}
-                            isActive={editor.isActive({ textAlign: 'right' })}
+                            isActive={Boolean(edState?.alignRight)}
                             icon={AlignRight}
                             title="Align Right"
                         />
@@ -955,7 +1254,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                     <div className="flex items-center gap-1 shrink-0">
                         <Button
                             onClick={setLink}
-                            isActive={editor.isActive('link')}
+                            isActive={Boolean(edState?.link)}
                             icon={LinkIcon}
                             title="Insert/Edit Link"
                         />
@@ -969,11 +1268,32 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                             icon={Sparkles}
                             title="Scan for Scripture References"
                         />
+                        {(isMiniMode || isMobile) && onOpenFind && (
+                            <Button
+                                onClick={onOpenFind}
+                                icon={Search}
+                                title="Find & Replace in Note (Ctrl+F)"
+                                testId="mobile-toolbar-find-btn"
+                            />
+                        )}
+                        {(isMiniMode || isMobile) && (
+                            <Button
+                                onClick={() => {
+                                    setOpenColorMenu(null);
+                                    setOpenTableMenu(false);
+                                    setOpenSpacingMenu((prev) => !prev);
+                                }}
+                                isActive={openSpacingMenu}
+                                icon={MoveVertical}
+                                title="Line & Paragraph Spacing"
+                            />
+                        )}
 
                         {isCaseMenuExpanded ? (
                             <div className="flex items-center gap-1.5 bg-light-background dark:bg-dark-background p-1 rounded-lg border border-primary/20 animate-in fade-in duration-200">
                                 <button
                                     type="button"
+                                    onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
                                     onClick={() => {
                                         editor.chain().focus().uppercase().run();
                                         setIsCaseMenuExpanded(false);
@@ -984,6 +1304,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                                 </button>
                                 <button
                                     type="button"
+                                    onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
                                     onClick={() => {
                                         editor.chain().focus().lowercase().run();
                                         setIsCaseMenuExpanded(false);
@@ -994,6 +1315,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                                 </button>
                                 <button
                                     type="button"
+                                    onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
                                     onClick={() => {
                                         editor.chain().focus().capitalize().run();
                                         setIsCaseMenuExpanded(false);
@@ -1004,6 +1326,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ editor }) => {
                                 </button>
                                 <button
                                     type="button"
+                                    onMouseDown={(e) => { if (!isMobile) e.preventDefault(); }}
                                     onClick={() => setIsCaseMenuExpanded(false)}
                                     className="p-1.5 text-light-text-disabled hover:text-primary min-w-[32px] min-h-[32px] flex items-center justify-center"
                                 >

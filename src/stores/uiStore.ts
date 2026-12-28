@@ -14,6 +14,7 @@ import {
     setMiniAlwaysOnTopWindow,
     setMiniShadedWindow,
 } from '@/lib/window/miniWindowService';
+import { detectDefaultPaperSize, type PaperSize } from '@/lib/editor/pageMetrics';
 
 export type MiniPosture = 'peek' | 'stacked' | 'split';
 
@@ -35,6 +36,13 @@ interface UIStore {
     editorFontFamily: 'sans' | 'serif';
     editorFontSize: number;
     editorLineSpacing: number;
+    editorParagraphSpacing: number;
+    paperSize: PaperSize;
+    showPageGuides: boolean;
+    currentPageNumber: number;
+    totalPagesEstimate: number;
+    pageJumpTarget: { page: number; nonce: number } | null;
+    findRequestNonce: number;
     bibleFontSize: number;
     writingLayout: 'centered' | 'full';
     autoSaveFrequency: number;
@@ -134,6 +142,10 @@ interface UIStore {
     setFocusedHeadingPos: (pos: number | null) => void;
     showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
     setEditor: (editor: Editor | null) => void;
+    setPageEstimate: (current: number, total: number) => void;
+    requestJumpToPage: (page: number) => void;
+    clearPageJumpTarget: () => void;
+    requestOpenFind: () => void;
     openExportModal: (format: 'pdf' | 'docx' | 'md' | 'html' | 'txt') => void;
     closeExportModal: () => void;
     toggleNoFolderModal: (isOpen?: boolean) => void;
@@ -207,6 +219,13 @@ export const useUIStore = create<UIStore>()(
             editorFontFamily: 'serif',
             editorFontSize: 16,
             editorLineSpacing: 1.5,
+            editorParagraphSpacing: 0.55,
+            paperSize: detectDefaultPaperSize(),
+            showPageGuides: true,
+            currentPageNumber: 1,
+            totalPagesEstimate: 1,
+            pageJumpTarget: null,
+            findRequestNonce: 0,
             bibleFontSize: 16,
             writingLayout: 'centered',
             autoSaveFrequency: 5000,
@@ -546,6 +565,16 @@ export const useUIStore = create<UIStore>()(
                 setTimeout(() => set({ toast: null }), 3000);
             },
             setEditor: (editor) => set({ activeEditor: editor }),
+            setPageEstimate: (current, total) =>
+                set((s) =>
+                    s.currentPageNumber === current && s.totalPagesEstimate === total
+                        ? s
+                        : { currentPageNumber: current, totalPagesEstimate: total }
+                ),
+            requestJumpToPage: (page) =>
+                set({ pageJumpTarget: { page: Math.max(1, Math.floor(page)), nonce: Date.now() + Math.random() } }),
+            clearPageJumpTarget: () => set({ pageJumpTarget: null }),
+            requestOpenFind: () => set((s) => ({ findRequestNonce: s.findRequestNonce + 1 })),
             openExportModal: (format) => set({ isExportModalOpen: true, exportFormat: format }),
             closeExportModal: () => set({ isExportModalOpen: false, exportFormat: null }),
             toggleNoFolderModal: (isOpen) => set((state) => ({
@@ -807,6 +836,9 @@ export const useUIStore = create<UIStore>()(
                 editorFontFamily: state.editorFontFamily,
                 editorFontSize: state.editorFontSize,
                 editorLineSpacing: state.editorLineSpacing,
+                editorParagraphSpacing: state.editorParagraphSpacing,
+                paperSize: state.paperSize,
+                showPageGuides: state.showPageGuides,
                 bibleFontSize: state.bibleFontSize,
                 writingLayout: state.writingLayout,
                 autoSaveFrequency: state.autoSaveFrequency,

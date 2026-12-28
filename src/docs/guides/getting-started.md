@@ -40,7 +40,9 @@ Parchments operates on three foundational principles:
 ![Editorial Studio with IDE Document Tabs and Resizable GFM Table](/screenshots/features-v030/feat_editor_tables_tabs.webp)
 
 * **IDE Document Tabs**: Open multiple manuscripts simultaneously across the editor header. Drag to reorder, pin key studies, keep per-tab scroll memory, and sync straight into Pulpit Mode's `Alt+1..4` Sunday Deck.
-* **TipTap Resizable GFM Tables**: Insert comparison charts and study tables from the toolbar—every table round-trips cleanly to standard GitHub Flavored Markdown (`.md`).
+* **TipTap Resizable GFM Tables**: Insert comparison charts and study tables from the toolbar—navigate cells with **`Tab` / `Shift+Tab`**, and every table round-trips cleanly to standard GitHub Flavored Markdown (`.md`).
+* **Per-Paragraph Spacing, Page Breaks & `Page X of ~Y`**: Adjust line & gap spacing per selected paragraph from the toolbar **`↕`** icon, press **`Ctrl+Enter`** to insert real page breaks synced to Print/PDF/Word/Markdown, and click **`Page X of ~Y`** in the Status Bar to jump pages, toggle subtle dashed Page Guides, or switch **A4 ↔ US Letter**.
+* **In-Note Find & Replace (`Ctrl+F` / `Ctrl+H`)**: Jump through matches inside long sermons and replace one or all occurrences cleanly.
 * **6 App-Wide Sanctuary Themes**: Switch instantly from the TopBar theme toggle or **Settings > Appearance** across **Linen Parchment**, **Crisp Paper**, **Warm Sepia**, **Cosmic Navy**, **Midnight Charcoal**, and **True Black (OLED)**.
 
 ![Warm Sepia Sanctuary Theme Workspace](/screenshots/features-v030/theme_sepia.webp)
@@ -82,6 +84,9 @@ Click **New Study** in the TopBar or press `Ctrl+N` / `Cmd+N` to start from Expo
 | Shortcut | Action |
 | :--- | :--- |
 | `Ctrl + K` / `Cmd + K` | Global Command Palette (Notes, Bible, Strong's & Semantic AI) |
+| `Ctrl + F` / `Ctrl + H` | In-Note Find & Replace |
+| `Ctrl + Enter` / `Cmd + Enter` | Insert Manual Page Break |
+| `Ctrl + 0` / `Cmd + 0` | Reset Editor Font Zoom to `16px` |
 | `Ctrl + Shift + R` / `Cmd + Shift + R` | Toggle Live Inline Theological Voice Dictation |
 | `Ctrl + N` / `Cmd + N` | New Study / Sermon Template |
 | `Ctrl + S` / `Cmd + S` | Force Immediate Save |

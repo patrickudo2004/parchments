@@ -90,6 +90,8 @@ export const BiblicalLineageStudio: React.FC<BiblicalLineageStudioProps> = ({
     );
     const [selectedMemberId, setSelectedMemberId] = useState<string>(BIBLICAL_LINEAGE_TREES[0].members[0].id);
     const [mobileMemberIdx, setMobileMemberIdx] = useState<number>(0);
+    const mobilePrevBtnRef = useRef<HTMLButtonElement | null>(null);
+    const mobileNextBtnRef = useRef<HTMLButtonElement | null>(null);
 
     // Tab 3: Kings & Prophets
     const [kingsView, setKingsView] = useState<'board' | 'tree'>('board');
@@ -1295,27 +1297,33 @@ export const BiblicalLineageStudio: React.FC<BiblicalLineageStudioProps> = ({
                                 <div className="space-y-3">
                                     <div className="sm:hidden flex items-center justify-between gap-2 p-2.5 rounded-xl border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface">
                                         <button
+                                            ref={mobilePrevBtnRef}
                                             type="button"
+                                            aria-label="Previous person"
                                             disabled={mobileMemberIdx === 0}
                                             onClick={() => {
                                                 const next = Math.max(0, mobileMemberIdx - 1);
                                                 setMobileMemberIdx(next);
                                                 setSelectedMemberId(selectedTree.members[next].id);
+                                                if (next === 0) requestAnimationFrame(() => mobileNextBtnRef.current?.focus());
                                             }}
                                             className="p-1.5 rounded-lg border border-light-border dark:border-dark-border disabled:opacity-30 cursor-pointer"
                                         >
                                             <ChevronLeft size={14} />
                                         </button>
-                                        <span className="text-xs font-black">
+                                        <span className="text-xs font-black" aria-live="polite">
                                             Person {mobileMemberIdx + 1} / {selectedTree.members.length}
                                         </span>
                                         <button
+                                            ref={mobileNextBtnRef}
                                             type="button"
+                                            aria-label="Next person"
                                             disabled={mobileMemberIdx >= selectedTree.members.length - 1}
                                             onClick={() => {
                                                 const next = Math.min(selectedTree.members.length - 1, mobileMemberIdx + 1);
                                                 setMobileMemberIdx(next);
                                                 setSelectedMemberId(selectedTree.members[next].id);
+                                                if (next >= selectedTree.members.length - 1) requestAnimationFrame(() => mobilePrevBtnRef.current?.focus());
                                             }}
                                             className="p-1.5 rounded-lg border border-light-border dark:border-dark-border disabled:opacity-30 cursor-pointer"
                                         >

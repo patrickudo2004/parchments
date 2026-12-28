@@ -8,20 +8,20 @@ Move your sermons, academic papers, Bible study handouts, and Sunday outlines sm
 
 ## 📄 Multi-Format Publishing Export
 
-Click the **Export** icon in the TopBar (or **File > Export**) and choose your target format—with an optional **"Include Scripture Text"** toggle that automatically expands referenced passages inline using your chosen Bible version:
+Click the **Export** icon in the TopBar (or **File > Export**) and choose your target format—always reading your **live editor buffer** immediately (even before the 5-second auto-save timer), syncing **A4 ↔ US Letter** dimensions (auto-detected offline from your locale on first launch), honoring manual **Page Breaks (`Ctrl+Enter`)**, and offering an optional **"Include Scripture Text"** toggle:
 
 ### 1. Microsoft Word (`.docx`)
-* Produces clean Office Open XML manuscripts with preserved headings, GFM tables, formatted Scripture blockquotes, and metadata—compatible with Microsoft Word, Google Docs, Apple Pages, and LibreOffice.
+* Produces clean Office Open XML manuscripts with matched **A4 / US Letter** sizing, `15 mm` margins, bordered `cantSplit` tables, footer page numbers, real OOXML page breaks, per-paragraph spacing (`w:spacing`), RTL Hebrew/Arabic (`dir="auto"`), and formatted Scripture blockquotes.
 
-### 2. Print-Ready PDF (`.pdf`)
-* Generates crisp page-broken handouts and sermon manuscripts ready for printing or digital distribution.
+### 2. Print-Ready PDF (`.pdf`) & `Ctrl+P` Print
+* Generates crisp page-broken handouts respecting manual Page Breaks and custom per-paragraph line spacing—and pressing `Ctrl+P` cleanly hides all editor chrome, toolbars, tabs, and visual page-guide pills.
 
 ### 3. Open Markdown (`.md`)
-* Exports pure CommonMark / GitHub Flavored Markdown with YAML frontmatter, resizable tables, and linked Scripture citations.
+* Losslessly preserves YAML frontmatter (including structured metadata), blank lines, empty headings, task lists, block alignment, custom spacing, straight quotes, manual page breaks, and GFM tables.
 
 ### 4. Standalone HTML & Plain Text (`.html` / `.txt`)
-* **HTML**: Styled single-file output ready for church websites or newsletters.
-* **Plain Text**: Clean unformatted text ready for emails, bulletins, or chat apps.
+* **HTML**: Styled Georgia serif single-file output with bordered tables, page-break CSS, and RTL Hebrew/Arabic support.
+* **Plain Text**: Structured multi-line text preserving headings, paragraphs, lists, checkboxes, blockquotes, tab-separated tables, and `--- Page Break ---` dividers.
 
 ---
 

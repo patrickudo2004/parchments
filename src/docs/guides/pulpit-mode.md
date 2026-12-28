@@ -29,7 +29,7 @@
 
 ### 4. Auto-Scroll Teleprompter vs. Paginate Modes
 * **Auto-Scroll**: Smooth continuous scrolling with live speed controls (`-` / `+`) and `Spacebar` or tap-to-pause.
-* **Paginate**: Breaks your sermon into clean heading-based pages navigated via `Arrow` / `Page Up` / `Page Down` keys or Bluetooth foot pedals.
+* **Paginate**: Advances strictly by 1 full viewport screen per click (`Arrow` / `Page Up` / `Page Down` or Bluetooth foot pedals) so the page indicator stays accurate across your sermon.
 
 ---
 

@@ -38,11 +38,93 @@ export const TopBar: React.FC = () => {
         toggleTemplateModal();
     };
 
+function htmlToReadablePlainText(html: string): string {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html, 'text/html');
+
+    const serializeNode = (node: Node): string => {
+        if (node.nodeType === Node.TEXT_NODE) {
+            return node.textContent || '';
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) return '';
+        const el = node as HTMLElement;
+        const tag = el.tagName.toLowerCase();
+
+        if (tag === 'br') return '\n';
+        if (tag === 'hr') return '\n---\n\n';
+        if (
+            tag === 'div' &&
+            (el.getAttribute('data-type') === 'page-break' || el.classList.contains('page-break'))
+        ) {
+            return '\n\n--- Page Break ---\n\n';
+        }
+        if (tag === 'table') {
+            const rows = Array.from(el.querySelectorAll('tr'));
+            return (
+                rows
+                    .map((tr) =>
+                        Array.from(tr.children)
+                            .filter((c) => c.tagName === 'TH' || c.tagName === 'TD')
+                            .map((c) => serializeChildren(c).replace(/\s*\n\s*/g, ' ').trim())
+                            .join('\t')
+                    )
+                    .join('\n') + '\n\n'
+            );
+        }
+        if (tag === 'li') {
+            const isChecked = el.getAttribute('data-checked');
+            const parentTag = el.parentElement?.tagName.toLowerCase();
+            const prefix =
+                el.getAttribute('data-type') === 'taskItem'
+                    ? isChecked === 'true'
+                        ? '[x] '
+                        : '[ ] '
+                    : parentTag === 'ol'
+                    ? `${Array.from(el.parentElement!.children).indexOf(el) + 1}. `
+                    : '- ';
+            return `${prefix}${serializeChildren(el).trim()}\n`;
+        }
+        if (tag === 'ul' || tag === 'ol') {
+            return serializeChildren(el) + '\n';
+        }
+        if (tag === 'blockquote') {
+            const inner = serializeChildren(el).trim();
+            return (
+                inner
+                    .split('\n')
+                    .map((line) => (line.trim() ? `> ${line}` : '>'))
+                    .join('\n') + '\n\n'
+            );
+        }
+        if (tag === 'pre') {
+            return `${el.textContent || ''}\n\n`;
+        }
+        if (/^h[1-6]$/.test(tag) || tag === 'p') {
+            const inner = serializeChildren(el).replace(/\u00A0/g, ' ');
+            return `${inner}\n\n`;
+        }
+        return serializeChildren(el);
+    };
+
+    const serializeChildren = (parent: Node): string =>
+        Array.from(parent.childNodes).map(serializeNode).join('');
+
+    return serializeChildren(doc.body)
+        .replace(/\n{3,}/g, '\n\n')
+        .trim() + '\n';
+}
+
     const handleExportConfirm = async (options: ExportOptions) => {
         if (!currentNote) return;
 
         closeExportModal();
-        const { title, content } = currentNote;
+        const activeEditor = useUIStore.getState().activeEditor;
+        const titleInput = document.querySelector<HTMLTextAreaElement>('textarea[placeholder="Note Title"]');
+        const title = titleInput?.value?.trim() || currentNote.title;
+        // Always export the live editor buffer so edits made within the auto-save debounce window are never lost
+        const content = activeEditor && !activeEditor.isDestroyed
+            ? activeEditor.getHTML()
+            : currentNote.content;
         const author = identity ? `Parchments User (${identity.publicKey.slice(0, 8)})` : 'Parchments User';
         const exportOptions = { ...options, author };
 
@@ -61,9 +143,7 @@ export const TopBar: React.FC = () => {
                     await exportService.exportToHtml(title, content, exportOptions);
                     break;
                 case 'txt':
-                    const tempDiv = document.createElement('div');
-                    tempDiv.innerHTML = content;
-                    exportService.exportToTxt(title, tempDiv.textContent || '');
+                    await exportService.exportToTxt(title, htmlToReadablePlainText(content));
                     break;
             }
         } catch (error) {

@@ -93,7 +93,7 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
     const unusedCommonKeys = COMMON_KEYS.filter(c => metadata[c.key] === undefined);
 
     return (
-        <div className="mb-6 rounded-xl border border-light-border/60 dark:border-dark-border/60 bg-light-surface/40 dark:bg-dark-surface/40 backdrop-blur-sm transition-all text-xs">
+        <div className="print:hidden mb-6 rounded-xl border border-light-border/60 dark:border-dark-border/60 bg-light-surface/40 dark:bg-dark-surface/40 backdrop-blur-sm transition-all text-xs">
             {/* Header / Toggle Row */}
             <div className="flex items-center justify-between px-3 py-2">
                 <button

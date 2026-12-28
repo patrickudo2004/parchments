@@ -117,16 +117,27 @@ export const SINGLE_CHAPTER_BOOKS = new Set([
     'Jude'
 ]);
 
-export const resolveBookName = (bookStr: string, prefix?: string): string | null => {
-    let cleanBookName = bookStr.trim().toLowerCase();
+// Two-letter abbreviations that collide with everyday English words (must be capitalized to auto-match)
+const AMBIGUOUS_LOWERCASE_ABBRS = new Set([
+    'is', 'am', 'ho', 'jo', 'ac', 'ex', 'rm', 'es', 'no', 'on', 'to', 'or', 'in', 'it', 'us', 'we', 'he', 'be', 'do', 'go'
+]);
+
+export const resolveBookName = (bookStr: string, prefix?: string, requireCaseForAmbiguous = false): string | null => {
+    const rawTrimmed = bookStr.trim();
+    const lowerBook = rawTrimmed.toLowerCase();
+    // Avoid false positives like "meeting is 10:30" or "at 9 am 1:15" when unprefixed & all-lowercase
+    if (requireCaseForAmbiguous && !prefix && AMBIGUOUS_LOWERCASE_ABBRS.has(lowerBook) && rawTrimmed === lowerBook) {
+        return null;
+    }
+    let cleanBookName = lowerBook;
     if (prefix) {
-        const cleanPrefix = prefix.trim().replace(/^I$/i, '1').replace(/^II$/i, '2').replace(/^III$/i, '3');
+        const cleanPrefix = prefix.trim().replace(/^III$/i, '3').replace(/^II$/i, '2').replace(/^I$/i, '1');
         cleanBookName = `${cleanPrefix}${cleanBookName}`;
     }
     let fullBookName = BOOK_ABBREVIATIONS[cleanBookName];
     if (!fullBookName && prefix) {
-        const cleanPrefix = prefix.trim().replace(/^I$/i, '1').replace(/^II$/i, '2').replace(/^III$/i, '3');
-        cleanBookName = `${cleanPrefix} ${bookStr.trim().toLowerCase()}`;
+        const cleanPrefix = prefix.trim().replace(/^III$/i, '3').replace(/^II$/i, '2').replace(/^I$/i, '1');
+        cleanBookName = `${cleanPrefix} ${lowerBook}`;
         fullBookName = BOOK_ABBREVIATIONS[cleanBookName];
     }
     return fullBookName || null;
@@ -232,9 +243,9 @@ export const scanScriptureReferences = (text: string): ExtractedReference[] => {
     const results: ExtractedReference[] = [];
 
     // Pattern matches:
-    // Case 1: Full reference: (Prefix)?(Book) Chapter:VerseSpec
+    // Case 1: Full reference: (Prefix)?(Book) Chapter:VerseSpec (word-boundary guarded so "this 10:30" never matches "is 10:30")
     // Case 2: Continuation: ; followed by Chapter:VerseSpec
-    const combinedPattern = /(?:((?:(?:1|2|3)\s*)|(?:(?:I|II|III)\s+))?((?:Song\s+of\s+Solomon)|(?:[a-zA-Z]+))\.?\s+(\d+):(\d+[a-zA-Z]?(?:[-–—]\d+[a-zA-Z]?)?(?:\s*,\s*\d+[a-zA-Z]?(?:[-–—]\d+[a-zA-Z]?)?)*))|(?:\s*;\s*(\d+):(\d+[a-zA-Z]?(?:[-–—]\d+[a-zA-Z]?)?(?:\s*,\s*\d+[a-zA-Z]?(?:[-–—]\d+[a-zA-Z]?)?)*))/gi;
+    const combinedPattern = /(?:(?<![:,\-–—\d])\b((?:(?:1|2|3)\s*)|(?:(?:I|II|III)\s+))?((?:Song\s+of\s+Solomon)|(?:[a-zA-Z]+))\.?\s+(\d+):(\d+[a-zA-Z]?(?:[-–—]\d+[a-zA-Z]?)?(?:\s*,\s*\d+[a-zA-Z]?(?:[-–—]\d+[a-zA-Z]?)?)*)\b)|(?:\s*;\s*(\d+):(\d+[a-zA-Z]?(?:[-–—]\d+[a-zA-Z]?)?(?:\s*,\s*\d+[a-zA-Z]?(?:[-–—]\d+[a-zA-Z]?)?)*)\b)/gi;
 
     let match: RegExpExecArray | null;
     let currentBook: string | null = null;
@@ -250,18 +261,7 @@ export const scanScriptureReferences = (text: string): ExtractedReference[] => {
             const chapter = match[3];
             const verseSpec = match[4];
 
-            let cleanBookName = bookName.trim().toLowerCase();
-            if (prefix) {
-                const cleanPrefix = prefix.trim().replace('I', '1').replace('II', '2').replace('III', '3');
-                cleanBookName = `${cleanPrefix}${cleanBookName}`;
-            }
-
-            let fullBookName = BOOK_ABBREVIATIONS[cleanBookName];
-            if (!fullBookName && prefix) {
-                const cleanPrefix = prefix.trim().replace('I', '1').replace('II', '2').replace('III', '3');
-                cleanBookName = `${cleanPrefix} ${bookName.trim().toLowerCase()}`;
-                fullBookName = BOOK_ABBREVIATIONS[cleanBookName];
-            }
+            const fullBookName = resolveBookName(bookName, prefix, true);
 
             if (fullBookName) {
                 currentBook = fullBookName;

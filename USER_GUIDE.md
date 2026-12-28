@@ -1,4 +1,4 @@
-# Parchments: The Complete User & Architectural Guide (v0.4.0)
+# Parchments: The Complete User & Architectural Guide (v0.4.1)
 
 > *"The cloke that I left at Troas with Carpus, when thou comest, bring with thee, and the books, but especially the parchments."* — **2 Timothy 4:13 (KJV)**
 
@@ -59,9 +59,12 @@ Upon first launch, choose how Parchments stores your notes and study media:
 
 ![Double-Bracket Inline Scripture Auto-Quote Expansion](/screenshots/features-v030/feat_double_bracket_expanded.webp)
 
-### 3. IDE Document Tabs, Resizable GFM Tables & Visual Diagrams
+### 3. IDE Document Tabs, Resizable GFM Tables, Per-Paragraph Spacing & Page Guides
 * **IDE Document Tabs**: Open multiple sermons or study papers simultaneously across the top editor bar. Drag tabs to reorder, pin essential outlines, enjoy per-tab scroll memory, and sync your open tabs directly into Pulpit Mode's `Alt+1..4` Sunday Deck.
-* **TipTap Resizable GFM Tables**: Click the **Table** button in the toolbar to build parallel passage comparisons, lexical charts, or study schedules. Tables resize cleanly and round-trip losslessly to standard GitHub Flavored Markdown (`.md`) files on disk.
+* **TipTap Resizable GFM Tables**: Click the **Table** button in the toolbar to build parallel passage comparisons, lexical charts, or study schedules. Navigate smoothly cell-to-cell with **`Tab` / `Shift+Tab`**, and round-trip losslessly to standard GitHub Flavored Markdown (`.md`) files on disk.
+* **Per-Paragraph Line & Gap Spacing (`↕`)**: Highlight any paragraph(s) or heading(s) and pick `Default`, `1.0–2.0`, or `Tight–Wide` — only the selected block(s) update (with 1-click **Apply as default** when you want global defaults updated).
+* **Manual Page Breaks (`Ctrl+Enter`), Page Guides & A4 ↔ US Letter**: Insert real page breaks honored identically across Editor, Print (`Ctrl+P`), PDF, Word (`.docx`), and Markdown (`.md`). Subtle dashed **`PAGE 2`, `PAGE 3`…** guides appear ON by default alongside the clickable **`Page X of ~Y`** pill in the bottom Status Bar to jump pages, toggle guides, or switch **A4 ↔ US Letter** (auto-detected offline from your locale on first launch).
+* **In-Note Find & Replace (`Ctrl+F` / `Ctrl+H`)**: Search and replace inside long manuscripts with match count, `Enter` / `Shift+Enter` jumping, Match Case, Replace One, and Replace All.
 * **Study Diagrams & Images**: Paste screenshots (`Ctrl+V`), drag-and-drop images, or click **Insert Image** to save diagrams cleanly in `.assets/images/`.
 
 ![Editorial Studio with IDE Document Tabs and Resizable GFM Table](/screenshots/features-v030/feat_editor_tables_tabs.webp)
@@ -262,7 +265,7 @@ Click **SHARE** in the TopBar (or **Share Note** in any editor header) to share 
 ![Zero-Server Share Note Hub](/screenshots/features-v030/feat_share_airgap.webp)
 
 ### Multi-Format Publishing Export
-Click the **Export** button (or **File > Export**) to generate publication-ready **Word (`.docx`)**, print-ready **PDF (`.pdf`)**, **Markdown (`.md`)**, **HTML (`.html`)**, or **Plain Text (`.txt`)** files—with an optional **"Include Scripture Text"** toggle that expands cited verses inline in your chosen Bible version.
+Click the **Export** button (or **File > Export**) to generate publication-ready **Word (`.docx`)**, print-ready **PDF (`.pdf`)**, **Markdown (`.md`)**, **HTML (`.html`)**, or **Plain Text (`.txt`)** files—always pulling directly from the **live editor buffer** (zero 5-second auto-save blind spot), syncing **A4 ↔ US Letter** dimensions, honoring **manual Page Breaks**, preserving **per-paragraph spacing** and RTL Hebrew/Arabic (`dir="auto"`), keeping clean multi-line structure in `.txt`, and offering an optional **"Include Scripture Text"** toggle.
 
 ![Multi-Format Export Options Modal](/screenshots/features-v030/feat_export_modal.webp)
 
@@ -273,6 +276,9 @@ Click the **Export** button (or **File > Export**) to generate publication-ready
 | Shortcut | Action |
 | :--- | :--- |
 | `Ctrl + K` / `Cmd + K` | Global Command Palette (Notes, Bible, Strong's & Semantic AI) |
+| `Ctrl + F` / `Ctrl + H` | In-Note Find & Replace (with Match Case, Replace One & All) |
+| `Ctrl + Enter` / `Cmd + Enter` | Insert Manual Page Break (synced across Editor, Print, PDF, Word & `.md`) |
+| `Ctrl + 0` / `Cmd + 0` | Reset Editor Font Zoom to `16px` |
 | `Ctrl + Shift + R` / `Cmd + Shift + R` | Toggle Live Inline Theological Voice Dictation |
 | `Ctrl + N` / `Cmd + N` | New Study / Sermon Template Picker |
 | `Ctrl + S` / `Cmd + S` | Save Active Manuscript Immediately |

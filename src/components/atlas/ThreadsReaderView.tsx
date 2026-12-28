@@ -129,6 +129,18 @@ export const ThreadsReaderView: React.FC<ThreadsReaderViewProps> = ({
     const [otNtOnly, setOtNtOnly] = useState(false);
     const [refPreviews, setRefPreviews] = useState<Record<string, string>>({});
     const verseRowRefs = useRef<Record<number, HTMLDivElement | null>>({});
+    const backBtnRef = useRef<HTMLButtonElement | null>(null);
+    const forwardBtnRef = useRef<HTMLButtonElement | null>(null);
+    const returnAtlasBtnRef = useRef<HTMLButtonElement | null>(null);
+
+    // Keep focus on an enabled sibling when Back or Forward becomes disabled at trail boundaries
+    useEffect(() => {
+        if (!canGoBack && document.activeElement === backBtnRef.current) {
+            (canGoForward ? forwardBtnRef.current : returnAtlasBtnRef.current)?.focus();
+        } else if (!canGoForward && document.activeElement === forwardBtnRef.current) {
+            (canGoBack ? backBtnRef.current : returnAtlasBtnRef.current)?.focus();
+        }
+    }, [canGoBack, canGoForward]);
 
     // Load available offline versions
     useEffect(() => {
@@ -378,6 +390,7 @@ export const ThreadsReaderView: React.FC<ThreadsReaderViewProps> = ({
                 <div className="px-3 sm:px-4 py-2 border-b border-light-border dark:border-dark-border bg-light-surface/80 dark:bg-dark-surface/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                         <button
+                            ref={backBtnRef}
                             type="button"
                             data-testid="atlas-history-back-btn"
                             disabled={!canGoBack}
@@ -389,6 +402,7 @@ export const ThreadsReaderView: React.FC<ThreadsReaderViewProps> = ({
                             <ArrowLeft size={15} />
                         </button>
                         <button
+                            ref={forwardBtnRef}
                             type="button"
                             data-testid="atlas-history-forward-btn"
                             disabled={!canGoForward}
@@ -400,6 +414,7 @@ export const ThreadsReaderView: React.FC<ThreadsReaderViewProps> = ({
                             <ArrowRight size={15} />
                         </button>
                         <button
+                            ref={returnAtlasBtnRef}
                             type="button"
                             data-testid="atlas-return-visual-btn"
                             onClick={onReturnToAtlas}

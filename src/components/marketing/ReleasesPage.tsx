@@ -16,9 +16,35 @@ interface ReleaseItem {
 
 const RELEASES: ReleaseItem[] = [
     {
+        version: "v0.4.1",
+        date: "December 28, 2026",
+        isLatest: true,
+        description: "Deep Editor Typing, Pagination & Lossless Export Reliability Release — resolving duplicate Undo/Redo history conflicts, adding true per-paragraph line & gap spacing, manual Page Breaks (Ctrl+Enter) synchronized across Editor/Print/PDF/DOCX/Markdown, subtle visual Page Guides (Page X of ~Y jump + offline A4 ↔ US Letter detection), in-note Find & Replace (Ctrl+F / Ctrl+H), lossless Markdown round-tripping, live-buffer exports, hardened Scripture parsing, and Atlas keyboard focus preservation.",
+        features: [
+            "Per-Paragraph Line & Gap Spacing: Adjust line height and paragraph spacing strictly on your selected paragraph(s) or heading(s) right from the toolbar (Default, 1.0–2.0, Tight–Wide), with 1-click Apply as default for global preferences. Preserved losslessly across Markdown (.md), HTML, PDF, Print, and native Word (.docx) spacing XML.",
+            "Manual Page Breaks, Visual Page Guides & Click-to-Jump (A4 ↔ US Letter): Insert real page breaks (Ctrl+Enter, Insert → Page Break, or toolbar icon) that export identically to Word (<w:br w:type=\"page\"/>), PDF, Print (Ctrl+P), and Markdown. Subtle dashed Page 2, Page 3… overlay guides sit cleanly ON by default (toggleable anytime from the Status Bar, View menu, or Settings) alongside a live Page X of ~Y jump popover and privacy-safe first-launch A4 ↔ US Letter locale detection.",
+            "In-Note Find & Replace (Ctrl+F / Ctrl+H): Floating match bar inside the editor with live match counter, Enter/Shift+Enter cycling, Match Case, Replace One, and Replace All without disrupting scroll or selection.",
+            "Live Toolbar Active States & Normal (¶) Control: Uses TipTap useEditorState so Bold/Italic/Heading/List highlights update immediately on arrow-key navigation, surfaces Normal (¶), H1–H3, Spacing, and Find directly on 1440px laptop screens, switches serif rendering to bundled Merriweather, adds a 40vh bottom typewriter buffer, and downgrades Headings to Normal text on the first Backspace."
+        ],
+        improvements: [
+            "Export Integrity & Readable Plain Text: All 5 exports (.docx, .pdf, .md, .html, .txt) now read the live editor buffer immediately so edits made before the 5-second auto-save timer are never dropped. Plain Text (.txt) preserves paragraphs, headings, lists, checkboxes, blockquotes, page breaks, and tab-separated tables instead of collapsing to a single line.",
+            "Print, DOCX & PDF Layout Parity: Synced A4/US Letter paper sizes and 15mm margins across PDF and Word exports, added automatic dir=\"auto\" RTL support for Hebrew/Arabic, table borders with cantSplit rows, DOCX footer page numbers, and clean @media print hiding all app chrome and page-guide pills.",
+            "Safe Paste Allowlist & Live Save Status: Keeps bold, italic, alignment, line-height, colors, and table widths when pasting from Word, Google Docs, or the web while stripping mso-* and font bloat. Added an honest UNSAVED CHANGES indicator and fixed Ctrl+S / toolbar Save to always use the live Note Title.",
+            "Debounced Stats, Scroll Throttling & Pulpit Paginate Accuracy: Gated and debounced Yjs full-HTML mirroring on solo Browser DB notes to eliminate per-keystroke CRDT tombstone bloat, debounced word counts and scroll persistence, preserved marks during Text Case changes, and fixed Pulpit Mode Paginate steps (0.85 → 1.0 viewport height)."
+        ],
+        fixes: [
+            "Fixed duplicate UndoRedo + Collaboration history engines fighting in Browser DB notes (passing undoRedo: false when Collaboration is active) — zero TipTap warnings and zero migration risk for existing notes.",
+            "Fixed Tab / Shift+Tab inside tables (restoring cell-to-cell navigation instead of inserting 4 non-breaking spaces), code blocks (using regular ASCII spaces), and mid-sentence paragraphs (stopping Shift+Tab from deleting spaces between words).",
+            "Fixed [[...]] double-bracket async quote races scrambling text typed immediately afterward and stealing focus, guarded editor.isDestroyed, escaped verse HTML, and eliminated redundant trailing blank paragraphs.",
+            "Fixed lossless Local Folder .md round-tripping (preserving blank lines, empty headings, headings with <br>, task lists, block alignment, straight quotes via typographer: false, JSON frontmatter, and parchments-meta / audio-link comments) plus .html table/checklist sanitization.",
+            "Fixed Scripture parser Roman numeral conversions (II Corinthians / III John), added word boundaries and case guards against lowercase English false positives (is 10:30, this 10:30), switched auto-linking to tr.addMark so bold/italic/color survive, scoped ; 7:4 continuations to the current paragraph, and fixed offset drift across <br> and atom chips.",
+            "Fixed Scripture Atlas keyboard focus drop on Paul's 2nd Journey Stop 10/11 → 11/11 (Acts 18:22): advancing into the final stop now moves focus straight to Read Acts 18:22 instead of dropping focus onto Clear active route overlay, with aria-live stop announcements and matching guards in Lineages and Threads Reader."
+        ]
+    },
+    {
         version: "v0.4.0",
         date: "December 15, 2026",
-        isLatest: true,
+        isLatest: false,
         description: "Introducing Mini Companion Mode (Windows native unfocused opacity, Document Picture-in-Picture & sleep/wake persistence), Left-Panel Watch & Study Studio (4 interactive tabs: Times, Series playlists, Script transcripts/Whisper AI & spoken Verses detection across YouTube, Vimeo, HLS, SermonAudio, Apple Podcasts RSS & local files), Offline Multi-Format Study Docs & Presentation Slide Reader (PDF, EPUB, PPTX/ODP, DOCX, XLSX & images), Piper + Kokoro-82M Neural Audio Bible with 668-entry Biblical Pronunciation normalization, and Three-Tier Offline Theological Dictation AI (Whisper Tiny, Moonshine Base & Whisper Small Multilingual).",
         features: [
             "Mini Companion Mode (Ctrl+Shift+M): Compact distraction-free companion with Notes-First + Quick-Scripture Peek, Stacked Split, and Side-by-Side Split postures, Ctrl+J/Ctrl+L omnibar (Enter Peek · Shift+Enter Quote · Alt+Enter Park), 1-Click Sermon Starter, horizontally scrollable + Show All Auto-Collected Passages drawer with selective Atlas · <Passage> opening, Document Picture-in-Picture on web, 4-corner docking, Shade pill, and true Windows OS see-through unfocused opacity that persists reliably across sleep/wake cycles.",

@@ -136,6 +136,9 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
     const [liveMapErrorMsg, setLiveMapErrorMsg] = useState<string | null>(null);
     const [liveResetNonce, setLiveResetNonce] = useState(0);
     const [showPinConfidenceHelp, setShowPinConfidenceHelp] = useState(false);
+    const stepperPrevBtnRef = useRef<HTMLButtonElement | null>(null);
+    const stepperNextBtnRef = useRef<HTMLButtonElement | null>(null);
+    const stepperReadBtnRef = useRef<HTMLButtonElement | null>(null);
 
     // Web Mercator camera: zoomLevel ~ 4.2 (full Bible World) .. 10.5 (street-level Jerusalem!)
     const [camera, setCamera] = useState({ lon: 36.0, lat: 32.2, zoom: 5.2 });
@@ -1011,12 +1014,25 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
 
     const handleStepJourney = (delta: number) => {
         if (!activeJourney) return;
-        const nextIdx = Math.max(0, Math.min(activeJourney.stops.length - 1, activeStopIdx + delta));
+        const maxIdx = activeJourney.stops.length - 1;
+        const nextIdx = Math.max(0, Math.min(maxIdx, activeStopIdx + delta));
         setActiveStopIdx(nextIdx);
         const stop = activeJourney.stops[nextIdx];
         const place = stop ? PLACE_BY_ID.get(stop.placeId) : null;
         if (place) {
             setCamera((prev) => ({ ...prev, lon: place.lon, lat: place.lat, zoom: Math.max(prev.zoom, 6.4) }));
+        }
+        // Keep keyboard focus from dropping onto <body> (and landing next on "Clear route") when Prev/Next disables at bounds
+        if (delta > 0 && nextIdx >= maxIdx) {
+            requestAnimationFrame(() => {
+                if (stepperReadBtnRef.current) stepperReadBtnRef.current.focus();
+                else stepperPrevBtnRef.current?.focus();
+            });
+        } else if (delta < 0 && nextIdx === 0) {
+            requestAnimationFrame(() => {
+                if (stepperNextBtnRef.current) stepperNextBtnRef.current.focus();
+                else stepperReadBtnRef.current?.focus();
+            });
         }
     };
 
@@ -1936,13 +1952,14 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                                         {activeJourney.title}
                                     </h4>
                                 </div>
-                                <p className="text-[10px] opacity-65 truncate">
+                                <p className="text-[10px] opacity-65 truncate" aria-live="polite" aria-atomic="true">
                                     Stop {activeStopIdx + 1} of {activeJourney.stops.length} ·{' '}
                                     <strong>{activeStop.label || activeStopPlace?.name}</strong> ({activeStop.scriptureRef})
                                 </p>
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
                                 <button
+                                    ref={stepperPrevBtnRef}
                                     type="button"
                                     data-testid="map-stepper-prev"
                                     disabled={activeStopIdx === 0}
@@ -1953,6 +1970,7 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                                     <ChevronLeft size={14} />
                                 </button>
                                 <button
+                                    ref={stepperNextBtnRef}
                                     type="button"
                                     data-testid="map-stepper-next"
                                     disabled={activeStopIdx >= activeJourney.stops.length - 1}
@@ -1981,6 +1999,7 @@ export const BibleMapStudio: React.FC<BibleMapStudioProps> = ({
                             <span className="text-[10px] opacity-60">{activeJourney.distanceNote}</span>
                             <div className="flex items-center gap-1.5">
                                 <button
+                                    ref={stepperReadBtnRef}
                                     type="button"
                                     data-testid="map-stepper-read-btn"
                                     onClick={() =>

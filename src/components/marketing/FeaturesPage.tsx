@@ -130,10 +130,10 @@ const EDITOR_FEATURES: FeatureDetailCard[] = [
         description:
             'Draft exegetical papers and multi-part sermon series in a typography-first rich text & Markdown studio. Juggle multiple manuscripts via draggable IDE Document Tabs with per-tab scroll memory (synced directly to your Sunday Pulpit Deck), build structured passage comparisons with Resizable TipTap Tables that round-trip losslessly to GitHub Flavored Markdown (.md), embed diagrams into .assets/images/, and manage YAML frontmatter cleanly.',
         highlights: [
-            'Resizable GFM Tables with full row/column controls & lossless local .md file round-tripping',
+            'Per-paragraph line & gap spacing, manual Page Breaks (Ctrl+Enter) & subtle visual Page Guides (A4 / US Letter)',
+            'In-note Find & Replace (Ctrl+F / Ctrl+H), live toolbar highlights, Normal (¶) button & Word-style heading Backspace',
+            'Resizable GFM Tables with cell-to-cell Tab navigation & lossless local .md file round-tripping',
             'Draggable IDE Document Tabs with pinning, scroll memory & instant sync to Pulpit Mode Alt+1..4',
-            'Automated SBL, Chicago & Turabian academic citation formatting + collapsible YAML Frontmatter',
-            'Drag, paste, or insert study diagrams & photos stored cleanly in portable .assets/images/',
         ],
         image: '/screenshots/features-v030/feat_editor_tables_tabs.webp',
         imageAlt: 'Parchments three-pane workspace showing multiple IDE document tabs, auto-detected scripture citations, a resizable GFM comparison table, and synced Psalm 23 Bible pane.',
@@ -531,9 +531,9 @@ const PRIVACY_FEATURES: FeatureDetailCard[] = [
         description:
             'Connect any folder on Windows, macOS, Linux, or persistent Documents/Parchments storage on Android so every note lives as a standard human-readable .md file with YAML frontmatter and .assets/images/ diagrams — 100% interoperable with Obsidian, VS Code, and Git, protected by blast-radius Delete Protection with 30-day Trash recovery. When it is time to print or distribute, export cleanly to Word (.docx), PDF, Markdown (.md), HTML, or Plain Text, with optional inline Scripture verse expansion.',
         highlights: [
-            'Export to Word (.docx), print-ready .pdf, Markdown (.md), .html, and .txt with optional inline verses',
-            'Physical .md files + .assets/images/ directly on your drive — zero proprietary database lock-in',
-            'Non-destructive 1-click migration between browser IndexedDB and local computer folders + 30-day Trash recovery',
+            'Live-buffer exports to Word (.docx), PDF, Markdown (.md), HTML & multi-line Plain Text (.txt) — zero 5s blind spot',
+            'Synced A4 ↔ US Letter page sizes, manual Page Breaks, footer page numbers & RTL Hebrew/Arabic support',
+            'Physical .md files + .assets/images/ preserving blank lines, checklists, alignment & spacing — zero lock-in',
         ],
         image: '/screenshots/features-v030/feat_export_modal.webp',
         imageAlt: 'Parchments Export Options dialog configured for Word Document (.docx) with Include Scripture Text enabled and King James Version selected.',

@@ -8,7 +8,7 @@ Parchments turns every Scripture reference in your notes into an instant interac
 
 ![Live Decrypted Scripture Hover Tooltip](/screenshots/features-v030/feat_scripture_hover_tooltip.webp)
 
-* **Auto-Detection**: Type any biblical citation (`John 3:16`, `Psalm 23:1–3`, `1 Cor 14:4, 14–15`, `Gen 6:13; 7:4`) or click **Auto-Scan ✨** in the toolbar to link every verse in your draft.
+* **Auto-Detection**: Type any biblical citation (`John 3:16`, `Psalm 23:1–3`, `1 Cor 14:4, 14–15`, `II Corinthians 5:17`, `III John 1:4`, `Gen 6:13; 7:4`) or click **Auto-Scan ✨** in the toolbar to link every verse while preserving bold, italic, and color styling—with word-boundary guards preventing false positives on everyday English words like `is 10:30` or `this 10:30`.
 * **Hover / Tap Preview**: Hover on desktop (or tap on touch devices) to inspect the full decrypted verse with its active translation badge and omitted-verse dividers.
 * **Inline `[[Double-Bracket]]` Auto-Quotes**: Type `[[Romans 8:28]]` or `[[Psalm 23:1-3]]` right in your manuscript. Closing the second bracket instantaneously fetches the decrypted passage and inserts a formatted, attributed blockquote.
 

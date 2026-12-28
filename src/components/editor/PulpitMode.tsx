@@ -255,18 +255,18 @@ export const PulpitMode: React.FC<PulpitModeProps> = ({ editor, title, onExit })
         return () => window.removeEventListener('resize', updatePagination);
     }, [updatePagination, pulpitFontSize]);
 
-    // Handle discrete page navigation (Clicker friendly)
+    // Handle discrete page navigation (exact 100% viewport step so page counter matches clicks)
     const handleNextPage = useCallback(() => {
         const container = scrollContainerRef.current;
         if (!container) return;
-        const pageHeight = container.clientHeight * 0.85; // 85% view advance for context continuity
+        const pageHeight = container.clientHeight;
         container.scrollBy({ top: pageHeight, behavior: 'smooth' });
     }, []);
 
     const handlePrevPage = useCallback(() => {
         const container = scrollContainerRef.current;
         if (!container) return;
-        const pageHeight = container.clientHeight * 0.85;
+        const pageHeight = container.clientHeight;
         container.scrollBy({ top: -pageHeight, behavior: 'smooth' });
     }, []);
 

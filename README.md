@@ -3,7 +3,7 @@
 [![Latest Release](https://img.shields.io/github/v/release/patrickudo2004/parchments?label=latest%20release&color=blue)](https://github.com/patrickudo2004/parchments/releases/latest)
 [![Build Status](https://github.com/patrickudo2004/parchments/actions/workflows/release.yml/badge.svg)](https://github.com/patrickudo2004/parchments/actions/workflows/release.yml)
 [![License](https://img.shields.io/github/license/patrickudo2004/parchments)](LICENSE)
-[![Total Downloads](https://img.shields.io/github/downloads/patrickudo2004/parchments/total?style=for-the-badge&color=primary)](https://github.com/patrickudo2004/parchments/releases)
+[![Total Downloads](https://img.shields.io/github/downloads/patrickudo2004/parchments/total?style=for-the-badge&color=C5A059)](https://github.com/patrickudo2004/parchments/releases)
 
 <p>
   <a href="https://www.producthunt.com/products/parchments?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-parchments" target="_blank" rel="noopener noreferrer">

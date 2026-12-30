@@ -56,7 +56,6 @@
 
 *Items that directly protect existing users or solve common Sunday/seminary workflows without turning Parchments into a bloated suite:*
 
-- [ ] **Rolling Version History / Auto-Snapshots Drawer** *(Top priority)*: Automatic local snapshots for long sermons/papers (e.g., every 5–10 minutes or before major edits) with diff preview and 1-click restore.
 - [ ] **Lightweight Export Previews inside `ExportOptionsModal`**:
   - For **`.docx` / `.pdf` / `.html`**: Fast miniature Page 1 preview reflecting **A4 vs. US Letter** proportions, expanded vs. unexpanded Scripture quotes, and estimated page count — plus an on-demand **"Preview Full PDF"** button (avoids heavy live full-doc PDF rebuilds on every click).
   - For **`.md` / `.txt`**: Scrollable snippet preview of the first ~25 lines of actual exported output.
@@ -72,28 +71,34 @@
 
 *Cool, viable ideas worth testing later ONLY after `v0.4.1` is thoroughly battle-tested (2–4 weeks) and user feedback confirms demand:*
 
+- [ ] **Synchronized Original-Language Reader (`Scripture Atlas` 9th Studio: `Original Texts`)** *(branch: `exp/original-reader`)*:
+  - Full-width dual-pane reader inside **Scripture Atlas** pairing **Original / Ancient Texts** (**Hebrew WLC / `TAHOT`**, **Greek NT / `TAGNT`**, **LXX Septuagint**, **Latin Vulgate**) side-by-side with your chosen **English translation** with smooth bidirectional synchronized scrolling.
+  - **Deterministic Word Highlight Sync (No AI):** Selecting a Hebrew or Greek word highlights its matching English word(s) automatically via shared **Strong's IDs** (`H7462` / `G4166`) wherever both sides carry Strong's tags; gracefully falls back to smooth verse-level sync for untagged translations.
+  - **Right-Side Strong's & Pronunciation Inspector:** Clicking any original word opens meaning, Strong's ID, morphology, transliteration, root history, and Parchments' built-in zero-bloat **single-word spoken pronunciation**.
+  - **Optional Human Chapter Audio (Future / Opt-In Only):** Do **not** force Biblical Hebrew, Koine Greek, or Latin through English neural TTS. Support full-chapter original-language audio only as opt-in streaming or cached downloads of openly licensed **human recordings** (0 MB bundled).
+  - *Note:* High-resolution scroll scans (e.g., Great Isaiah Scroll) require separate size & licensing review before bundling.
+- [ ] **Staged Global App UI Localization (`i18n`)** *(branch: `exp/ui-i18n`)*:
+  - Keep **App UI language** clearly separate from **Bible translation language** (which already supports 1,400+ languages).
+  - **Stage 1:** Extract hardcoded English UI labels into a clean `en.json` catalog (e.g., `react-i18next` or lightweight JSON dictionary).
+  - **Stage 2:** Ship **2–3 high-impact languages** (e.g., **Spanish, Portuguese, French**) reviewed by native speakers so theological labels (*Pulpit Mode*, *Lectio Divina*, *Strong's*) read naturally, followed by optional **RTL UI mirroring** for Arabic/Hebrew.
 - [ ] **Option B — Standalone Handwritten / Ink Note Type + Opt-In "Transcribe Ink"** *(branch: `exp/ink-notes`, modeled on **Voice Notes**)*:
   - **Stage 1 (Ink Note):** Isolated note type right alongside **Text Note** and **Voice Note** — **never** ink drawn over reflowing typed text. Blank / lined / dot-grid pages, pressure-sensitive pen (`perfect-freehand`, MIT-licensed ~4 KB), highlighter, eraser, Undo/Redo, 3–4 ink colors, multi-page scroll, saved as lightweight stroke JSON (for re-editing) + PNG thumbnail inside `.assets/`.
   - **Stage 2 (Opt-In Offline Ink → Searchable Transcript):** Mirror the **Voice Notes** architecture — keep original handwriting strokes untouched on top and offer an **opt-in downloadable AI pack** (e.g., `TrOCR` via `transformers.js`, leveraging live pen **stroke timing & order** for much cleaner line grouping than flat photo OCR!) that generates a separate searchable plain-text transcript copy underneath/beside the sketch.
   - *Note:* Remind touch-screen users they can already write directly into normal typed notes offline using built-in OS **S-Pen / Apple Pencil Scribble / Windows Ink** pen-to-text at 0 MB app bloat.
 - [ ] **Inline `"Insert Sketch"` Block**: Lightweight embedded quick-sketch card inside typed notes for arrows, sanctuary layouts, or whiteboard diagrams during study/sermons.
 - [ ] **Projector / Dual-Window Slide Mode** *(branch: `exp/projector-slides`)*: Reuse Pulpit Mode + `Page Break` + `H1/H2` splitting to drive a clean secondary HDMI/TV output window with Speaker View on the laptop (only pursue if `.pptx` export isn't already enough for churches).
-- [ ] **Parchments Local Bridge & Ecosystem Integrations** *(see [PLUGINS_AND_INTEGRATIONS_BLUEPRINT.md](./PLUGINS_AND_INTEGRATIONS_BLUEPRINT.md))*:
-  - [ ] Wave 1A: Opt-in **OBS Studio Browser Source** overlay & lower-thirds
-  - [ ] Wave 1B: **Elgato Stream Deck** thin controller plugin
-  - [ ] Wave 1C / 2A: **Chrome / Edge / Firefox Extension** (hover tooltips + YouTube clipper)
-  - [ ] Wave 2B: **Microsoft Word Add-in** (Office.js Task Pane for seminary papers)
-  - [ ] Plugin Marketplace & Licensed Library Manager *(original Phase 6+ vision — long-term)*
-- [ ] **Expanded AI Study Aids** *(carried forward from early Phase 4 concept — evaluate strictly offline/opt-in)*:
-  - [ ] Local AI-assisted sermon outlining from transcripts
-  - [ ] Cross-note Personal Knowledge Graph linking related studies over time
 
 ---
 
 ## ⛔ Explicitly Parked / Out of Scope for Parchments Core
 
-*Deliberate guardrails to keep Parchments calm, fast, and maintainable:*
+*Deliberate guardrails to keep Parchments calm, fast, Spirit-led, and maintainable:*
 
+- **AI-Generated Sermon Topics & Outlines** — deliberately excluded by conviction. Sermon preparation and Scripture meditation belong to the Holy Spirit and the human preacher; AI in Parchments is strictly limited to mechanical accessibility tools (speech-to-text dictation & offline Audio Bible).
+- **AI Note Auto-Linking / Personal Knowledge Graph** — previously explored and removed due to local AI fragility and noisy suggestions. Parchments relies on fast, deterministic `[[wiki-links]]`, tags, TSK cross-references, Canonical "By Book", and `Ctrl+K` search instead.
+- **Rolling Version History / Auto-Snapshots Drawer** — removed as a priority to avoid UI clutter and complexity. Parchments already provides Undo/Redo, 30-day Trash recovery, and plain `.md` Local Folder storage (compatible with Git, OneDrive, Time Machine, and Windows File History).
+- **External Plugin Ecosystem (Browser Extension, MS Word Add-in, OBS, Stream Deck)** — removed from the active roadmap to avoid maintaining 4+ store listings, localhost/CORS friction, and bloat. Archived for reference only in [PLUGINS_AND_INTEGRATIONS_BLUEPRINT.md](./PLUGINS_AND_INTEGRATIONS_BLUEPRINT.md).
+- **Forced Neural TTS for Full-Chapter Biblical Hebrew / Koine Greek / Latin** — standard English offline TTS models butcher *niqqud* vowel pointing, Koine Greek, and Latin. Rely on built-in single-word Strong's pronunciation and opt-in human recordings instead.
 - **Drawing / Inking Directly Over Editable Typed Text** — breaks whenever fonts, edits, A4↔Letter, or mobile viewports reflow text.
 - **Full Rnote / GoodNotes / Infinite-Canvas Competitor** — if ever pursued, build as a **separate GitHub repository** rather than inside Parchments.
 - **Mandatory / Always-Bundled Offline Handwriting OCR / HTR (`TrOCR` / `Tesseract.js`)** — heavy (~100–250 MB+ models) and still struggles on cursive diagrams. Must stay strictly **opt-in downloadable** (Stage 2 of `exp/ink-notes`, parallel to Voice Notes) and rely on OS built-in handwriting panels by default.

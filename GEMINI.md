@@ -21,3 +21,4 @@
 - **Compilation Check**: Run `.\node_modules\.bin\tsc.cmd -b` (or `npx tsc -b`) to verify composite TypeScript project builds before committing.
 - **Production Asset Build**: Run `npm run build` to confirm Vite bundling succeeds.
 - **Releases**: Tagging with `v*` triggers the multi-platform GitHub Actions release workflow. Always verify local build integrity before pushing tags.
+- **Roadmap Sync**: Whenever shipping major features, architectural shifts, or releases, update [PROJECT_ROADMAP.md](./PROJECT_ROADMAP.md) in the same release commit so shipped (`[x]`), near-term (`[ ]`), deferred, and parked items stay accurate as the single source of truth.

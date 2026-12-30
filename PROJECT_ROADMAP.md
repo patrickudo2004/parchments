@@ -1,7 +1,7 @@
 # Parchments: Master Roadmap, Status Tracker & Future Ideas
 
 > **Single Source of Truth** · **Current Release:** `v0.4.1` (December 28, 2026)  
-> **App Version Status:** Keeping Parchments focused and battle-tested on `v0.4.1` — new major engines below are intentionally **parked** until real-world feedback guides priority.
+> **App Version Status:** Keeping Parchments focused and battle-tested on `v0.4.1` (**2–4 week bake window / 2–4 Sunday cycles**, bugfix-only patches) — new major engines below are intentionally **parked** until real-world feedback guides priority.
 >
 > *Historical / Companion Docs:*
 > - [PLUGINS_AND_INTEGRATIONS_BLUEPRINT.md](./PLUGINS_AND_INTEGRATIONS_BLUEPRINT.md) — Deferred external ecosystem architecture (OBS, Stream Deck, Browser Extension, MS Word Add-in, native `.pptx` export).
@@ -57,20 +57,24 @@
 *Items that directly protect existing users or solve common Sunday/seminary workflows without turning Parchments into a bloated suite:*
 
 - [ ] **Rolling Version History / Auto-Snapshots Drawer** *(Top priority)*: Automatic local snapshots for long sermons/papers (e.g., every 5–10 minutes or before major edits) with diff preview and 1-click restore.
-- [ ] **Native `.pptx` Scripture Slides Export** *(see [PLUGINS_AND_INTEGRATIONS_BLUEPRINT.md](./PLUGINS_AND_INTEGRATIONS_BLUEPRINT.md#1-powerpoint--keynote--church-slides--native-pptx-export-no-plugin))*: Convert `H1`/`H2` headings, manual `Page Break` dividers, and `[[...]]` verse quotes directly into clean 16:9 `.pptx` slides (`pptxgenjs`) for PowerPoint, Keynote, Google Slides, LibreOffice, or ProPresenter — **without** building a PowerPoint theme editor inside Parchments.
-- [ ] **Optional Ephemeral Stage Pen / Laser Overlay (Pulpit Mode)**: A simple clear-glass drawing toggle exclusively inside frozen **Pulpit Mode** / paginated slides so preachers on touch laptops or iPads can circle or highlight a verse live while speaking (auto-clears on `Clear` or `Next Page` — zero text-reflow bugs!).
+- [ ] **Lightweight Export Previews inside `ExportOptionsModal`**:
+  - For **`.docx` / `.pdf` / `.html`**: Fast miniature Page 1 preview reflecting **A4 vs. US Letter** proportions, expanded vs. unexpanded Scripture quotes, and estimated page count — plus an on-demand **"Preview Full PDF"** button (avoids heavy live full-doc PDF rebuilds on every click).
+  - For **`.md` / `.txt`**: Scrollable snippet preview of the first ~25 lines of actual exported output.
+- [ ] **Native `.pptx` Scripture Slides Export** *(see [PLUGINS_AND_INTEGRATIONS_BLUEPRINT.md](./PLUGINS_AND_INTEGRATIONS_BLUEPRINT.md#1-powerpoint--keynote--church-slides--native-pptx-export-no-plugin))*: Convert `H1`/`H2` headings, manual `Page Break` dividers, and `[[...]]` verse quotes directly into clean 16:9 `.pptx` slides (`pptxgenjs`) with stacked miniature slide previews and a simple 2-palette switcher (`Linen Light` / `Midnight Dark`) — **without** building a PowerPoint theme editor inside Parchments.
+- [ ] **Mini Bible / Bible Reader "Spotlight Freeze" + Ephemeral Stage Pen Overlay → Pulpit / Second Screen**: Selecting a specific phrase (e.g., *"For God so loved"* inside `John 3:16`) **or** scrolling through a list of verses from the **Bible Reader** or **Mini Bible** opens a frozen Spotlight view that softly dims surrounding words in Antique Gold — **with the exact same floating bottom Ephemeral Stage Pen overlay as Pulpit Mode** (Pointer, Pen, Highlighter, colors, Clear Ink — mouse, touch, or stylus) so speakers can circle one line, highlight another, and mirror live to a **Second Screen / Stage View** while teaching. Auto-clears on `Clear` or advancing to the next verse.
+- [ ] **Pulpit Mode Ephemeral Stage Pen Overlay (Mouse + Touch + Stylus — General)**: Available directly inside Pulpit Mode for **everyone** (works with a mouse, trackpad, touchscreen, or stylus — no pen-only restriction!). Clear-glass temporary ink layer over the frozen preaching view (shared component with **Spotlight Freeze** above) to circle, underline, or highlight live while speaking; auto-clears on `Clear Ink` or turning pages (zero text-reflow bugs).
+- [ ] **Pulpit Mode "Share / Mirror to Second Screen"**: Clean audience-facing output window (HDMI / TV / projector or existing Local Wi-Fi browser follower) showing crisp sermon text, spotlighted verse phrases (from **Bible Reader** / **Mini Bible**), and **live mirrored pen circles/highlights** — while keeping the presenter's timer, Sunday Deck (`Alt+1..4`), and controls private on the main screen.
 - [ ] **Optional Toggle for Auto-Renaming `.md` Files on Title Edit**: Helpful for users who open the same Local Folder simultaneously in Obsidian so wiki-links don't break on title edits.
 
 ---
 
 ## 🧪 Deferred Future Experiments (Build on Separate `exp/*` Branches Only)
 
-*Cool, viable ideas worth testing later ONLY after `v0.4.1` is thoroughly battle-tested and user feedback confirms demand:*
+*Cool, viable ideas worth testing later ONLY after `v0.4.1` is thoroughly battle-tested (2–4 weeks) and user feedback confirms demand:*
 
-- [ ] **Option B — Standalone Handwritten / Ink Note Type** *(branch: `exp/ink-notes`)*:
-  - Isolated note type right alongside **Text Note** and **Voice Note** — **never** ink drawn over reflowing typed text.
-  - Blank / lined / dot-grid pages, pressure-sensitive pen (`perfect-freehand`, MIT-licensed ~4 KB), highlighter, eraser, Undo/Redo, 3–4 ink colors, multi-page scroll.
-  - Saved as lightweight stroke JSON (for re-editing) + PNG thumbnail inside `.assets/`.
+- [ ] **Option B — Standalone Handwritten / Ink Note Type + Opt-In "Transcribe Ink"** *(branch: `exp/ink-notes`, modeled on **Voice Notes**)*:
+  - **Stage 1 (Ink Note):** Isolated note type right alongside **Text Note** and **Voice Note** — **never** ink drawn over reflowing typed text. Blank / lined / dot-grid pages, pressure-sensitive pen (`perfect-freehand`, MIT-licensed ~4 KB), highlighter, eraser, Undo/Redo, 3–4 ink colors, multi-page scroll, saved as lightweight stroke JSON (for re-editing) + PNG thumbnail inside `.assets/`.
+  - **Stage 2 (Opt-In Offline Ink → Searchable Transcript):** Mirror the **Voice Notes** architecture — keep original handwriting strokes untouched on top and offer an **opt-in downloadable AI pack** (e.g., `TrOCR` via `transformers.js`, leveraging live pen **stroke timing & order** for much cleaner line grouping than flat photo OCR!) that generates a separate searchable plain-text transcript copy underneath/beside the sketch.
   - *Note:* Remind touch-screen users they can already write directly into normal typed notes offline using built-in OS **S-Pen / Apple Pencil Scribble / Windows Ink** pen-to-text at 0 MB app bloat.
 - [ ] **Inline `"Insert Sketch"` Block**: Lightweight embedded quick-sketch card inside typed notes for arrows, sanctuary layouts, or whiteboard diagrams during study/sermons.
 - [ ] **Projector / Dual-Window Slide Mode** *(branch: `exp/projector-slides`)*: Reuse Pulpit Mode + `Page Break` + `H1/H2` splitting to drive a clean secondary HDMI/TV output window with Speaker View on the laptop (only pursue if `.pptx` export isn't already enough for churches).
@@ -92,7 +96,7 @@
 
 - **Drawing / Inking Directly Over Editable Typed Text** — breaks whenever fonts, edits, A4↔Letter, or mobile viewports reflow text.
 - **Full Rnote / GoodNotes / Infinite-Canvas Competitor** — if ever pursued, build as a **separate GitHub repository** rather than inside Parchments.
-- **Bundled Offline Handwriting OCR / HTR (`TrOCR` / `Tesseract.js`)** — heavy (~100–250 MB+ models), requires line segmentation, and still struggles on cursive notes. Rely on OS built-in handwriting panels first; revisit only on strong user demand.
+- **Mandatory / Always-Bundled Offline Handwriting OCR / HTR (`TrOCR` / `Tesseract.js`)** — heavy (~100–250 MB+ models) and still struggles on cursive diagrams. Must stay strictly **opt-in downloadable** (Stage 2 of `exp/ink-notes`, parallel to Voice Notes) and rely on OS built-in handwriting panels by default.
 - **Full PowerPoint Theme/Animation Builder** — better handled in PowerPoint/Keynote/Canva after clean `.docx` / `.pptx` export.
 - **Centralized Cloud Relay / Mandatory User Accounts** — violates Parchments' zero-cloud, zero-telemetry offline-first promise.
 

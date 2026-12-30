@@ -27,3 +27,6 @@ dist-ssr
 test-results/
 /videos/
 parchments_sample_reel.mp4
+
+# Local concept mockups
+/Future Ideas/
